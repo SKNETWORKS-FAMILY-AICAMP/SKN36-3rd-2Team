@@ -116,6 +116,19 @@ class HintAgent:
         *,
         context: AgentContext,
     ) -> HintResult:
+        state, level, progress = self._validate_request_state(
+            request,
+            context=context,
+        )
+
+        return self._build_result(state, level, progress)
+
+    def _validate_request_state(
+        self,
+        request: AgentRequest,
+        *,
+        context: AgentContext,
+    ):
         if not isinstance(request, AgentRequest):
             raise TypeError("AgentRequest가 필요합니다.")
 
@@ -160,6 +173,9 @@ class HintAgent:
         if state.score != progress.score:
             raise ValueError("증거 수집 점수가 일치하지 않습니다.")
 
+        return state, level, progress
+
+    def _build_result(self, state, level, progress) -> HintResult:
         collected = tuple(sorted(state.evidence))
         unlocked = tuple(sorted(state.unlocked_characters))
 

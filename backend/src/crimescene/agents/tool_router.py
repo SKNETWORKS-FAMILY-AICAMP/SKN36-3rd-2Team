@@ -1,4 +1,4 @@
-﻿"""Issue #156 - Agent-specific MCP tool routing.
+"""Issue #156 - Agent-specific MCP tool routing.
 
 Python 3.13 / MCP SDK 2.3 / Pydantic 2.14
 """
@@ -96,6 +96,11 @@ class AgentToolRouter:
     @property
     def allowed_tools(self) -> frozenset[str]:
         return self._client.allowed_tools
+
+    def connection_scope(self):
+        """현재 Agent의 허용된 Tool 연결 범위."""
+
+        return self._client.connection_scope()
 
     async def get_game_context(
         self,

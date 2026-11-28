@@ -1,4 +1,4 @@
-﻿"""Issue #156 - MCP-backed asynchronous Deduction Agent.
+"""Issue #156 - MCP-backed asynchronous Deduction Agent.
 
 Python 3.13 / MCP SDK 2.3 / Pydantic 2.14
 """
@@ -49,7 +49,7 @@ class MCPDeductionAgent(DeductionAgent):
             )
 
         # Apply existing permission and evidence checks first.
-        initial_result = self.execute(
+        _, initial_ids = self._validate_request_state(
             request,
             context=context,
         )
@@ -88,7 +88,7 @@ class MCPDeductionAgent(DeductionAgent):
         # Combine explicit evidence with authorized search results.
         merged_ids = tuple(
             sorted(
-                set(initial_result.source_ids)
+                set(initial_ids)
                 | retrieved_ids
             )
         )

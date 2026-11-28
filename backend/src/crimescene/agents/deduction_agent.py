@@ -138,6 +138,19 @@ class DeductionAgent:
         *,
         context: AgentContext,
     ) -> DeductionResult:
+        state, related_ids = self._validate_request_state(
+            request,
+            context=context,
+        )
+
+        return self._build_result(state, related_ids)
+
+    def _validate_request_state(
+        self,
+        request: AgentRequest,
+        *,
+        context: AgentContext,
+    ) -> tuple[GameState, tuple[str, ...]]:
         """미획득 증거를 배제한 상태에서 증거 관련성을 검토합니다."""
 
         if not isinstance(request, AgentRequest):
@@ -203,6 +216,13 @@ class DeductionAgent:
             )
         )
 
+        return state, related_ids
+
+    def _build_result(
+        self,
+        state: GameState,
+        related_ids: tuple[str, ...],
+    ) -> DeductionResult:
         if not related_ids:
             return DeductionResult(
                 agent_type=AgentType.DEDUCTION,

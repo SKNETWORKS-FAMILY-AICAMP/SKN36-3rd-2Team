@@ -57,7 +57,7 @@ class MCPHintAgent(HintAgent):
             )
 
         # Validate the original hint request and server state.
-        self.execute(
+        self._validate_request_state(
             request,
             context=context,
         )

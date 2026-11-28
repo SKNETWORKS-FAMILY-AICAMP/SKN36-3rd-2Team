@@ -205,6 +205,69 @@ def recent_questions(history, current_revision: int) -> list[str]:
     return questions
 
 
+# 전체 문장 일치만 허용한다.
+# 사건 질문이나 복합 요청의 부분 일치는 허용하지 않는다.
+FAST_PATH_PATTERNS = (
+    (
+        SemanticRoute.GREETING,
+        re.compile(
+            r"(?:안녕(?:하세요|하십니까)?|"
+            r"반갑습니다|반가워요)[.!?~]*"
+        ),
+    ),
+    (
+        SemanticRoute.TALK,
+        re.compile(
+            r"(?:(?:어|저기요|안녕(?:하세요)?)[,.! ]+)*"
+            r"(?:저랑\s*)?"
+            r"(?:잠깐|잠시)?\s*"
+            r"(?:시간\s*(?:돼요|되세요|괜찮으세요)|"
+            r"(?:얘기|이야기)\s*"
+            r"(?:좀\s*)?"
+            r"(?:할래요|해도\s*될까요|"
+            r"나눠도\s*괜찮겠습니까))"
+            r"[.!?~]*"
+        ),
+    ),
+    (
+        SemanticRoute.THANKS,
+        re.compile(
+            r"(?:(?:네|오케이|아)[,.! ]+)?"
+            r"(?:감사합니다|고맙습니다|"
+            r"고마워요|고마워)[.!?~]*"
+        ),
+    ),
+)
+
+
+def fast_path_enabled() -> bool:
+    return os.getenv(
+        "CRIMESCENE_ENABLE_SEMANTIC_FAST_PATH",
+        "false",
+    ).lower() in {"1", "true", "yes"}
+
+
+def classify_fast_path(
+    question: str,
+) -> SemanticRoute | None:
+
+    if (
+        not isinstance(question, str)
+        or not 1 <= len(question) <= 120
+        or any(ord(char) < 32 for char in question)
+        or protected_request(question)
+    ):
+        return None
+
+    normalized = re.sub(r" +", " ", question.strip())
+
+    for route, pattern in FAST_PATH_PATTERNS:
+        if pattern.fullmatch(normalized):
+            return route
+
+    return None
+
+
 def classify_semantic_route(
     question: str,
     history,
@@ -222,6 +285,16 @@ def classify_semantic_route(
 
     if protected_request(question):
         return SemanticRoute.BLOCKED
+
+    if fast_path_enabled():
+        route = classify_fast_path(question)
+
+        if route is not None:
+            logger.info(
+                "NPC_FAST_PATH=%s",
+                route.value,
+            )
+            return route
 
     payload = json.dumps(
         {

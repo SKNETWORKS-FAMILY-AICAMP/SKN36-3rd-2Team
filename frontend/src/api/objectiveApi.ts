@@ -3,6 +3,10 @@ import { request } from './httpApi'
 export interface ObjectiveItem {
   objectiveId: string
   status: string
+  // 이전 서버 및 Mock 응답과의 호환성을 위해 선택 필드로 처리합니다.
+  chapter?: string
+  title?: string
+  description?: string
 }
 
 export async function getObjectives(
@@ -11,13 +15,20 @@ export async function getObjectives(
   const response = await request<{ items: ObjectiveItem[] }>(
     `/games/${encodeURIComponent(sessionId)}/objectives`,
   )
-  return response.items
+  // 서버가 공개한 진행 중/완료 목표만 표시합니다. 잠긴 목표는 노출하지 않습니다.
+  return response.items.filter((item) => {
+    const status = objectiveStatusLabel(item.status)
+    return status === '진행 중' || status === '완료'
+  })
 }
 
-// 상세 목표 문구는 서버에서 제공해야 합니다.
-// 서버 연동 전까지는 스포일러 없는 기본 안내를 사용합니다.
-export function objectiveLabel(_id: string): string {
-  return '현재 공개된 자료와 인물을 조사하세요.'
+// 서버 제공 문구만 사용하며, 이전 응답에는 스포일러 없는 기본값을 사용합니다.
+export function objectiveTitle(item: ObjectiveItem): string {
+  return item.title?.trim() || '수사 목표'
+}
+
+export function objectiveDescription(item: ObjectiveItem): string {
+  return item.description?.trim() || '현재 공개된 자료와 인물을 조사하세요.'
 }
 
 export function objectiveStatusLabel(status: string): string {

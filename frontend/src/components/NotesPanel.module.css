@@ -9,7 +9,7 @@
 .grip:focus-visible { outline: none; }
 
 /* Play 내부에서만 사용하는 독립 열. 기존 고정 패널 스타일은 유지합니다. */
-.docked { position: relative; top: auto; right: auto; bottom: auto; z-index: auto; width: 100%; min-width: 0; height: max(420px, calc(100dvh - 75px)); min-height: 0; box-shadow: none; }
+.docked { position: relative; top: auto; right: auto; bottom: auto; z-index: auto; width: 100%; min-width: 0; height: 100%; min-height: 0; box-shadow: none; }
 .docked header { flex-shrink: 0; gap: 10px; }
 .docked header button { flex-shrink: 0; }
 .docked > div:not(.grip) { flex: 1 1 0; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; }

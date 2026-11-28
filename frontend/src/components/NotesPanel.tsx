@@ -2,7 +2,7 @@ import { useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
-import { NOTE_DEFAULT_W, NOTE_MIN_W, useNoteStore } from '../store/noteStore'
+import { NOTE_DEFAULT_W, NOTE_MIN_W, clampDockedWidth, useNoteStore } from '../store/noteStore'
 import Notebook from './Notebook'
 import styles from './NotesPanel.module.css'
 
@@ -10,15 +10,13 @@ import styles from './NotesPanel.module.css'
 export default function NotesPanel({ docked = false }: { docked?: boolean } = {}) {
   const open = useNoteStore((s) => s.panelOpen)
   const setPanel = useNoteStore((s) => s.setPanel)
-  const width = useNoteStore((s) => s.panelWidth)
-  const setWidth = useNoteStore((s) => s.setPanelWidth)
+  const width = useNoteStore((s) => docked ? s.dockedPanelWidth : s.panelWidth)
+  const setWidth = useNoteStore((s) => docked ? s.setDockedPanelWidth : s.setPanelWidth)
   const drag = useRef<{ x: number; w: number } | null>(null)
   const { pathname } = useLocation()
   const hidden = pathname === '/' || (docked ? pathname !== '/play' : pathname === '/play')
   // Play에서는 별도 열을 사용하고, 기존 독립 화면에서는 고정 패널을 유지합니다.
-  const resizeWidth = (next: number) => setWidth(docked
-    ? Math.min(next, Math.floor(window.innerWidth * 0.4))
-    : next)
+  const resizeWidth = (next: number) => setWidth(next)
   const actualWidth = (element: HTMLElement) => element.parentElement?.getBoundingClientRect().width ?? width
   if ((docked && pathname !== '/play') || (!docked && pathname === '/play')) return null
   return (
@@ -39,7 +37,7 @@ export default function NotesPanel({ docked = false }: { docked?: boolean } = {}
             role="separator"
             aria-orientation="vertical"
             aria-label="노트 폭 조절 (좌우 방향키)"
-            aria-valuenow={docked ? Math.min(width, Math.floor(window.innerWidth * 0.4)) : width}
+            aria-valuenow={docked ? clampDockedWidth(width) : width}
             aria-valuemin={NOTE_MIN_W}
             tabIndex={0}
             title="끌어서 폭 조절 · 더블클릭으로 원래 크기"

@@ -40,7 +40,9 @@ function loadMarks(): string[] {
   return []
 }
 
+// 독립 화면의 기존 설정은 보존하고 Play 전용 설정만 별도로 저장합니다.
 const WIDTH_KEY = 'serin-notes-width'
+const DOCKED_WIDTH_KEY = 'serin-play-notes-width'
 export const NOTE_MIN_W = 320
 export const NOTE_DEFAULT_W = 560
 export const clampWidth = (w: number) => {
@@ -53,12 +55,26 @@ function loadWidth(): number {
   return NOTE_DEFAULT_W
 }
 
+export const clampDockedWidth = (w: number) =>
+  Math.round(Math.max(NOTE_MIN_W, Math.min(w, Math.floor(window.innerWidth * 0.4))))
+
+function loadDockedWidth(): number {
+  try {
+    const v = Number(localStorage.getItem(DOCKED_WIDTH_KEY))
+    if (Number.isFinite(v) && v > 0) return Math.max(NOTE_MIN_W, Math.round(v))
+  } catch { /* ignore */ }
+  return NOTE_DEFAULT_W
+}
+
 interface NoteStore {
   notes: NoteData
   panelOpen: boolean
   /** 노트 패널 폭(px). 왼쪽 가장자리를 끌어 조절한다 */
   panelWidth: number
   setPanelWidth: (w: number) => void
+  /** 통합 수사 화면 전용 폭(px). 독립 패널 설정과 공유하지 않는다 */
+  dockedPanelWidth: number
+  setDockedPanelWidth: (w: number) => void
   setNote: (key: NoteKey, text: string) => void
   statements: SavedStatement[]
   /** 같은 진술이면 저장 취소, 아니면 저장 */
@@ -93,6 +109,12 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
     const panelWidth = clampWidth(w)
     set({ panelWidth })
     try { localStorage.setItem(WIDTH_KEY, String(panelWidth)) } catch { /* ignore */ }
+  },
+  dockedPanelWidth: loadDockedWidth(),
+  setDockedPanelWidth(w) {
+    const dockedPanelWidth = clampDockedWidth(w)
+    set({ dockedPanelWidth })
+    try { localStorage.setItem(DOCKED_WIDTH_KEY, String(dockedPanelWidth)) } catch { /* ignore */ }
   },
   setNote(key, text) {
     const notes = { ...get().notes, [key]: text }

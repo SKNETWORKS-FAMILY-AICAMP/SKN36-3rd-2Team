@@ -11,10 +11,10 @@
   position: fixed;
   top: 50%;
   left: 50%;
-  width: min(340px, calc(100vw - 24px));
+  width: min(320px, calc(100vw - 32px));
   z-index: 90;
-  padding: 15px;
-  background: rgba(33, 29, 25, .70);
+  padding: 12px;
+  background: rgba(33, 29, 25, .96);
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
   border: 1px solid #c6a473;
@@ -23,23 +23,22 @@
   color: #fff2dd;
   text-shadow: 0 1px 3px #000;
   box-sizing: border-box;
-  max-height: calc(100dvh - 24px);
+  min-height: min(158px, calc(100dvh - 32px));
+  max-height: calc(100dvh - 32px);
   overflow-y: auto;
 }
-.guide.docked {
-  position: relative;
-  top: auto;
-  left: auto;
-  width: min(680px, calc(100% - 24px));
-  margin: 8px auto;
-  max-height: none;
-  z-index: auto;
-}
-.guide small { color: #c6a473; }
+.guide small { color: #c6a473; font-size: 12px; }
 .guide h3 { margin: 6px 0; font-size: 16px; }
-.guide p { margin: 6px 0 12px; font-size: 13px; line-height: 1.6; }
-.controls { display: flex; flex-wrap: wrap; gap: 6px; }
-.guide .controls button { flex: 1 1 auto; font-size: 12px; }
+.guide p { margin: 6px 0 12px; font-size: 13px; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+/* 이전·다음·건너뛰기 버튼을 한 줄에 고정합니다. */
+.controls { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 6px; }
+.guide.guide .controls button { min-width: 0; padding: 8px 4px; font-size: 12px; white-space: nowrap; }
+.guide.guide .controls button.primary { background: #59432b; border-color: #d6b479; color: #fff2dd; font-weight: 700; }
+.guide.guide .controls button.skip { border-color: #d6b479; color: #f5d491; text-decoration: underline; text-underline-offset: 3px; }
+.guide.guide .controls button:disabled { opacity: .35; cursor: default; }
+.targetLabel { display: block; margin-top: 6px; color: #f5d491; }
+.arrow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 85; pointer-events: none; overflow: visible; }
+@media (max-width: 360px) { .controls { grid-template-columns: 1fr 1fr; } .skip { grid-column: 1 / -1; } }
 .highlight {
   outline: 3px solid #e9c47e !important;
   outline-offset: 3px;

@@ -2689,6 +2689,18 @@ def create_app(
         )
     )
 
+    from crimescene.api.puzzle_http import (
+        create_puzzle_router,
+    )
+
+    app.include_router(
+        create_puzzle_router(
+            repository=repository,
+            load_owned_request=load_owned_request,
+            stage_events=stage_game_story_events,
+        )
+    )
+
     from crimescene.api.expanded_ending_http import (
         create_expanded_ending_router,
     )

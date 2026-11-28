@@ -129,6 +129,30 @@ def runtime(tmp_path):
     def handler(request):
         parts = request.url.path.strip("/").split("/")
 
+        # Support version-bound scene requests in puzzle tests.
+        if "investigation-scenes" in parts:
+
+            expected_prefix = [
+                "api",
+                "content",
+                "internal",
+                "cases",
+                "CASE-001",
+                "releases",
+                getattr(
+                    app.state,
+                    "investigation_release_version",
+                    None,
+                ),
+                "investigation-scenes",
+            ]
+
+            if parts[:-1] != expected_prefix:
+                return httpx.Response(404)
+
+            # Reuse the existing approved scene fixture.
+            parts = [*parts[:5], "scenes", parts[-1]]
+
         if "scenes" in parts:
             index = parts.index("scenes")
             scene_id = parts[index + 1]

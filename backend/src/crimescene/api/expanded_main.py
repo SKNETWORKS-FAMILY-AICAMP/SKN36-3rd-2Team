@@ -28,6 +28,9 @@ from crimescene.api.expanded_release_runtime import (
     BASE_URL,
     load_expanded_release_resources,
 )
+from crimescene.api.expanded_puzzle_runtime import (
+    configure_expanded_puzzle,
+)
 from crimescene.api.expanded_truth_runtime import (
     configure_expanded_truth,
 )
@@ -68,10 +71,13 @@ DB_PATH = Path(
 
 TOKEN_PATH = RELEASE_ROOT / "service-token.txt"
 TRUTH_PATH = RELEASE_ROOT / "expanded_case_truth.json"
+PUZZLE_PATH = RELEASE_ROOT / "fund_gap_puzzle.json"
 
 RUNTIME_ATTRIBUTES = (
     "case_truth",
     "expanded_truth_ready",
+    "fund_gap_puzzle",
+    "fund_gap_puzzle_ready",
     "dialogue_resources",
     "dialogue_policies",
     "dialogue_triggers",
@@ -158,6 +164,15 @@ async def expanded_lifespan(
                 app=app,
                 manifest=manifest,
                 release_version=RELEASE_VERSION,
+            )
+
+            app.state.fund_gap_puzzle_ready = (
+                configure_expanded_puzzle(
+                    app=app,
+                    manifest=manifest,
+                    release_version=RELEASE_VERSION,
+                    puzzle_path=PUZZLE_PATH,
+                )
             )
 
             review_version = os.getenv(

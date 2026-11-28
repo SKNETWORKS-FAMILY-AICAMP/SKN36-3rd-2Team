@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import GameHelp from '../../components/GameHelp'
-import FieldTutorial, { isInterviewTutorial, nextInterviewTutorial, type FieldTutorialStep } from '../../components/FieldTutorial'
+import FieldTutorial, { isInterviewTutorial, nextInterviewTutorial, previousInterviewTutorial, type FieldTutorialStep } from '../../components/FieldTutorial'
 import Toasts from '../../components/Toasts'
 import NotesPanel from '../../components/NotesPanel'
 import { api } from '../../api/client'
 import { ApiHttpError } from '../../api/httpApi'
 import { investigate } from '../../api/investigationApi'
-import { getObjectives, objectiveLabel, objectiveStatusLabel, type ObjectiveItem } from '../../api/objectiveApi'
+import { getObjectives, objectiveTitle, objectiveDescription, objectiveStatusLabel, type ObjectiveItem } from '../../api/objectiveApi'
 import { useGameStore } from '../../store/gameStore'
 import { useNoteStore } from '../../store/noteStore'
 import { backgroundUrl, fieldPlaces, fieldSubviews, floorMaps, zoomUrl, type Hotspot, type MapRoom } from '../../data/fieldScenes'
@@ -16,6 +16,7 @@ import { useChatStore } from '../../store/chatStore'
 import Chat from '../Chat/Chat'
 import Evidence from '../Evidence/Evidence'
 import Relations from '../Relations/Relations'
+import Timeline from '../Timeline/Timeline'
 import { onPlayOpen } from '../embed'
 import styles from './Play.module.css'
 
@@ -27,14 +28,14 @@ function Panel({ title, kind, children, onClose }: { title: string; kind: Modal[
     return () => { if (el?.open) el.close() }
   }, [])
   return (
-    <dialog ref={ref} className={`${styles.dialog} ${kind === 'map' ? styles.mapDialog : kind === 'hint' ? styles.hintDialog : kind === 'evidence' || kind === 'relations' ? styles.toolDialog : styles.detailDialog}`} onCancel={(event) => { event.preventDefault(); onClose() }} aria-label={title}>
+    <dialog ref={ref} className={`${styles.dialog} ${kind === 'map' ? styles.mapDialog : kind === 'hint' ? styles.hintDialog : kind === 'evidence' || kind === 'relations' ? styles.toolDialog : kind === 'timeline' ? `${styles.toolDialog} ${styles.timelineDialog}` : styles.detailDialog}`} onCancel={(event) => { event.preventDefault(); onClose() }} aria-label={title}>
       <div className={styles.dialogHead}><h2>{title}</h2><button type="button" onClick={onClose}>닫기 ×</button></div>
       {children}
     </dialog>
   )
 }
 
-type Modal = { kind: 'evidence' } | { kind: 'relations' } | { kind: 'map' } | { kind: 'hint' } | { kind: 'zoom'; hotspot: Hotspot } | { kind: 'room'; room: MapRoom }
+type Modal = { kind: 'evidence' } | { kind: 'relations' } | { kind: 'timeline' } | { kind: 'map' } | { kind: 'hint' } | { kind: 'zoom'; hotspot: Hotspot } | { kind: 'room'; room: MapRoom }
 
 export default function Play() {
   const navigate = useNavigate()
@@ -47,7 +48,7 @@ export default function Play() {
   const restoreAttempt = useRef<{ retry: number; promise: Promise<void> } | null>(null)
   const setPanel = useNoteStore((s) => s.setPanel)
   const notePanelOpen = useNoteStore((s) => s.panelOpen)
-  const notePanelWidth = useNoteStore((s) => s.panelWidth)
+  const notePanelWidth = useNoteStore((s) => s.dockedPanelWidth)
   const [placeId, setPlaceId] = useState('lobby')
   const [npcId, setNpcId] = useState<string | undefined>(undefined)
   const [subviewId, setSubviewId] = useState<string | null>(null)
@@ -122,11 +123,25 @@ export default function Play() {
     setTutorialStep('npc')
   }
 
-  const advanceInterviewTutorial = () => {
+  const advanceTutorial = () => {
+    if (tutorialStep === 'inspect') { setTutorialStep('room'); return }
+    if (tutorialStep === 'room') { finishFieldTutorial(); return }
     if (!isInterviewTutorial(tutorialStep)) return
     const next = nextInterviewTutorial(tutorialStep)
     if (next) setTutorialStep(next)
     else finishFieldTutorial()
+  }
+
+  const previousTutorial = () => {
+    if (tutorialStep === 'room') {
+      setPlaceId('lobby')
+      setSubviewId(null)
+      setTutorialStep('inspect')
+      return
+    }
+    if (!isInterviewTutorial(tutorialStep)) return
+    const previous = previousInterviewTutorial(tutorialStep)
+    if (previous) setTutorialStep(previous)
   }
 
   const closePanel = () => {
@@ -315,7 +330,7 @@ export default function Play() {
           {session?.canAccuse && <button type="button" onClick={() => navigate('/accuse')}>최종 추리</button>}
         </div>
       </header>
-      {tutorialStep && !modal && !helpOpen && !notePanelOpen && (isInterviewTutorial(tutorialStep) === inInterview) && <FieldTutorial step={tutorialStep} onSkip={finishFieldTutorial} onNext={advanceInterviewTutorial} /> }
+      {tutorialStep && !modal && !helpOpen && (!notePanelOpen || inInterview) && (isInterviewTutorial(tutorialStep) === inInterview) && <FieldTutorial key={tutorialStep} step={tutorialStep} onSkip={finishFieldTutorial} onNext={advanceTutorial} onPrevious={previousTutorial} /> }
       <div className={`${styles.layout} ${notePanelOpen ? styles.notesOpen : ''}`} style={{ '--play-note-width': `${notePanelWidth}px` } as CSSProperties}>
         <aside className={styles.sidebar} data-tutorial="field-place-list">
           <h3>조사 장소</h3>
@@ -339,7 +354,7 @@ export default function Play() {
             <button type="button" disabled={starting} onClick={() => { setRestoreError(''); setRestoreRetry((n) => n + 1) }}>다시 시도</button>
             <button type="button" onClick={() => navigate('/')}>메인으로 돌아가기</button>
           </div>}
-          <div className={styles.notice} role="status">지금 할 일 · {activeGoal ? objectiveLabel(activeGoal.objectiveId) : inInterview ? '면담할 인물을 선택하고 질문하거나 증거를 제시하세요.' : fallbackGoal}</div>
+          <div className={styles.notice} role="status">지금 할 일 · {activeGoal ? <><strong>{objectiveTitle(activeGoal)}</strong> · {objectiveDescription(activeGoal)}</> : inInterview ? '면담할 인물을 선택하고 질문하거나 증거를 제시하세요.' : fallbackGoal}</div>
           {inInterview ? <>
             <div className={styles.titlebar}><h2>면담실 <small>2층</small></h2></div>
             <div className={`${styles.embeddedPanel} ${styles.interviewPanel}`}>
@@ -369,15 +384,17 @@ export default function Play() {
           <h3>수사 도구</h3>
           <button type="button" data-tutorial="field-evidence" disabled={phase !== 'INVESTIGATION'} onClick={() => setModal({ kind: 'evidence' })}>증거함 · {session?.foundEvidence.length ?? 0}개</button>
           <button type="button" disabled={phase !== 'INVESTIGATION'} onClick={() => setModal({ kind: 'relations' })}>인물관계도</button>
-          <button type="button" data-tutorial="interview-notes" aria-expanded={notePanelOpen} onClick={() => setPanel(!notePanelOpen)}>수사 기록</button>
+          <button type="button" disabled={phase !== 'INVESTIGATION'} onClick={() => setModal({ kind: 'timeline' })}>타임라인</button>
+          <button type="button" data-tutorial="interview-notes" aria-expanded={notePanelOpen} aria-controls={notePanelOpen ? "play-notes-panel" : undefined} onClick={() => setPanel(!notePanelOpen)}>수사 기록</button>
         </nav>
-        {notePanelOpen && <div className={styles.dockedNotes}><NotesPanel docked /></div>}
+        {notePanelOpen && <div id="play-notes-panel" className={styles.dockedNotes} data-tutorial="interview-notes-panel"><NotesPanel docked /></div>}
       </div>
       <Toasts />
       <GameHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
-      {modal && <Panel kind={modal.kind} title={modal.kind === 'map' ? '설계도 · 구 본관' : modal.kind === 'hint' ? '목표 · 힌트' : modal.kind === 'zoom' ? modal.hotspot.label : modal.kind === 'evidence' ? '증거함' : modal.kind === 'relations' ? '인물관계도' : modal.room.name} onClose={closePanel}>
+      {modal && <Panel kind={modal.kind} title={modal.kind === 'map' ? '설계도 · 구 본관' : modal.kind === 'hint' ? '목표 · 힌트' : modal.kind === 'zoom' ? modal.hotspot.label : modal.kind === 'evidence' ? '증거함' : modal.kind === 'relations' ? '인물관계도' : modal.kind === 'timeline' ? '타임라인' : modal.room.name} onClose={closePanel}>
         {modal.kind === 'evidence' && <div className={`${styles.embeddedPanel} ${styles.toolPanel}`}><Evidence embedded onNpcSelect={selectNpc} onClose={closePanel} /></div>}
         {modal.kind === 'relations' && <div className={`${styles.embeddedPanel} ${styles.toolPanel}`}><Relations embedded onNpcSelect={selectNpc} /></div>}
+        {modal.kind === 'timeline' && <div className={`${styles.embeddedPanel} ${styles.toolPanel}`}><Timeline embedded /></div>}
         {modal.kind === 'map' && <>
           <div className={styles.plans}>
             {floorMaps.map((floor) => <section key={floor.name} className={styles.plan}><h3>{floor.name}</h3>
@@ -402,7 +419,14 @@ export default function Play() {
             : !currentObjectives ? <p role="status">목표를 불러오는 중입니다.</p>
             : currentObjectives.error ? <><p>{fallbackGoal}</p><p role="status">서버 목표를 불러오지 못했습니다.</p></>
             : objectiveItems.length === 0 ? <p>{fallbackGoal} (서버에서 제공한 목표 없음)</p>
-            : <ul>{objectiveItems.map((item) => <li key={item.objectiveId}>{objectiveLabel(item.objectiveId)} · {objectiveStatusLabel(item.status)}</li>)}</ul>}
+            : <ul className={styles.objectiveList}>{objectiveItems.map((item) => <li key={item.objectiveId} className={styles.objectiveItem}>
+                <div className={styles.objectiveHead}>
+                  {item.chapter?.trim() && <small>{item.chapter}</small>}
+                  <strong>{objectiveTitle(item)}</strong>
+                  <span className={objectiveStatusLabel(item.status) === '완료' ? styles.objectiveDone : styles.objectiveActive}>{objectiveStatusLabel(item.status)}</span>
+                </div>
+                <p>{objectiveDescription(item)}</p>
+              </li>)}</ul>}
           {sessionId && <button type="button" onClick={() => setObjectiveRetry((n) => n + 1)}>목표 다시 확인</button>}
           <h3>힌트</h3><p data-tutorial="interview-hint-text">{hint || '서버에서 1단계 힌트를 요청할 수 있습니다.'}</p><button type="button" disabled={!session || session.phase !== 'INVESTIGATION' || hintBusy} onClick={() => void requestHint()}>{hintBusy ? '불러오는 중…' : '힌트 확인'}</button></>}
       </Panel>}

@@ -6,6 +6,7 @@ Python 3.13 / MCP SDK 2.3 / Pydantic 2
 import asyncio
 import math
 from collections.abc import Collection
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Annotated, Any
 
 from mcp import Client
@@ -133,6 +134,105 @@ class MCPToolClient:
         self._allowed_tools = frozenset(allowed_tools)
         self._timeout_seconds = float(timeout_seconds)
 
+        # 연결은 현재 Agent 실행 Task에만 귀속한다.
+        self._scoped_client = None
+        self._scope_owner = None
+
+    def _new_sdk_client(self):
+        return Client(
+            self._server,
+            raise_exceptions=False,
+            read_timeout_seconds=self._timeout_seconds,
+            cache=None,
+        )
+
+    @asynccontextmanager
+    async def connection_scope(self):
+        """현재 Agent 실행 중에만 MCP 연결을 재사용한다."""
+
+        if self._scope_owner is not None:
+            raise MCPToolExecutionError(
+                "MCP connection scope is already active."
+            )
+
+        owner = asyncio.current_task()
+
+        if owner is None:
+            raise MCPToolExecutionError(
+                "An active asyncio task is required."
+            )
+
+        self._scope_owner = owner
+
+        stack = AsyncExitStack()
+        body_failed = False
+
+        try:
+            try:
+                async with asyncio.timeout(
+                    self._timeout_seconds
+                ):
+                    self._scoped_client = (
+                        await stack.enter_async_context(
+                            self._new_sdk_client()
+                        )
+                    )
+
+            except TimeoutError:
+                raise MCPToolTimeoutError(
+                    "MCP connection timed out."
+                ) from None
+
+            except (
+                MCPError,
+                OSError,
+                RuntimeError,
+                ValueError,
+                TypeError,
+                ExceptionGroup,
+            ):
+                raise MCPToolExecutionError(
+                    "MCP connection failed."
+                ) from None
+
+            yield
+
+        except BaseException:
+            # 기존 예외와 Task cancellation을 보존한다.
+            body_failed = True
+            raise
+
+        finally:
+            self._scoped_client = None
+
+            try:
+                async with asyncio.timeout(
+                    self._timeout_seconds
+                ):
+                    await stack.aclose()
+
+            except TimeoutError:
+                if not body_failed:
+                    raise MCPToolTimeoutError(
+                        "MCP connection cleanup timed out."
+                    ) from None
+
+            except (
+                MCPError,
+                OSError,
+                RuntimeError,
+                ValueError,
+                TypeError,
+                ExceptionGroup,
+            ):
+                if not body_failed:
+                    raise MCPToolExecutionError(
+                        "MCP connection cleanup failed."
+                    ) from None
+
+            finally:
+                self._scope_owner = None
+
     @property
     def allowed_tools(self) -> frozenset[str]:
         """서버가 승인한 변경 불가능한 Tool 목록입니다."""
@@ -223,19 +323,37 @@ class MCPToolClient:
         try:
             # 연결, 호출 및 종료를 포함한 전체 실행 시간 제한.
             async with asyncio.timeout(self._timeout_seconds):
-                async with Client(
-                    self._server,
-                    raise_exceptions=False,
-                    read_timeout_seconds=self._timeout_seconds,
-                    cache=None,
-                ) as client:
-                    result = await client.call_tool(
-                        tool_name,
-                        validated_arguments,
-                        read_timeout_seconds=(
-                            self._timeout_seconds
-                        ),
+                if self._scope_owner is not None:
+
+                    if (
+                        self._scope_owner
+                        is not asyncio.current_task()
+                        or self._scoped_client is None
+                    ):
+                        raise MCPToolPermissionError(
+                            "MCP connection scope mismatch."
+                        )
+
+                    result = (
+                        await self._scoped_client.call_tool(
+                            tool_name,
+                            validated_arguments,
+                            read_timeout_seconds=(
+                                self._timeout_seconds
+                            ),
+                        )
                     )
+
+                else:
+                    # 기존 단독 Tool 호출 경로를 유지한다.
+                    async with self._new_sdk_client() as client:
+                        result = await client.call_tool(
+                            tool_name,
+                            validated_arguments,
+                            read_timeout_seconds=(
+                                self._timeout_seconds
+                            ),
+                        )
 
             if result.is_error:
                 raise MCPToolExecutionError(

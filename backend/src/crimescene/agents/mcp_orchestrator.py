@@ -1,4 +1,4 @@
-﻿"""Issue #156 - Asynchronous MCP Multi-Agent orchestration."""
+"""Issue #156 - Asynchronous MCP Multi-Agent orchestration."""
 
 import asyncio
 from collections.abc import AsyncIterator, Callable
@@ -257,11 +257,12 @@ class MCPAgentOrchestrator:
             server=server,
         )
 
-        result = await self._deduction_agent.execute_async(
-            request,
-            context=context,
-            router=router,
-        )
+        async with router.connection_scope():
+            result = await self._deduction_agent.execute_async(
+                request,
+                context=context,
+                router=router,
+            )
 
         if not isinstance(result, DeductionResult):
             raise TypeError("DeductionResult is required.")
@@ -296,12 +297,13 @@ class MCPAgentOrchestrator:
             server=server,
         )
 
-        result = await self._hint_agent.execute_async(
-            request,
-            context=context,
-            router=router,
-            deduction_result=deduction_result,
-        )
+        async with router.connection_scope():
+            result = await self._hint_agent.execute_async(
+                request,
+                context=context,
+                router=router,
+                deduction_result=deduction_result,
+            )
 
         if not isinstance(result, HintResult):
             raise TypeError("HintResult is required.")

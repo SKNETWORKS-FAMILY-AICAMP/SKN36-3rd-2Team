@@ -151,8 +151,18 @@ def configured_speech_catalog():
         "CRIMESCENE_LOCAL_SPEECH_SHA256", ""
     ).strip()
 
-    if not path or not digest:
+    if not path and not digest:
         return None
+
+    # 로컬 실험용 대사는 명시적 허용 없이는 사용하지 않는다.
+    if os.getenv(
+        "CRIMESCENE_ALLOW_LOCAL_TEST_SPEECH",
+        "false",
+    ).lower() not in {"true", "1", "yes"}:
+        raise ValueError("Local test speech is disabled")
+
+    if not path or not digest:
+        raise ValueError("Incomplete local speech configuration")
 
     return load_speech_catalog(
         str(Path(path).resolve()),

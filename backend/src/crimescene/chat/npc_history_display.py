@@ -128,22 +128,6 @@ def is_valid_stored_display(
     ):
         return True
 
-    from crimescene.chat.npc_pilot_speech import (
-        render_pilot_speech,
-    )
-
-    pilot_display = render_pilot_speech(
-        message,
-        source_ids,
-        character_id,
-    )
-
-    if (
-        pilot_display is not None
-        and display_text == pilot_display
-    ):
-        return True
-
     # Preserve exact quote order and content.
     body = "\n".join(
         f"“{quote}”"

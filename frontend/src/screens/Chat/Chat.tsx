@@ -832,7 +832,7 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
                 </p>
               ) : (
                 <>
-                  <p className={styles.none} aria-live="polite">한 번에 최대 {MAX_DRAFT}개까지 고를 수 있습니다 · {draft.length} / {MAX_DRAFT}</p>
+                  <p className={styles.none} aria-live="polite">{SERVER_PRESENT_MAX < MAX_DRAFT ? `나란히 보기는 ${MAX_DRAFT}개, 제시는 ${SERVER_PRESENT_MAX}개까지 됩니다` : `한 번에 최대 ${MAX_DRAFT}개까지 고를 수 있습니다`} · {draft.length} / {MAX_DRAFT}</p>
                   <ul>
                     {found.map((id) => {
                       const on = draft.includes(id)

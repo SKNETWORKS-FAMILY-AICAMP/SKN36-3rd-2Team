@@ -8,10 +8,10 @@
 .sidebar { border-right: 1px solid #3b3029; }
 .tools { border-left: 1px solid #3b3029; }
 .sidebar h3,.tools h3 { margin: 10px 0; font-size: 13px; color: #c6a473; }
-.page button:not(.embeddedPanel button, .dockedNotes button) { padding: 9px 13px; background: #211d19; color: inherit; border: 1px solid #80633d; border-radius: 9px; cursor: pointer; }
-.page button:not(.embeddedPanel button, .dockedNotes button):hover:not(:disabled),.page .active { background: #493827; border-color: #c6a473; }
-.page button:not(.embeddedPanel button, .dockedNotes button):focus-visible { outline: 2px solid #f0d9a8; outline-offset: 2px; }
-.page button:not(.embeddedPanel button, .dockedNotes button):disabled { opacity: .45; cursor: default; }
+.page button:not(.embeddedPanel button, .dockedNotes button, :where(.toolDialog button:not(.toolDialog > .dialogHead > button))) { padding: 9px 13px; background: #211d19; color: inherit; border: 1px solid #80633d; border-radius: 9px; cursor: pointer; }
+.page button:not(.embeddedPanel button, .dockedNotes button, :where(.toolDialog button:not(.toolDialog > .dialogHead > button))):hover:not(:disabled),.page .active { background: #493827; border-color: #c6a473; }
+.page button:not(.embeddedPanel button, .dockedNotes button, :where(.toolDialog button:not(.toolDialog > .dialogHead > button))):focus-visible { outline: 2px solid #f0d9a8; outline-offset: 2px; }
+.page button:not(.embeddedPanel button, .dockedNotes button, :where(.toolDialog button:not(.toolDialog > .dialogHead > button))):disabled { opacity: .45; cursor: default; }
 .sidebar button,.tools button { display: block; width: 100%; margin: 7px 0; text-align: left; font-size: 13px; }
 .sidebar button small { display: block; font-size: 10px; margin-top: 3px; color: #a29b90; }
 .main { min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px; }

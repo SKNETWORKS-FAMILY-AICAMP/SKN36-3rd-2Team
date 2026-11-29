@@ -181,7 +181,10 @@ def test_public_puzzle_does_not_expose_answer(
         "revision",
         "completed",
         "rows",
+        "requiredEvidenceIds",
     }
+
+    assert body["requiredEvidenceIds"] == ["E12", "E13"]
 
     assert "correct_rows" not in response.text
     assert "sha256" not in response.text

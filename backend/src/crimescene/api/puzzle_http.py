@@ -62,6 +62,7 @@ class FundGapResponse(BaseModel):
     revision: int
     completed: bool
     rows: list[FundGapRow]
+    requiredEvidenceIds: list[str]
 
 
 class FundGapSubmitResponse(BaseModel):
@@ -171,6 +172,7 @@ def create_puzzle_router(
             revision=state.revision,
             completed=PUZZLE_FLAG in state.flags,
             rows=list(puzzle.rows),
+            requiredEvidenceIds=sorted(REQUIRED_EVIDENCE),
         )
 
     @router.post(

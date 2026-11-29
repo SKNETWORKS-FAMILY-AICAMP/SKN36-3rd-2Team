@@ -1,0 +1,4066 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CASE-001 Game API",
+    "description": "마지막 기록: 사라진 공동체",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/games": {
+      "post": {
+        "summary": "Create Game",
+        "description": "새 게임 세션과 초기 GameState를 생성합니다.",
+        "operationId": "create_game_api_games_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}": {
+      "get": {
+        "summary": "Get Game",
+        "description": "기존 게임의 저장된 진행 상태를 불러옵니다.",
+        "operationId": "get_game_api_games__session_id__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/chapter/advance": {
+      "post": {
+        "summary": "Advance Game Chapter",
+        "description": "서버 해금 규칙에 따라 다음 챕터로 진행합니다.",
+        "operationId": "advance_game_chapter_api_games__session_id__chapter_advance_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterAdvanceRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/content/overview": {
+      "get": {
+        "summary": "Get Game Content Overview",
+        "description": "소유자가 접근 가능한 게시 사건의 개요만 반환합니다.",
+        "operationId": "get_game_content_overview_api_games__session_id__content_overview_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameContentOverviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/content/scenes/{scene_id}": {
+      "get": {
+        "summary": "Get Game Scene",
+        "description": "게임 세션에 허용된 스토리 장면만 공개합니다.",
+        "operationId": "get_game_scene_api_games__session_id__content_scenes__scene_id__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "scene_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Scene Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameSceneResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/prologue/complete": {
+      "post": {
+        "summary": "Complete Prologue",
+        "description": "프롤로그를 종료하고 조사 단계로 전환합니다.",
+        "operationId": "complete_prologue_api_games__session_id__prologue_complete_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/characters/{character_id}/select": {
+      "post": {
+        "summary": "Select Character",
+        "description": "해금된 NPC를 현재 조사 대상으로 선택합니다.",
+        "operationId": "select_character_api_games__session_id__characters__character_id__select_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "character_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Character Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/chats/{character_id}": {
+      "get": {
+        "summary": "Get Chat History",
+        "description": "현재 플레이어에게 허용된 NPC 대화 기록만 조회합니다.",
+        "operationId": "get_chat_history_api_games__session_id__chats__character_id__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "character_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Character Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatHistoryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/chat": {
+      "post": {
+        "summary": "Chat With Npc",
+        "description": "기존 NPC 대화 엔진을 호출하고 검증된 결과만 반환합니다.",
+        "operationId": "chat_with_npc_api_games__session_id__chat_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/evidence/E30/consent": {
+      "post": {
+        "summary": "Submit E30 Consent",
+        "operationId": "submit_e30_consent_api_games__session_id__evidence_E30_consent_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/E30ConsentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/consent": {
+      "post": {
+        "summary": "Submit E30 Consent",
+        "operationId": "submit_e30_consent_api_games__session_id__consent_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/E30ConsentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/evidence/{evidence_id}/collect": {
+      "post": {
+        "summary": "Collect Game Evidence",
+        "description": "서버의 획득 허용 정책을 통과한 증거만 원자적으로 수집합니다.",
+        "operationId": "collect_game_evidence_api_games__session_id__evidence__evidence_id__collect_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "evidence_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evidence Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceCollectResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/evidence": {
+      "get": {
+        "summary": "Get Evidence List",
+        "operationId": "get_evidence_list_api_games__session_id__evidence_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/evidence/available": {
+      "get": {
+        "summary": "Get Available Evidence",
+        "operationId": "get_available_evidence_api_games__session_id__evidence_available_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceAvailableResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/evidence/{evidence_id}": {
+      "get": {
+        "summary": "Get Collected Evidence Detail",
+        "operationId": "get_collected_evidence_detail_api_games__session_id__evidence__evidence_id__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "evidence_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evidence Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceDetailResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/evidence/{evidence_id}/photo": {
+      "get": {
+        "summary": "Get Evidence Photo",
+        "description": "세션 소유자에게 획득한 증거 사진만 제공합니다.",
+        "operationId": "get_evidence_photo_api_games__session_id__evidence__evidence_id__photo_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "evidence_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evidence Id"
+            }
+          },
+          {
+            "name": "thumbnail",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Thumbnail"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/progress": {
+      "get": {
+        "summary": "Get Game Progress",
+        "operationId": "get_game_progress_api_games__session_id__progress_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/relationships": {
+      "get": {
+        "summary": "Get Relationships",
+        "description": "현재 플레이어에게 공개된 인물 관계만 반환합니다.",
+        "operationId": "get_relationships_api_games__session_id__relationships_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationshipResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/accusations": {
+      "post": {
+        "summary": "Accuse Suspect",
+        "description": "서버에서 지목 조건을 검증하고 결과를 저장합니다.",
+        "operationId": "accuse_suspect_api_games__session_id__accusations_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccusationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccusationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/ending/images": {
+      "get": {
+        "summary": "Get Ending Images",
+        "operationId": "get_ending_images_api_games__session_id__ending_images_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndingImagesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/ending/images/{image_index}": {
+      "get": {
+        "summary": "Get Ending Image",
+        "operationId": "get_ending_image_api_games__session_id__ending_images__image_index__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "image_index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Image Index"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/ending": {
+      "get": {
+        "summary": "Get Ending",
+        "description": "게임이 종료된 경우에만 엔딩을 공개합니다.",
+        "operationId": "get_ending_api_games__session_id__ending_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndingResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/story-events/pending": {
+      "get": {
+        "summary": "List Pending Story Events",
+        "description": "List only approved, queued, unacknowledged events.",
+        "operationId": "list_pending_story_events_api_games__session_id__story_events_pending_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingStoryEventsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/story-events/{event_key}": {
+      "get": {
+        "summary": "Get Story Event",
+        "operationId": "get_story_event_api_games__session_id__story_events__event_key__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "event_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Event Key"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingStoryEventResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/story-events/{event_key}/ack": {
+      "post": {
+        "summary": "Acknowledge Story Event",
+        "operationId": "acknowledge_story_event_api_games__session_id__story_events__event_key__ack_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "event_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Event Key"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryEventAckResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/agents/deduction": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Execute Deduction",
+        "operationId": "execute_deduction_api_games__session_id__agents_deduction_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeductionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeductionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/agents/hint": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Execute Hint",
+        "operationId": "execute_hint_api_games__session_id__agents_hint_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HintRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HintResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/agents/assist": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Execute Assist",
+        "operationId": "execute_assist_api_games__session_id__agents_assist_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/locations": {
+      "get": {
+        "summary": "List Investigation Locations",
+        "description": "Return public location and action availability.",
+        "operationId": "list_investigation_locations_api_games__session_id__locations_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvestigationLocationsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/investigations/{action_id}": {
+      "post": {
+        "summary": "Investigate",
+        "operationId": "investigate_api_games__session_id__investigations__action_id__post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "action_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Action Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvestigationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvestigationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/scene-completions/sc-0203": {
+      "post": {
+        "summary": "Complete Sc0203",
+        "operationId": "complete_sc0203_api_games__session_id__scene_completions_sc_0203_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvestigationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneCompletionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/legacy-evidence/{evidence_id}/inspect": {
+      "post": {
+        "summary": "Inspect Legacy Evidence",
+        "operationId": "inspect_legacy_evidence_api_games__session_id__legacy_evidence__evidence_id__inspect_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "evidence_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evidence Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegacyInspectionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvestigationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/objectives": {
+      "get": {
+        "summary": "List Objectives",
+        "operationId": "list_objectives_api_games__session_id__objectives_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectiveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/inferences": {
+      "post": {
+        "summary": "Infer",
+        "operationId": "infer_api_games__session_id__inferences_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InferenceRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InferenceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/puzzles/fund-gap": {
+      "get": {
+        "summary": "Get Puzzle",
+        "operationId": "get_puzzle_api_games__session_id__puzzles_fund_gap_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundGapResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/puzzles/fund-gap/submit": {
+      "post": {
+        "summary": "Submit",
+        "operationId": "submit_api_games__session_id__puzzles_fund_gap_submit_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FundGapSubmitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundGapSubmitResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/reconstruction": {
+      "post": {
+        "summary": "Reconstruct",
+        "operationId": "reconstruct_api_games__session_id__reconstruction_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconstructionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconstructionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/games/{session_id}/give-up": {
+      "post": {
+        "summary": "Give Up",
+        "operationId": "give_up_api_games__session_id__give_up_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "case001_owner",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case001 Owner"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiveUpResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccusationRequest": {
+        "properties": {
+          "suspectId": {
+            "type": "string",
+            "pattern": "^C(?:0[1-9]|10)$",
+            "title": "Suspectid"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedrevision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "suspectId",
+          "expectedRevision"
+        ],
+        "title": "AccusationRequest"
+      },
+      "AccusationResponse": {
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/AccusationStatus"
+          },
+          "attemptsLeft": {
+            "type": "integer",
+            "title": "Attemptsleft"
+          },
+          "game": {
+            "$ref": "#/components/schemas/GameResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result",
+          "attemptsLeft",
+          "game"
+        ],
+        "title": "AccusationResponse"
+      },
+      "AccusationStatus": {
+        "type": "string",
+        "enum": [
+          "CORRECT",
+          "INCORRECT",
+          "NOT_ENOUGH_EVIDENCE"
+        ],
+        "title": "AccusationStatus"
+      },
+      "AssistRequest": {
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedrevision"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "level": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Level",
+            "default": 2
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expectedRevision",
+          "message"
+        ],
+        "title": "AssistRequest"
+      },
+      "AssistResponse": {
+        "properties": {
+          "deduction": {
+            "$ref": "#/components/schemas/DeductionResponse"
+          },
+          "hint": {
+            "$ref": "#/components/schemas/HintResponse"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deduction",
+          "hint",
+          "revision"
+        ],
+        "title": "AssistResponse"
+      },
+      "ChapterAdvanceRequest": {
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedrevision"
+          },
+          "targetChapter": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "CH00",
+                  "CH01",
+                  "CH02",
+                  "CH03",
+                  "CH04"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targetchapter"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expectedRevision"
+        ],
+        "title": "ChapterAdvanceRequest",
+        "description": "챕터 전환 요청 계약."
+      },
+      "ChatHistoryResponse": {
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "title": "Sessionid"
+          },
+          "characterId": {
+            "type": "string",
+            "title": "Characterid"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMessageResponse"
+            },
+            "type": "array",
+            "title": "Messages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sessionId",
+          "characterId",
+          "messages"
+        ],
+        "title": "ChatHistoryResponse"
+      },
+      "ChatMessageResponse": {
+        "properties": {
+          "userMessage": {
+            "type": "string",
+            "title": "Usermessage"
+          },
+          "displayText": {
+            "type": "string",
+            "title": "Displaytext"
+          }
+        },
+        "type": "object",
+        "required": [
+          "userMessage",
+          "displayText"
+        ],
+        "title": "ChatMessageResponse"
+      },
+      "ChatRequest": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Question"
+          },
+          "presentedEvidenceId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^E(?:0[1-9]|[12][0-9]|30)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presentedevidenceid"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "title": "ChatRequest",
+        "description": "플레이어의 NPC 대화 요청."
+      },
+      "ChatResponse": {
+        "properties": {
+          "characterId": {
+            "type": "string",
+            "title": "Characterid"
+          },
+          "display_text": {
+            "type": "string",
+            "title": "Display Text"
+          },
+          "game": {
+            "$ref": "#/components/schemas/GameResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "characterId",
+          "display_text",
+          "game"
+        ],
+        "title": "ChatResponse",
+        "description": "검증된 NPC 응답과 최신 게임 상태."
+      },
+      "CollectionResponse": {
+        "properties": {
+          "score": {
+            "type": "integer",
+            "title": "Score"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "score",
+          "total"
+        ],
+        "title": "CollectionResponse",
+        "description": "증거 수집 진행 상태."
+      },
+      "ContentChapterResponse": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "order": {
+            "type": "integer",
+            "title": "Order"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "order",
+          "title"
+        ],
+        "title": "ContentChapterResponse",
+        "description": "플레이어에게 공개할 챕터 기본 정보."
+      },
+      "DeductionRequest": {
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedrevision"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expectedRevision",
+          "message"
+        ],
+        "title": "DeductionRequest"
+      },
+      "DeductionResponse": {
+        "properties": {
+          "agentType": {
+            "type": "string",
+            "title": "Agenttype"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "sourceIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sourceids"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "verdict": {
+            "type": "string",
+            "title": "Verdict"
+          },
+          "contradiction": {
+            "type": "string",
+            "title": "Contradiction"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agentType",
+          "text",
+          "sourceIds",
+          "status",
+          "verdict",
+          "contradiction",
+          "revision"
+        ],
+        "title": "DeductionResponse"
+      },
+      "E30ConsentRequest": {
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedrevision"
+          },
+          "consent": {
+            "type": "boolean",
+            "title": "Consent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expectedRevision",
+          "consent"
+        ],
+        "title": "E30ConsentRequest"
+      },
+      "EndingImageItem": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "url"
+        ],
+        "title": "EndingImageItem"
+      },
+      "EndingImagesResponse": {
+        "properties": {
+          "endingCode": {
+            "type": "string",
+            "title": "Endingcode"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/EndingImageItem"
+            },
+            "type": "array",
+            "title": "Images"
+          }
+        },
+        "type": "object",
+        "required": [
+          "endingCode",
+          "images"
+        ],
+        "title": "EndingImagesResponse"
+      },
+      "EndingResponse": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "deepEligible": {
+            "type": "boolean",
+            "title": "Deepeligible"
+          },
+          "truth": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EndingTruthResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "game": {
+            "$ref": "#/components/schemas/GameResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "title",
+          "message",
+          "deepEligible",
+          "truth",
+          "game"
+        ],
+        "title": "EndingResponse"
+      },
+      "EndingTruthResponse": {
+        "properties": {
+          "perpetratorId": {
+            "type": "string",
+            "title": "Perpetratorid"
+          },
+          "motive": {
+            "type": "string",
+            "title": "Motive"
+          },
+          "causeOfDeath": {
+            "type": "string",
+            "title": "Causeofdeath"
+          },
+          "crimeMethod": {
+            "type": "string",
+            "title": "Crimemethod"
+          }
+        },
+        "type": "object",
+        "required": [
+          "perpetratorId",
+          "motive",
+          "causeOfDeath",
+          "crimeMethod"
+        ],
+        "title": "EndingTruthResponse"
+      },
+      "EvidenceAvailableItemResponse": {
+        "properties": {
+          "evidenceId": {
+            "type": "string",
+            "title": "Evidenceid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "score": {
+            "type": "integer",
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evidenceId",
+          "name",
+          "score"
+        ],
+        "title": "EvidenceAvailableItemResponse"
+      },
+      "EvidenceAvailableResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceAvailableItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "EvidenceAvailableResponse"
+      },
+      "EvidenceCollectResponse": {
+        "properties": {
+          "evidenceId": {
+            "type": "string",
+            "title": "Evidenceid"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          },
+          "collectedCount": {
+            "type": "integer",
+            "title": "Collectedcount"
+          },
+          "totalCount": {
+            "type": "integer",
+            "title": "Totalcount"
+          },
+          "newlyUnlockedCharacters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Newlyunlockedcharacters"
+          },
+          "game": {
+            "$ref": "#/components/schemas/GameResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evidenceId",
+          "created",
+          "collectedCount",
+          "totalCount",
+          "newlyUnlockedCharacters",
+          "game"
+        ],
+        "title": "EvidenceCollectResponse",
+        "description": "획득 결과와 서버가 갱신한 게임 상태."
+      },
+      "EvidenceDetailResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "holderId": {
+            "type": "string",
+            "title": "Holderid"
+          },
+          "acquiredBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquiredby"
+          },
+          "confirmedRelations": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Confirmedrelations"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceDocumentResponse"
+            },
+            "type": "array",
+            "title": "Documents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "body",
+          "holderId",
+          "acquiredBy",
+          "confirmedRelations"
+        ],
+        "title": "EvidenceDetailResponse"
+      },
+      "EvidenceDocumentResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "title",
+          "body"
+        ],
+        "title": "EvidenceDocumentResponse"
+      },
+      "EvidenceItemResponse": {
+        "properties": {
+          "evidenceId": {
+            "type": "string",
+            "title": "Evidenceid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "score": {
+            "type": "integer",
+            "title": "Score"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evidenceId",
+          "name",
+          "score",
+          "stage"
+        ],
+        "title": "EvidenceItemResponse"
+      },
+      "EvidenceListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "collectedCount": {
+            "type": "integer",
+            "title": "Collectedcount"
+          },
+          "totalCount": {
+            "type": "integer",
+            "title": "Totalcount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "collectedCount",
+          "totalCount"
+        ],
+        "title": "EvidenceListResponse"
+      },
+      "FundGapResponse": {
+        "properties": {
+          "puzzleId": {
+            "type": "string",
+            "title": "Puzzleid"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "completed": {
+            "type": "boolean",
+            "title": "Completed"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/FundGapRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "requiredEvidenceIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Requiredevidenceids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "puzzleId",
+          "revision",
+          "completed",
+          "rows",
+          "requiredEvidenceIds"
+        ],
+        "title": "FundGapResponse"
+      },
+      "FundGapRow": {
+        "properties": {
+          "rowId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,40}$",
+            "title": "Rowid"
+          },
+          "transactionCode": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Transactioncode"
+          },
+          "ledgerAmount": {
+            "type": "integer",
+            "maximum": 1000000000000.0,
+            "minimum": 0.0,
+            "title": "Ledgeramount"
+          },
+          "noticeAmount": {
+            "type": "integer",
+            "maximum": 1000000000000.0,
+            "minimum": 0.0,
+            "title": "Noticeamount"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rowId",
+          "transactionCode",
+          "ledgerAmount",
+          "noticeAmount"
+        ],
+        "title": "FundGapRow"
+      },
+      "FundGapSubmitRequest": {
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedrevision"
+          },
+          "selectedRowIds": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,40}$"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Selectedrowids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expectedRevision",
+          "selectedRowIds"
+        ],
+        "title": "FundGapSubmitRequest"
+      },
+      "FundGapSubmitResponse": {
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          },
+          "completed": {
+            "type": "boolean",
+            "title": "Completed"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accepted",
+          "created",
+          "completed",
+          "revision"
+        ],
+        "title": "FundGapSubmitResponse"
+      },
+      "GameContentOverviewResponse": {
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "title": "Caseid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/ContentChapterResponse"
+            },
+            "type": "array",
+            "title": "Chapters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "caseId",
+          "title",
+          "chapters"
+        ],
+        "title": "GameContentOverviewResponse",
+        "description": "게임 세션에 연결된 공개 사건 정보."
+      },
+      "GamePhase": {
+        "type": "string",
+        "enum": [
+          "PROLOGUE",
+          "INVESTIGATION",
+          "ACCUSATION",
+          "FINISHED"
+        ],
+        "title": "GamePhase"
+      },
+      "GameResponse": {
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "title": "Sessionid"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/GamePhase"
+          },
+          "currentChapter": {
+            "type": "string",
+            "title": "Currentchapter"
+          },
+          "unlockedChapters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unlockedchapters"
+          },
+          "activeCharacterId": {
+            "type": "string",
+            "title": "Activecharacterid"
+          },
+          "unlockedCharacters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unlockedcharacters"
+          },
+          "collection": {
+            "$ref": "#/components/schemas/CollectionResponse"
+          },
+          "canAccuse": {
+            "type": "boolean",
+            "title": "Canaccuse"
+          },
+          "attemptsLeft": {
+            "type": "integer",
+            "title": "Attemptsleft"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "events": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "e30ConsentAvailable": {
+            "type": "boolean",
+            "title": "E30Consentavailable",
+            "default": false
+          },
+          "e30ConsentGranted": {
+            "type": "boolean",
+            "title": "E30Consentgranted",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "sessionId",
+          "phase",
+          "currentChapter",
+          "unlockedChapters",
+          "activeCharacterId",
+          "unlockedCharacters",
+          "collection",
+          "canAccuse",
+          "attemptsLeft",
+          "outcome",
+          "revision",
+          "events"
+        ],
+        "title": "GameResponse",
+        "description": "React 프론트엔드에 반환할 게임 상태."
+      },
+      "GameSceneResponse": {
+        "properties": {
+          "sceneId": {
+            "type": "string",
+            "title": "Sceneid"
+          },
+          "chapter": {
+            "type": "string",
+            "title": "Chapter"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "sceneText": {
+            "type": "string",
+            "title": "Scenetext"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sceneId",
+          "chapter",
+          "title",
+          "sceneText"
+        ],
+        "title": "GameSceneResponse",
+        "description": "플레이어에게 공개하는 스토리 장면."
+      },
+      "GiveUpResponse": {
+        "properties": {
+          "ending": {
+            "type": "string",
+            "title": "Ending"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ending",
+          "revision"
+        ],
+        "title": "GiveUpResponse"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HintRequest": {
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedrevision"
+          },
+          "level": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Level",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expectedRevision"
+        ],
+        "title": "HintRequest"
+      },
+      "HintResponse": {
+        "properties": {
+          "agentType": {
+            "type": "string",
+            "title": "Agenttype"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "sourceIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sourceids"
+          },
+          "level": {
+            "type": "integer",
+            "title": "Level"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "chapter": {
+            "type": "string",
+            "title": "Chapter"
+          },
+          "collectedCount": {
+            "type": "integer",
+            "title": "Collectedcount"
+          },
+          "suggestedCharacterId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestedcharacterid"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agentType",
+          "text",
+          "sourceIds",
+          "level",
+          "status",
+          "chapter",
+          "collectedCount",
+          "suggestedCharacterId",
+          "revision"
+        ],
+        "title": "HintResponse"
+      },
+      "InferenceRequest": {
+        "properties": {
+          "evidenceIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 2,
+            "title": "Evidenceids"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedrevision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidenceIds",
+          "expectedRevision"
+        ],
+        "title": "InferenceRequest"
+      },
+      "InferenceResponse": {
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          },
+          "inferenceIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Inferenceids"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accepted",
+          "created",
+          "inferenceIds",
+          "revision"
+        ],
+        "title": "InferenceResponse"
+      },
+      "InvestigationLocationsResponse": {
+        "properties": {
+          "currentChapter": {
+            "type": "string",
+            "title": "Currentchapter"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/LocationItemResponse"
+            },
+            "type": "array",
+            "title": "Locations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currentChapter",
+          "revision",
+          "locations"
+        ],
+        "title": "InvestigationLocationsResponse"
+      },
+      "InvestigationRequest": {
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedrevision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expectedRevision"
+        ],
+        "title": "InvestigationRequest"
+      },
+      "InvestigationResponse": {
+        "properties": {
+          "evidenceId": {
+            "type": "string",
+            "title": "Evidenceid"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          },
+          "score": {
+            "type": "integer",
+            "title": "Score"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evidenceId",
+          "created",
+          "score",
+          "total",
+          "revision"
+        ],
+        "title": "InvestigationResponse"
+      },
+      "LegacyInspectionRequest": {
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedrevision"
+          },
+          "presentedEvidenceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presentedevidenceid"
+          },
+          "presentedEvidenceIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presentedevidenceids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expectedRevision"
+        ],
+        "title": "LegacyInspectionRequest"
+      },
+      "LocationActionResponse": {
+        "properties": {
+          "actionId": {
+            "type": "string",
+            "title": "Actionid"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          }
+        },
+        "type": "object",
+        "required": [
+          "actionId",
+          "available"
+        ],
+        "title": "LocationActionResponse"
+      },
+      "LocationItemResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "accessible": {
+            "type": "boolean",
+            "title": "Accessible"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/LocationActionResponse"
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "subspaces": {
+            "items": {
+              "$ref": "#/components/schemas/LocationSubspaceResponse"
+            },
+            "type": "array",
+            "title": "Subspaces"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "accessible",
+          "actions",
+          "subspaces"
+        ],
+        "title": "LocationItemResponse"
+      },
+      "LocationSubspaceResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "accessible": {
+            "type": "boolean",
+            "title": "Accessible"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/LocationActionResponse"
+            },
+            "type": "array",
+            "title": "Actions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "accessible",
+          "actions"
+        ],
+        "title": "LocationSubspaceResponse"
+      },
+      "ObjectiveItem": {
+        "properties": {
+          "objectiveId": {
+            "type": "string",
+            "title": "Objectiveid"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "chapter": {
+            "type": "string",
+            "title": "Chapter"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "objectiveId",
+          "status",
+          "chapter",
+          "title",
+          "description"
+        ],
+        "title": "ObjectiveItem"
+      },
+      "ObjectiveResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectiveItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ObjectiveResponse"
+      },
+      "PendingStoryEventResponse": {
+        "properties": {
+          "eventKey": {
+            "type": "string",
+            "title": "Eventkey"
+          },
+          "chapter": {
+            "type": "string",
+            "title": "Chapter"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "eventKey",
+          "chapter",
+          "title",
+          "text"
+        ],
+        "title": "PendingStoryEventResponse"
+      },
+      "PendingStoryEventsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PendingStoryEventResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PendingStoryEventsResponse"
+      },
+      "ProgressResponse": {
+        "properties": {
+          "collection": {
+            "$ref": "#/components/schemas/CollectionResponse"
+          },
+          "collectedCount": {
+            "type": "integer",
+            "title": "Collectedcount"
+          },
+          "totalCount": {
+            "type": "integer",
+            "title": "Totalcount"
+          },
+          "collectionRate": {
+            "type": "number",
+            "title": "Collectionrate"
+          },
+          "canAccuse": {
+            "type": "boolean",
+            "title": "Canaccuse"
+          },
+          "attemptsLeft": {
+            "type": "integer",
+            "title": "Attemptsleft"
+          }
+        },
+        "type": "object",
+        "required": [
+          "collection",
+          "collectedCount",
+          "totalCount",
+          "collectionRate",
+          "canAccuse",
+          "attemptsLeft"
+        ],
+        "title": "ProgressResponse"
+      },
+      "ReconstructionRequest": {
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedrevision"
+          },
+          "selections": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "maxProperties": 4,
+            "minProperties": 3,
+            "title": "Selections"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expectedRevision",
+          "selections"
+        ],
+        "title": "ReconstructionRequest"
+      },
+      "ReconstructionResponse": {
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accepted",
+          "created",
+          "revision"
+        ],
+        "title": "ReconstructionResponse"
+      },
+      "RelationshipEdgeResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "sourceId": {
+            "type": "string",
+            "title": "Sourceid"
+          },
+          "targetId": {
+            "type": "string",
+            "title": "Targetid"
+          },
+          "relation": {
+            "type": "string",
+            "title": "Relation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "sourceId",
+          "targetId",
+          "relation"
+        ],
+        "title": "RelationshipEdgeResponse"
+      },
+      "RelationshipNodeResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "RelationshipNodeResponse"
+      },
+      "RelationshipResponse": {
+        "properties": {
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/RelationshipNodeResponse"
+            },
+            "type": "array",
+            "title": "Nodes"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/RelationshipEdgeResponse"
+            },
+            "type": "array",
+            "title": "Edges"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nodes",
+          "edges"
+        ],
+        "title": "RelationshipResponse"
+      },
+      "RevisionRequest": {
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedrevision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expectedRevision"
+        ],
+        "title": "RevisionRequest"
+      },
+      "SceneCompletionResponse": {
+        "properties": {
+          "sceneId": {
+            "type": "string",
+            "title": "Sceneid"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          },
+          "characterId": {
+            "type": "string",
+            "title": "Characterid"
+          },
+          "presentedEvidenceId": {
+            "type": "string",
+            "title": "Presentedevidenceid"
+          },
+          "dialogue": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dialogue"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sceneId",
+          "created",
+          "characterId",
+          "presentedEvidenceId",
+          "dialogue",
+          "revision"
+        ],
+        "title": "SceneCompletionResponse"
+      },
+      "StoryEventAckResponse": {
+        "properties": {
+          "eventKey": {
+            "type": "string",
+            "title": "Eventkey"
+          },
+          "acknowledged": {
+            "type": "boolean",
+            "title": "Acknowledged"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "eventKey",
+          "acknowledged",
+          "created",
+          "revision"
+        ],
+        "title": "StoryEventAckResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

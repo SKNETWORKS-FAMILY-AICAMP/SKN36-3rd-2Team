@@ -12,6 +12,7 @@ import { useGameStore } from '../../store/gameStore'
 import { MAX_DRAFT, useChatStore } from '../../store/chatStore'
 import styles from './Evidence.module.css'
 import { EvidenceChips, EvidenceCompare, EvidencePhotoFigure, routeLabel } from './EvidenceParts'
+import FundGapEntry from './FundGapPuzzle'
 import type { EmbedProps } from '../embed'
 
 /** 목록 칸 썸네일. 사진을 못 불러오면(서버에 사진 없음 등) 문서 아이콘으로 바꾼다 */
@@ -136,7 +137,11 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
             picks.length === 0 ? (
               <p className={styles.empty}>왼쪽에서 비교할 증거를 2개까지 고르세요.</p>
             ) : (
-              <EvidenceCompare ids={picks} />
+              <div className={styles.compareWrap}>
+                <EvidenceCompare ids={picks} />
+                {/* 퍼즐을 열지는 서버가 정한다(CH02 수사 중일 때만 조회) */}
+                <FundGapEntry picks={picks} enabled={picks.length === 2 && session?.currentChapter === 'CH02' && session.phase === 'INVESTIGATION'} />
+              </div>
             )
           ) : !detail ? (
             <div className={styles.cover}>

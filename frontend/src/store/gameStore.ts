@@ -25,6 +25,9 @@ const STORY_BEAT_KEY = 'serin-story-beat-v2'
 const LEGACY_STORY_BEAT_KEY = 'serin-story-beat'
 const SEEN_PLACES_KEY = 'serin-seen-places'
 
+// Issue #243: 통합 수사 화면 위치 저장 키
+const PLAY_LOCATION_KEY = 'serin-play-location-v1'
+
 // ============================================================
 // Types
 // ============================================================
@@ -153,12 +156,14 @@ function saveFinal(record: FinalRecord): void {
  * 프롤로그 및 현장 탐색 기록 초기화.
  *
  * 기존 v1 키와 새로운 v2 키를 모두 삭제합니다.
+ * Issue #243: 통합 수사 화면 위치 기록도 함께 초기화합니다.
  */
 function clearStoryProgress(): void {
   try {
     localStorage.removeItem(STORY_BEAT_KEY)
     localStorage.removeItem(LEGACY_STORY_BEAT_KEY)
     localStorage.removeItem(SEEN_PLACES_KEY)
+    localStorage.removeItem(PLAY_LOCATION_KEY)
   } catch {
     // 저장소를 사용할 수 없어도 게임 진행은 허용합니다.
   }

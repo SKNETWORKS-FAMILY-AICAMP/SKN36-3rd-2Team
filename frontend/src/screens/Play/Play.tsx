@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import GameHelp from '../../components/GameHelp'
 import FieldTutorial, { isInterviewTutorial, nextInterviewTutorial, previousInterviewTutorial, type FieldTutorialStep } from '../../components/FieldTutorial'
@@ -10,7 +10,7 @@ import { investigate } from '../../api/investigationApi'
 import { getObjectives, objectiveTitle, objectiveDescription, objectiveStatusLabel, type ObjectiveItem } from '../../api/objectiveApi'
 import { useGameStore } from '../../store/gameStore'
 import { useNoteStore } from '../../store/noteStore'
-import { backgroundUrl, fieldPlaces, fieldSubviews, floorMaps, zoomUrl, type Hotspot, type MapRoom } from '../../data/fieldScenes'
+import { backgroundUrl, fieldPlaces, fieldSubviews, floorMaps, zoomUrl, type Hotspot, type MapRoom, type FieldScene } from '../../data/fieldScenes'
 import { NPC_PUBLIC } from '../../data/characters'
 import { useChatStore } from '../../store/chatStore'
 import Chat from '../Chat/Chat'
@@ -37,6 +37,118 @@ function Panel({ title, kind, children, onClose }: { title: string; kind: Modal[
 
 type Modal = { kind: 'evidence' } | { kind: 'relations' } | { kind: 'timeline' } | { kind: 'map' } | { kind: 'hint' } | { kind: 'zoom'; hotspot: Hotspot } | { kind: 'room'; room: MapRoom }
 
+// Issue #243: 서버 게임 상태와 분리된 화면 위치 기록
+const PLAY_LOCATION_KEY = 'serin-play-location-v1'
+
+type SavedPlayModal =
+  | { kind: 'evidence' | 'relations' | 'timeline' | 'map' | 'hint' }
+  | { kind: 'zoom'; hotspotId: string }
+  | { kind: 'room'; roomName: string; roomImage: string }
+
+interface SavedPlayLocation {
+  sessionId: string
+  placeId: string
+  subviewId: string | null
+  npcId?: string
+  modal?: SavedPlayModal | null
+  notesOpen?: boolean
+  helpOpen?: boolean
+}
+
+// 팝업 전체 데이터 대신 공개 화면 식별자만 저장합니다.
+function serializePlayModal(modal: Modal | null): SavedPlayModal | null {
+  if (!modal) return null
+
+  if (modal.kind === 'zoom') {
+    return { kind: 'zoom', hotspotId: modal.hotspot.id }
+  }
+
+  if (modal.kind === 'room') {
+    return {
+      kind: 'room',
+      roomName: modal.room.name,
+      roomImage: modal.room.image,
+    }
+  }
+
+  return { kind: modal.kind }
+}
+
+// 현재 화면에 존재하는 팝업만 복원합니다.
+function restorePlayModal(
+  value: unknown,
+  scene: FieldScene,
+  inInterview: boolean,
+): Modal | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null
+  }
+
+  const saved = value as {
+    kind?: unknown
+    hotspotId?: unknown
+    roomName?: unknown
+    roomImage?: unknown
+  }
+
+  switch (saved.kind) {
+    case 'evidence':
+      return { kind: 'evidence' }
+    case 'relations':
+      return { kind: 'relations' }
+    case 'timeline':
+      return { kind: 'timeline' }
+    case 'map':
+      return { kind: 'map' }
+    case 'hint':
+      return { kind: 'hint' }
+
+    case 'zoom': {
+      if (inInterview || typeof saved.hotspotId !== 'string') return null
+
+      const hotspot = scene.hotspots.find(
+        (h) => h.id === saved.hotspotId && Boolean(h.zoom),
+      )
+
+      return hotspot ? { kind: 'zoom', hotspot } : null
+    }
+
+    case 'room': {
+      if (
+        typeof saved.roomName !== 'string' ||
+        typeof saved.roomImage !== 'string'
+      ) {
+        return null
+      }
+
+      const room = floorMaps
+        .flatMap((floor) => floor.rooms)
+        .find(
+          (r) =>
+            r.name === saved.roomName &&
+            r.image === saved.roomImage,
+        )
+
+      return room ? { kind: 'room', room } : null
+    }
+
+    default:
+      return null
+  }
+}
+
+function readPlayLocation(sessionId: string): Partial<SavedPlayLocation> | null {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(PLAY_LOCATION_KEY) ?? 'null')
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+
+    const saved = raw as Partial<SavedPlayLocation>
+    return saved.sessionId === sessionId ? saved : null
+  } catch {
+    return null
+  }
+}
+
 export default function Play() {
   const navigate = useNavigate()
   const session = useGameStore((s) => s.session)
@@ -49,9 +161,12 @@ export default function Play() {
   const setPanel = useNoteStore((s) => s.setPanel)
   const notePanelOpen = useNoteStore((s) => s.panelOpen)
   const notePanelWidth = useNoteStore((s) => s.dockedPanelWidth)
+
+  const [locationSessionId, setLocationSessionId] = useState<string | null>(null)
   const [placeId, setPlaceId] = useState('lobby')
   const [npcId, setNpcId] = useState<string | undefined>(undefined)
   const [subviewId, setSubviewId] = useState<string | null>(null)
+
   const [modal, setModal] = useState<Modal | null>(null)
   const [helpOpen, setHelpOpen] = useState(false)
   const [observations, setObservations] = useState<string[]>([])
@@ -64,6 +179,7 @@ export default function Play() {
 
   const sessionId = session?.sessionId
   const phase = session?.phase
+
   // 새로고침으로 Zustand 상태가 초기화되면 기존 서버 세션을 복원합니다.
   // 저장된 세션이 없는 개발용 화면은 기존처럼 탐색할 수 있습니다.
   useEffect(() => {
@@ -98,15 +214,6 @@ export default function Play() {
   }, [sessionId, phase, final, starting, navigate])
 
   const [tutorialStep, setTutorialStep] = useState<FieldTutorialStep | null>(null)
-  useEffect(() => {
-    if (!sessionId || phase !== 'INVESTIGATION') {
-      setTutorialStep(null)
-      return
-    }
-    let seen = false
-    try { seen = localStorage.getItem(`serin-field-guide-v1:${sessionId}`) === 'done' } catch { /* 저장소 사용 불가 */ }
-    setTutorialStep(seen ? null : 'inspect')
-  }, [sessionId, phase])
 
   const markFieldTutorialSeen = () => {
     if (sessionId && phase === 'INVESTIGATION') {
@@ -149,6 +256,7 @@ export default function Play() {
     if (modal?.kind === 'zoom' && tutorialStep === 'inspect') setTutorialStep('room')
     setModal(null)
   }
+
   const revision = session?.revision
   const [objectiveState, setObjectiveState] = useState<{
     sessionId: string
@@ -175,23 +283,134 @@ export default function Play() {
   const currentObjectives = objectiveState?.sessionId === sessionId && objectiveState?.revision === revision
     ? objectiveState : null
   const objectiveItems = currentObjectives?.items ?? []
-  const fallbackGoal = subviewId ? '세부 공간을 살펴보세요.' : '조사 지점을 선택해 현장을 살펴보세요.'
   const activeGoal = objectiveItems.find((item) => objectiveStatusLabel(item.status) === '진행 중')
 
   // 장소 해금 API가 확인되기 전까지 전체 장소 탐색은 개발 모드에서만 허용합니다.
   // 실제 증거 획득은 서버 조사 API의 응답만 사용합니다.
   const preview = import.meta.env.DEV
   const availablePlaces = preview ? fieldPlaces : fieldPlaces.filter((p) => p.id === 'lobby')
-  const place = availablePlaces.find((p) => p.id === placeId) ?? availablePlaces[0]
-  const scene = subviewId && fieldSubviews[subviewId] ? fieldSubviews[subviewId] : place
   const interviewNpcs = NPC_PUBLIC.filter((npc) => session?.unlockedNpcs.includes(npc.id))
   const canInterview = phase === 'INVESTIGATION' && interviewNpcs.length > 0
-  const inInterview = placeId === 'interview' && canInterview
-  const selectedNpc = interviewNpcs.some((npc) => npc.id === npcId) ? npcId : undefined
 
-  useEffect(() => {
-    setNpcId(undefined)
-  }, [sessionId])
+  // Issue #243: 서버 세션이 준비된 이후에만 화면 위치를 복원합니다.
+  const locationEnabled = Boolean(sessionId && phase === 'INVESTIGATION' && !starting && !final)
+  const locationReady = locationEnabled && locationSessionId === sessionId
+
+  const displayPlaceId = sessionId && !locationReady ? 'lobby' : placeId
+  const place = availablePlaces.find((p) => p.id === displayPlaceId) ?? availablePlaces[0]
+
+  const inInterview = locationReady && displayPlaceId === 'interview' && canInterview
+
+  const activeSubviewId =
+    (!sessionId || locationReady) &&
+    displayPlaceId === place.id &&
+    subviewId &&
+    place.hotspots.some((h) => h.subview === subviewId) &&
+    Object.prototype.hasOwnProperty.call(fieldSubviews, subviewId)
+      ? subviewId
+      : null
+
+  const scene = activeSubviewId ? fieldSubviews[activeSubviewId] : place
+
+  const selectedNpc =
+    locationReady && interviewNpcs.some((npc) => npc.id === npcId)
+      ? npcId
+      : undefined
+
+  const fallbackGoal = activeSubviewId
+    ? '세부 공간을 살펴보세요.'
+    : '조사 지점을 선택해 현장을 살펴보세요.'
+
+  // 복원 대상은 현재 세션의 유효한 장소, 세부 장소, 면담 인물로 제한합니다.
+  useLayoutEffect(() => {
+    if (!locationEnabled || !sessionId) {
+      if (locationSessionId !== null) {
+        setLocationSessionId(null)
+        setPlaceId('lobby')
+        setSubviewId(null)
+        setNpcId(undefined)
+        setTutorialStep(null)
+      }
+      return
+    }
+
+    if (locationSessionId === sessionId) return
+
+    const saved = readPlayLocation(sessionId)
+    const savedPlace = availablePlaces.find((p) => p.id === saved?.placeId)
+    const savedSubviewId = saved?.subviewId
+    const savedNpcId = saved?.npcId
+
+    const nextPlaceId =
+      saved?.placeId === 'interview' && canInterview
+        ? 'interview'
+        : savedPlace?.id ?? 'lobby'
+
+    const nextSubviewId =
+      nextPlaceId !== 'interview' &&
+      savedPlace &&
+      typeof savedSubviewId === 'string' &&
+      savedPlace.hotspots.some((h) => h.subview === savedSubviewId) &&
+      Object.prototype.hasOwnProperty.call(fieldSubviews, savedSubviewId)
+        ? savedSubviewId
+        : null
+
+    const nextNpcId =
+      typeof savedNpcId === 'string' &&
+      interviewNpcs.some((npc) => npc.id === savedNpcId)
+        ? savedNpcId
+        : undefined
+
+    const restoredScene = nextSubviewId
+      ? fieldSubviews[nextSubviewId]
+      : savedPlace ?? availablePlaces[0]
+
+    const restoredModal = restorePlayModal(
+      saved?.modal,
+      restoredScene,
+      nextPlaceId === 'interview',
+    )
+
+    setPlaceId(nextPlaceId)
+    setSubviewId(nextSubviewId)
+    setNpcId(nextNpcId)
+    setModal(restoredModal)
+    setPanel(saved?.notesOpen === true)
+    setHelpOpen(saved?.helpOpen === true && !restoredModal)
+
+    let seen = false
+    try {
+      seen = localStorage.getItem(`serin-field-guide-v1:${sessionId}`) === 'done'
+    } catch { /* 저장소 사용 불가 */ }
+
+    setTutorialStep(seen ? null : nextPlaceId === 'interview' ? 'npc' : 'inspect')
+    setLocationSessionId(sessionId)
+  }, [locationEnabled, sessionId, locationSessionId, availablePlaces, canInterview, interviewNpcs, setPanel])
+
+  // 복원이 완료되기 전에 기본 위치로 저장 정보를 덮어쓰지 않습니다.
+  useLayoutEffect(() => {
+    if (!locationReady || !sessionId) return
+
+    const validPlaceId = inInterview ? 'interview' : place.id
+
+    if (placeId !== validPlaceId) setPlaceId(validPlaceId)
+    if (subviewId !== activeSubviewId) setSubviewId(activeSubviewId)
+    if (npcId !== selectedNpc) setNpcId(selectedNpc)
+
+    const location: SavedPlayLocation = {
+      sessionId,
+      placeId: validPlaceId,
+      subviewId: activeSubviewId,
+      npcId: selectedNpc,
+      modal: serializePlayModal(modal),
+      notesOpen: notePanelOpen,
+      helpOpen,
+    }
+
+    try {
+      localStorage.setItem(PLAY_LOCATION_KEY, JSON.stringify(location))
+    } catch { /* 저장소 사용 불가 시 현재 화면 유지 */ }
+  }, [locationReady, sessionId, inInterview, place.id, placeId, subviewId, activeSubviewId, npcId, selectedNpc, modal, notePanelOpen, helpOpen])
 
   // 면담 화면·증거함·관계도의 인물 선택을 Play에서 공통 처리합니다.
   const selectNpc = (id: string) => {
@@ -317,6 +536,54 @@ export default function Play() {
     finally { hintLock.current = false; setHintBusy(false) }
   }
 
+  // 서버 세션과 화면 위치가 준비되기 전에는 조사 화면을 표시하지 않습니다.
+  // 세션이 없는 개발용 화면 탐색은 기존처럼 허용합니다.
+  let hasSavedSession = false
+  try {
+    hasSavedSession = Boolean(localStorage.getItem('serin-session-id'))
+  } catch { /* 저장소 사용 불가 */ }
+
+  const needsRestore =
+    starting ||
+    (!sessionId && (hasSavedSession || !preview || Boolean(restoreError))) ||
+    (Boolean(sessionId) && !locationReady)
+
+  if (needsRestore) {
+    return (
+      <div className={styles.page}>
+        <header className={styles.header}>
+          <div>
+            <small>CASE 001 · SERIN ARCHIVE</small>
+            <h1>마지막 기록: 졸업하지 못한 밤</h1>
+          </div>
+        </header>
+        <main className={styles.main}>
+          {!sessionId && restoreError && !starting ? (
+            <div className={styles.notice} role="alert">
+              <p>게임 세션 복원 실패: {restoreError}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setRestoreError('')
+                  setRestoreRetry((n) => n + 1)
+                }}
+              >
+                다시 시도
+              </button>
+              <button type="button" onClick={() => navigate('/')}>
+                메인으로 돌아가기
+              </button>
+            </div>
+          ) : (
+            <div className={styles.notice} role="status" aria-live="polite">
+              수사 화면을 불러오는 중입니다.
+            </div>
+          )}
+        </main>
+      </div>
+    )
+  }
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
@@ -363,7 +630,7 @@ export default function Play() {
           </> : <>
           <div className={styles.titlebar}>
             <h2>{scene.name} <small>{scene.floor}</small></h2>
-            {subviewId && <button type="button" onClick={() => setSubviewId(null)}>← {place.name}으로 돌아가기</button>}
+            {activeSubviewId && <button type="button" onClick={() => setSubviewId(null)}>← {place.name}으로 돌아가기</button>}
           </div>
           <div className={styles.scene} data-tutorial="field-scene">
             <img className={styles.background} src={backgroundUrl(scene.image)} alt={`${scene.name} 배경`} draggable={false} />

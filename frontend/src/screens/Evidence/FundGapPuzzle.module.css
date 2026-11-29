@@ -1,0 +1,25 @@
+.entry { align-self: flex-start; margin-top: 14px; white-space: nowrap; color: var(--paper-100); background: var(--ink-900); border-color: var(--brass-500); }
+.backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: rgba(8, 7, 6, .72); }
+.modal { width: min(720px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; padding: 20px 22px 22px; color: #2a2018; background: #e9dfc8; border: 1px solid rgba(80, 60, 30, .4); border-radius: 8px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+.modal header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.modal header h3 { margin: 0; font-size: 20px; }
+/* 통합 화면의 전체 버튼 규칙(.page button)보다 구체적으로 써서 색을 지킨다 */
+.backdrop .modal .close, .backdrop .modal .submit { padding: 6px 14px; font-size: 13px; color: #e6dabf; background: #3a2c20; border: 0; border-radius: 4px; cursor: pointer; }
+.backdrop .modal .submit { padding: 8px 18px; font-size: 14px; background: #7a2a1e; }
+.backdrop .modal .submit:disabled { opacity: .45; cursor: default; }
+.lead { margin: 0 0 14px; font-size: 14px; color: rgba(42, 32, 24, .8); }
+.table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.table th { padding: 8px 10px; text-align: left; font-weight: 600; border-bottom: 1px solid rgba(80, 60, 30, .45); }
+.table td { padding: 9px 10px; border-bottom: 1px solid rgba(80, 60, 30, .18); }
+.table th:first-child, .table td:first-child { width: 52px; text-align: center; }
+.table input { width: 18px; height: 18px; accent-color: #7a2a1e; cursor: pointer; }
+/* 고른 행은 선택 표시만. 정답 여부를 암시하는 색은 쓰지 않는다 */
+.on td { background: rgba(58, 44, 32, .08); }
+.code { font-family: var(--font-mono); }
+.num { font-family: var(--font-mono); text-align: right; }
+.table th:nth-child(3), .table th:nth-child(4) { text-align: right; }
+.msg, .ok { margin: 14px 0 0; font-size: 14px; }
+.msg { color: #7a2a1e; }
+.ok { color: #2f5a2a; font-weight: 600; }
+.modal footer { display: flex; justify-content: flex-end; margin-top: 16px; }
+.done { font-size: 14px; color: #2f5a2a; font-weight: 600; }

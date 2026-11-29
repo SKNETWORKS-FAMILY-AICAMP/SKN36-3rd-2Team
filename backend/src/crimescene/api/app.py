@@ -348,6 +348,7 @@ def create_app(
     *,
     session_secret: str,
     secure_cookie: bool = False,
+    allowed_origins: list[str] | None = None,
     dialogue_resources: NPCRAGResources | None = None,
     dialogue_policies: Mapping[str, AccessPolicy] | None = None,
     dialogue_triggers: tuple[NPCTriggerRule, ...] = (),
@@ -385,7 +386,11 @@ def create_app(
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=ALLOWED_ORIGINS,
+        allow_origins=(
+            ALLOWED_ORIGINS
+            if allowed_origins is None
+            else allowed_origins
+        ),
         allow_credentials=True,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],

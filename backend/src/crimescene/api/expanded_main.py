@@ -11,6 +11,10 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 
 from crimescene.api.app import create_app
+from crimescene.api.operational_health import (
+    parse_cors_origins,
+    register_operational_health,
+)
 from crimescene.api.expanded_chapter_runtime import (
     configure_expanded_chapters,
 )
@@ -256,9 +260,14 @@ app = create_app(
             "CRIMESCENE_COOKIE_SECURE", "false"
         ).lower() == "true"
     ),
+    allowed_origins=parse_cors_origins(
+        os.getenv("CRIMESCENE_CORS_ORIGINS")
+    ),
     lifespan=expanded_lifespan,
 )
 
 app.state.content_version = CONTENT_VERSION
 app.state.django_evidence_gate_enabled = True
 app.state.expanded_runtime_ready = False
+
+register_operational_health(app)

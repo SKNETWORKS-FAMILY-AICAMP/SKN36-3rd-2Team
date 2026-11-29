@@ -1,28 +1,23 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { getTimeline, type Timeline as TimelineData, type TimelineItem } from '../../api/timelineApi'
+import { useGameStore } from '../../store/gameStore'
 import { useNoteStore } from '../../store/noteStore'
 import type { EmbedProps } from '../embed'
 import styles from './Timeline.module.css'
 
-/**
- * 플레이어가 알게 된 사실 한 줄. 서버 GET /timeline(11/30 예정)이 내려 주는 항목만 그린다.
- * 응답 스키마가 오면 필드 이름을 맞춘다. 배열 순서 = 발견 순.
- */
-export interface TimelineItem {
-  id: string
-  /** 사건 시각(예: 21:25). 없으면 시각 순에서 맨 뒤 */
-  time?: string
-  text: string
-  /** 최근에 새로 알게 된 항목 */
-  isNew?: boolean
-}
-
 type Order = 'found' | 'time'
 
 const byTime = (a: TimelineItem, b: TimelineItem) =>
-  a.time && b.time ? a.time.localeCompare(b.time) : a.time ? -1 : b.time ? 1 : 0
+  a.occurredAt && b.occurredAt ? a.occurredAt.localeCompare(b.occurredAt) : a.occurredAt ? -1 : b.occurredAt ? 1 : 0
+
+/** 마지막으로 타임라인을 본 revision(세션별, 이 기기에만) */
+const seenKey = (sessionId: string) => `serin-timeline-seen-${sessionId}`
+function loadSeen(sessionId: string): number {
+  try { return Number(localStorage.getItem(seenKey(sessionId))) || 0 } catch { return 0 }
+}
 
 /** 발견 순/시각 순 전환, 「새로 알게 됨」, 플레이어가 직접 하는 모순 표시 */
-export function TimelineList({ items }: { items: TimelineItem[] }) {
+export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; seen: number; canMark: boolean }) {
   const [order, setOrder] = useState<Order>('found')
   const marks = useNoteStore((s) => s.marks)
   const toggleMark = useNoteStore((s) => s.toggleMark)
@@ -39,17 +34,20 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
       </div>
       <ol className={styles.list}>
         {shown.map((item) => {
-          const marked = marks.includes(item.id)
+          const marked = canMark && marks.includes(item.id)
           return (
             <li key={item.id} className={marked ? styles.marked : undefined}>
-              <span className={styles.time}>{item.time ?? '시각 미상'}</span>
+              <span className={styles.time}>{item.timeLabel || '시각 미상'}</span>
               <p>
-                {item.isNew && <em className={styles.new}>새로 알게 됨</em>}
-                {item.text}
+                {item.discoveredRevision > seen && <em className={styles.new}>새로 알게 됨</em>}
+                <b>{item.title}</b>
+                {item.description && <span className={styles.desc}>{item.description}</span>}
               </p>
-              <button type="button" className={styles.mark} aria-pressed={marked} onClick={() => toggleMark(item.id)}>
-                {marked ? '모순 표시 해제' : '모순 표시'}
-              </button>
+              {canMark && (
+                <button type="button" className={styles.mark} aria-pressed={marked} onClick={() => toggleMark(item.id)}>
+                  {marked ? '모순 표시 해제' : '모순 표시'}
+                </button>
+              )}
             </li>
           )
         })}
@@ -59,15 +57,36 @@ export function TimelineList({ items }: { items: TimelineItem[] }) {
 }
 
 export default function Timeline({ embedded = false }: EmbedProps = {}) {
-  // GET /timeline 연결 전(11/30 예정)에는 항목이 없다. 연결 뒤 서버 응답을 TimelineList에 넘긴다.
-  const items: TimelineItem[] | null = null
+  const sessionId = useGameStore((s) => s.session?.sessionId)
+  const revision = useGameStore((s) => s.session?.revision)
+  const [data, setData] = useState<TimelineData | null>(null)
+  const [failed, setFailed] = useState(false)
+  // 이번에 열었을 때의 기준. 화면을 닫기 전까지는 같은 항목에 「새로 알게 됨」이 남는다
+  const [seen, setSeen] = useState(0)
+
+  useEffect(() => { if (sessionId) setSeen(loadSeen(sessionId)) }, [sessionId])
+
+  // 게임 상태가 바뀔 때마다 다시 받는다(서버가 미발견 항목을 거른다)
+  useEffect(() => {
+    if (!sessionId) return
+    let alive = true
+    getTimeline(sessionId)
+      .then((t) => {
+        if (!alive) return
+        setData(t); setFailed(false)
+        if (t) try { localStorage.setItem(seenKey(sessionId), String(t.revision)) } catch { /* ignore */ }
+      })
+      .catch(() => { if (alive) setFailed(true) })
+    return () => { alive = false }
+  }, [sessionId, revision])
 
   return (
     <section className={`${styles.page} ${embedded ? styles.embedded : ''}`} aria-label="타임라인">
       <h2 className={styles.title}>타임라인</h2>
-      {items
-        ? <TimelineList items={items} />
-        : <p className={styles.empty} role="status">서버 준비 중입니다. 알게 된 사실이 생기면 여기에 순서대로 쌓입니다.</p>}
+      {failed ? <p className={styles.empty} role="status">타임라인을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.</p>
+        : !data ? <p className={styles.empty} role="status">서버 준비 중입니다. 알게 된 사실이 생기면 여기에 순서대로 쌓입니다.</p>
+        : data.items.length === 0 ? <p className={styles.empty} role="status">아직 알게 된 사실이 없습니다. 증거를 모으고 인물에게 질문해 보세요.</p>
+        : <TimelineList items={data.items} seen={seen} canMark={data.contradictionMarkingAvailable} />}
     </section>
   )
 }

@@ -16,3 +16,5 @@
 /* 플레이어가 직접 표시한 모순만 와인색 */
 .list li.marked { border-left-color: var(--blood-500); background: rgba(140, 42, 42, .14); }
 .marked .mark { color: var(--blood-400); }
+.list p b { color: var(--paper-100); font-weight: 600; }
+.desc { display: block; margin-top: 2px; font-size: var(--fs-small); color: var(--paper-300); }

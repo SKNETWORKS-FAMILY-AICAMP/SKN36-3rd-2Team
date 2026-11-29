@@ -120,7 +120,7 @@ const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api'
 
 const TIMEOUT_MS = 15_000
 
-/** 서버가 한 번에 받는 제시 증거 수. 서버가 evidenceIds[]를 받으면 2로 올린다 */
+/** 서버가 한 번에 받는 제시 증거 수. /chat에 evidenceIds가 dev 반영되면 2로 올린다(요청 몸체는 이미 준비됨) */
 export const SERVER_PRESENT_MAX = 1
 
 const CHAT_TIMEOUT_MS =
@@ -206,7 +206,7 @@ export async function request<T>(
   return (await response.json()) as T
 }
 
-function post(body: unknown): RequestInit {
+export function post(body: unknown): RequestInit {
   return {
     method: 'POST',
     body: JSON.stringify(body),
@@ -475,15 +475,15 @@ export const httpApi: GameApi = {
     sessionId: string,
     npcId: string,
     evidenceIds: string[],
-    question = '이 증거에 대해 설명해 주세요.',
+    question?: string,
   ): Promise<ChatReply> => withSessionChatLock(sessionId, async () => {
-    // 서버는 아직 증거 1개(presentedEvidenceId)만 받는다. evidenceIds[]가 생기면 여기서 배열로 보낸다
     if (!evidenceIds.length || evidenceIds.length > SERVER_PRESENT_MAX) throw new Error('두 증거를 함께 제시하는 기능은 서버 준비 중입니다.')
-    const [evidenceId] = evidenceIds
     await ensureNpcSelected(sessionId, npcId)
+    // question은 서버 필수라 비어 있으면 기본 질문. 1개는 기존 presentedEvidenceId, 2개는 evidenceIds(팀장 계약 11/28)
+    const ask = question?.trim() || (evidenceIds.length > 1 ? '두 자료에 대해 설명해 주세요.' : '이 증거에 대해 설명해 주세요.')
     const response = await request<BackendChatReply>(
       `${gamePath(sessionId)}/chat`,
-      post({ question, presentedEvidenceId: evidenceId }),
+      post(evidenceIds.length > 1 ? { question: ask, evidenceIds } : { question: ask, presentedEvidenceId: evidenceIds[0] }),
       CHAT_TIMEOUT_MS,
     )
     return {

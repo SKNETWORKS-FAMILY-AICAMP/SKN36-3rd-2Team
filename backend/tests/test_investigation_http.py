@@ -774,3 +774,271 @@ def test_location_repeated_get_is_read_only(runtime):
 
     assert repository.load_state(sid) == before
     assert repository.load_selection(sid) == selection_before
+
+
+# Issue #273 - Investigation location regression
+
+
+@pytest.fixture
+def security_runtime(runtime):
+    """Enable E21 in an isolated investigation runtime."""
+    app, _, repository, sid, _ = runtime
+
+    app.state.approved_acquisition_routes = {
+        **app.state.approved_acquisition_routes,
+        "E21": proposed_routes("E21", "CH03"),
+    }
+
+    app.state.approved_investigation_actions |= frozenset({
+        "inspect-e21-a",
+    })
+
+    state = repository.load_state(sid)
+
+    updated = GameState.model_validate({
+        **state.model_dump(),
+        "evidence": {},
+        "score": 0,
+        "revision": state.revision + 1,
+    })
+
+    repository.commit_state(
+        expected_state=state,
+        updated_state=updated,
+    )
+
+    return runtime
+
+
+def security_actions(runtime):
+    response = get_locations(runtime)
+    assert response.status_code == 200
+
+    security = next(
+        item
+        for item in response.json()["locations"]
+        if item["id"] == "security"
+    )
+
+    return {
+        item["actionId"]: item["available"]
+        for item in security["actions"]
+    }
+
+
+def test_issue273_security_action_independent_flow(security_runtime):
+    runtime = security_runtime
+    _, _, repository, sid, _ = runtime
+
+    before = repository.load_state(sid)
+
+    assert security_actions(runtime) == {
+        "inspect-e21-a": True,
+        "inspect-emergency-door-record": False,
+    }
+
+    denied = perform(runtime, "inspect-emergency-door-record")
+    assert denied.status_code == 403
+    assert repository.load_state(sid) == before
+
+    denied = perform(runtime, "inspect-sensor-record")
+    assert denied.status_code == 403
+    assert repository.load_state(sid) == before
+
+    card = perform(runtime, "inspect-e21-a")
+
+    assert card.status_code == 200
+    assert card.json()["evidenceId"] == "E21"
+    assert card.json()["created"] is True
+    assert card.json()["score"] == PROPOSED_SCORES["E21"]
+    assert card.json()["revision"] == before.revision + 1
+
+    assert security_actions(runtime) == {
+        "inspect-e21-a": True,
+        "inspect-emergency-door-record": False,
+    }
+
+    locations = get_locations(runtime)
+    assert locations.status_code == 200
+    assert location_actions(
+        locations.json()
+    )["inspect-sensor-record"] is True
+
+    sensor = perform(runtime, "inspect-sensor-record")
+
+    assert sensor.status_code == 200
+    assert sensor.json()["evidenceId"] == "E23"
+    assert sensor.json()["created"] is True
+
+    assert security_actions(runtime) == {
+        "inspect-e21-a": True,
+        "inspect-emergency-door-record": True,
+    }
+
+    door = perform(runtime, "inspect-emergency-door-record")
+
+    assert door.status_code == 200
+    assert door.json()["evidenceId"] == "E25"
+    assert door.json()["created"] is True
+
+    after = repository.load_state(sid)
+
+    assert set(after.evidence) == {"E21", "E23", "E25"}
+    assert after.score == sum(
+        PROPOSED_SCORES[eid]
+        for eid in ("E21", "E23", "E25")
+    )
+    assert after.revision == before.revision + 3
+
+    assert {
+        "ACT_CARD_OPERATION_VERIFIED",
+        "ACT_SENSOR_RECORD_INSPECTED",
+        "ACT_EMERGENCY_DOOR_RECORD_INSPECTED",
+    }.issubset(after.flags)
+
+
+@pytest.mark.parametrize(
+    "action_id",
+    ["inspect-e21-a", "inspect-emergency-door-record"],
+)
+def test_issue273_security_duplicate_no_mutation(
+    security_runtime,
+    action_id,
+):
+    runtime = security_runtime
+    _, _, repository, sid, _ = runtime
+
+    for action in (
+        "inspect-e21-a",
+        "inspect-sensor-record",
+        "inspect-emergency-door-record",
+    ):
+        assert perform(runtime, action).status_code == 200
+
+    before = repository.load_state(sid)
+
+    duplicate = perform(runtime, action_id)
+
+    assert duplicate.status_code == 200
+    assert duplicate.json()["created"] is False
+    assert duplicate.json()["score"] == before.score
+    assert duplicate.json()["revision"] == before.revision
+    assert repository.load_state(sid) == before
+
+
+@pytest.mark.parametrize("chapter", ["CH01", "CH02"])
+def test_issue273_e21_denied_before_ch03(
+    security_runtime,
+    chapter,
+):
+    runtime = security_runtime
+    _, _, repository, sid, _ = runtime
+
+    state = repository.load_state(sid)
+
+    updated = GameState.model_validate({
+        **state.model_dump(),
+        "current_chapter": chapter,
+        "unlocked_chapters": ["CH00", "CH01", chapter]
+        if chapter != "CH01"
+        else ["CH00", "CH01"],
+        "revision": state.revision + 1,
+    })
+
+    repository.commit_state(
+        expected_state=state,
+        updated_state=updated,
+    )
+
+    before = repository.load_state(sid)
+
+    assert security_actions(runtime)["inspect-e21-a"] is False
+
+    response = perform(runtime, "inspect-e21-a")
+
+    assert response.status_code == 403
+    assert repository.load_state(sid) == before
+
+
+@pytest.mark.parametrize("prerequisite", ["E21", "E22"])
+def test_issue273_sensor_alternative_prerequisite(
+    security_runtime,
+    prerequisite,
+):
+    runtime = security_runtime
+    _, _, repository, sid, _ = runtime
+
+    state = repository.load_state(sid)
+
+    updated = GameState.model_validate({
+        **state.model_dump(),
+        "evidence": {
+            prerequisite: {"stage": "found"},
+        },
+        "score": PROPOSED_SCORES[prerequisite],
+        "revision": state.revision + 1,
+    })
+
+    repository.commit_state(
+        expected_state=state,
+        updated_state=updated,
+    )
+
+    response = get_locations(runtime)
+
+    assert response.status_code == 200
+    assert location_actions(
+        response.json()
+    )["inspect-sensor-record"] is True
+
+    collected = perform(runtime, "inspect-sensor-record")
+
+    assert collected.status_code == 200
+    assert collected.json()["evidenceId"] == "E23"
+    assert collected.json()["created"] is True
+
+
+def test_issue273_sensor_denied_without_prerequisite(
+    security_runtime,
+):
+    runtime = security_runtime
+    _, _, repository, sid, _ = runtime
+
+    before = repository.load_state(sid)
+
+    response = get_locations(runtime)
+
+    assert response.status_code == 200
+    assert location_actions(
+        response.json()
+    )["inspect-sensor-record"] is False
+
+    denied = perform(runtime, "inspect-sensor-record")
+
+    assert denied.status_code == 403
+    assert repository.load_state(sid) == before
+
+
+def test_issue273_public_actions_are_unique(runtime):
+    response = get_locations(runtime)
+
+    assert response.status_code == 200
+
+    action_ids = []
+
+    for location in response.json()["locations"]:
+        action_ids.extend(
+            item["actionId"]
+            for item in location["actions"]
+        )
+
+        for subspace in location["subspaces"]:
+            action_ids.extend(
+                item["actionId"]
+                for item in subspace["actions"]
+            )
+
+    assert len(action_ids) == 9
+    assert len(set(action_ids)) == 9
+    assert action_ids.count("inspect-e21-a") == 1
+    assert action_ids.count("inspect-emergency-door-record") == 1

@@ -258,7 +258,7 @@ ACTION_CANDIDATES = {
 # Issue #211 - Public investigation location contract.
 LOCATION_LAYOUT = (
     ("lobby", (), (
-        ("desk", ("inspect-e19-a", "inspect-e21-a")),
+        ("desk", ("inspect-e19-a",)),
         ("corridor", ()),
     )),
     ("stairs", ("inspect-sensor-record",), ()),
@@ -266,7 +266,7 @@ LOCATION_LAYOUT = (
         ("admin", ("inspect-e14-a",)),
     )),
     ("office", ("inspect-e20-a",), ()),
-    ("security", ("inspect-emergency-door-record",), (
+    ("security", ("inspect-e21-a", "inspect-emergency-door-record"), (
         ("exit", ()),
     )),
     ("album", ("inspect-e11-a",), (

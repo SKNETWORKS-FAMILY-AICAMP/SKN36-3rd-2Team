@@ -660,16 +660,16 @@ def test_location_exact_action_mapping(runtime):
 
     assert actual == {
         "lobby": set(),
-        "desk": {
-            "inspect-e19-a",
-            "inspect-e21-a",
-        },
+        "desk": {"inspect-e19-a"},
         "corridor": set(),
         "stairs": {"inspect-sensor-record"},
         "records": {"inspect-e13-a"},
         "admin": {"inspect-e14-a"},
         "office": {"inspect-e20-a"},
-        "security": {"inspect-emergency-door-record"},
+        "security": {
+            "inspect-e21-a",
+            "inspect-emergency-door-record",
+        },
         "exit": set(),
         "album": {"inspect-e11-a"},
         "student": {"inspect-e12-a"},

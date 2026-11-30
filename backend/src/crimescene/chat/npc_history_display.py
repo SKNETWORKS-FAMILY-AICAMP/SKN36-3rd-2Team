@@ -147,6 +147,25 @@ def is_valid_stored_display(
         for opener in openers
     }
 
+    from crimescene.chat.npc_source_speech import (
+        source_speech_candidates,
+    )
+
+    natural_candidates = source_speech_candidates(
+        message,
+        source_ids,
+        character_id,
+    )
+
+    for speech in natural_candidates:
+        allowed.add(speech)
+
+        allowed.update(
+            f"{opener}\n{speech}"
+            for opener in openers
+            if opener
+        )
+
     return display_text in allowed
 
 

@@ -7,6 +7,8 @@ import re
 
 from enum import StrEnum
 
+from crimescene.chat.npc_emotional_state import NPCMood
+
 from crimescene.chat.llm_client import (
     LLMProviderError,
     generate_response,
@@ -127,6 +129,70 @@ REACTIONS = {
     "C09": "괜찮습니다. 말씀해 주세요.",
     "C10": "그래서, 더 궁금한 게 무엇입니까?",
 }
+
+
+# Order: cooperative/relaxed, guarded, tense.
+# Presentation only; never adds case facts or access grants.
+MOOD_REACTIONS = {
+    "C01": (
+        "부담 갖지 마시고 말씀하시지요.",
+        "질문의 요지를 분명히 말씀해 주시죠.",
+        "잠시만요. 질문을 하나씩 하시지요.",
+    ),
+    "C02": (
+        "좋습니다. 계속 이야기하시죠.",
+        "필요한 질문만 해 주시죠.",
+        "질문을 정리해서 말씀하세요.",
+    ),
+    "C03": (
+        "아, 부담 갖지 않으셔도 돼요.",
+        "음, 어떤 부분이 궁금하신 건가요?",
+        "잠깐만요. 하나씩 물어보세요.",
+    ),
+    "C04": (
+        "네. 계속 질문하십시오.",
+        "질문의 목적을 말씀하십시오.",
+        "한 번에 하나씩 질문하십시오.",
+    ),
+    "C05": (
+        "서두르실 필요 없습니다. 계속 이야기하세요.",
+        "차분하게 질문을 정리해 볼까요?",
+        "잠시만요. 하나씩 확인해 보겠습니다.",
+    ),
+    "C06": (
+        "네, 부담 없이 질문해 주세요.",
+        "어떤 부분인지 구체적으로 말씀해 주세요.",
+        "죄송하지만 질문을 하나씩 부탁드립니다.",
+    ),
+    "C07": (
+        "아, 편하게 물어보셔도 좋아요!",
+        "아, 잠깐. 어떤 부분이 궁금하세요?",
+        "잠깐만요. 하나씩 이야기해요.",
+    ),
+    "C08": (
+        "필요한 이야기는 계속하시죠.",
+        "질문의 핵심이 뭔지 말씀하시죠.",
+        "질문부터 정리하시죠.",
+    ),
+    "C09": (
+        "네, 부담 없이 말씀해 주십시오.",
+        "조금 더 구체적으로 질문해 주십시오.",
+        "잠시만요. 질문을 하나씩 부탁드립니다.",
+    ),
+    "C10": (
+        "좋습니다. 다음 질문으로 가죠.",
+        "질문의 핵심부터 말씀하시죠.",
+        "하나씩 질문하시면 됩니다.",
+    ),
+}
+
+REACTION_MOOD_INDEX = {
+    NPCMood.COOPERATIVE: 0,
+    NPCMood.RELAXED: 0,
+    NPCMood.GUARDED: 1,
+    NPCMood.TENSE: 2,
+}
+
 
 PERSONAL_REPLIES = {
     "C01": "개인적인 이야기는 다음에 나누도록 하지요.",
@@ -374,6 +440,7 @@ def build_semantic_social_reply(
     route: SemanticRoute,
     *,
     previous_reply: str | None = None,
+    mood: NPCMood | None = None,
 ) -> str | None:
 
     if character_id not in SOCIAL_RESPONSES:
@@ -399,12 +466,50 @@ def build_semantic_social_reply(
         return CHECK_IN_RESPONSES[character_id]
 
     if route is SemanticRoute.PRESSURE:
+
+        if isinstance(mood, NPCMood):
+            index = REACTION_MOOD_INDEX.get(mood)
+
+            if index is not None:
+                return MOOD_REACTIONS[character_id][index]
+
         return REACTIONS[character_id]
 
     if route is SemanticRoute.CLARIFY:
         return "어떤 부분을 말씀하시는 건가요?"
 
     return None
+
+
+
+def semantic_social_candidates(
+    character_id: str,
+    route: SemanticRoute,
+) -> frozenset[str]:
+    """Return all server-owned candidates for a single route."""
+
+    primary = build_semantic_social_reply(
+        character_id, route
+    )
+
+    if primary is None:
+        return frozenset()
+
+    alternate = build_semantic_social_reply(
+        character_id,
+        route,
+        previous_reply=primary,
+    )
+
+    candidates = {primary}
+
+    if alternate is not None:
+        candidates.add(alternate)
+
+    if route is SemanticRoute.PRESSURE:
+        candidates.update(MOOD_REACTIONS[character_id])
+
+    return frozenset(candidates)
 
 
 def is_approved_semantic_social_reply(
@@ -423,12 +528,12 @@ def is_approved_semantic_social_reply(
         return False
 
     allowed = {
-        build_semantic_social_reply(character_id, route)
+        candidate
         for route in SemanticRoute
+        for candidate in semantic_social_candidates(
+            character_id, route
+        )
     }
-
-    allowed.update(SOCIAL_VARIANTS[character_id])
-    allowed.discard(None)
 
     return answer in allowed
 

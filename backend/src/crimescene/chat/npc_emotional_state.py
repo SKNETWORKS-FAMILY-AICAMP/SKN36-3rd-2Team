@@ -158,8 +158,29 @@ def derive_npc_emotional_state(
     if not evidence_just_presented:
         questions.append(query)
 
+    from crimescene.chat.npc_semantic_router import (
+        classify_fast_path,
+        protected_request,
+        semantic_enabled,
+    )
+
     for question in questions:
+
+        # Protected requests do not modify presentation state.
+        if (
+            protected_request(question)
+            or any(ord(c) < 32 for c in question)
+        ):
+            continue
+
         social = match_safe_social_intent(question)
+
+        # Semantic social aliases share the existing intent budget.
+        if social is None and semantic_enabled():
+            semantic = classify_fast_path(question)
+
+            if semantic is not None:
+                social = semantic.value.lower()
 
         if social is not None:
             if social in used_social_intents:

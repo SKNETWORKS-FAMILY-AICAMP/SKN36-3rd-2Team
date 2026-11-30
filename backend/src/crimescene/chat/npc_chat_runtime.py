@@ -334,10 +334,22 @@ def run_npc_chat(
             ):
                 previous_reply = previous.npc_message
 
+        semantic_mood = None
+
+        if semantic_route is SemanticRoute.PRESSURE:
+            semantic_mood = derive_npc_emotional_state(
+                query,
+                state=state,
+                character_id=character_id,
+                history=history,
+                evidence_just_presented=False,
+            ).mood
+
         social_reply = build_semantic_social_reply(
             character_id,
             semantic_route,
             previous_reply=previous_reply,
+            mood=semantic_mood,
         )
 
         if semantic_route in {

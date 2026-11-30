@@ -161,6 +161,51 @@ SOCIAL_INDEX = {
 }
 
 
+
+SOCIAL_VARIANTS = {
+    "C01": (
+        "다시 인사드립니다. 말씀하시지요.",
+        "물론입니다. 궁금한 점을 말씀해 보시죠.",
+    ),
+    "C02": (
+        "네, 반갑습니다.",
+        "네. 질문하시죠.",
+    ),
+    "C03": (
+        "아, 네. 반갑습니다.",
+        "아, 네. 편하게 물어보세요.",
+    ),
+    "C04": (
+        "네, 안녕하십니까.",
+        "듣고 있습니다.",
+    ),
+    "C05": (
+        "네, 반갑습니다. 편하게 말씀하세요.",
+        "서두르지 않으셔도 됩니다. 말씀해 보세요.",
+    ),
+    "C06": (
+        "네, 반갑게 인사드립니다.",
+        "네, 어떤 이야기인지 듣고 싶습니다.",
+    ),
+    "C07": (
+        "아, 반가워요!",
+        "아, 그럼요! 편하게 이야기하세요.",
+    ),
+    "C08": (
+        "네. 인사드립니다.",
+        "하실 말씀부터 하시죠.",
+    ),
+    "C09": (
+        "아, 네. 반갑습니다.",
+        "어떤 이야기인지 먼저 들어보겠습니다.",
+    ),
+    "C10": (
+        "네, 반갑습니다. 무슨 일이죠?",
+        "네, 바로 본론으로 들어가죠.",
+    ),
+}
+
+
 def semantic_enabled() -> bool:
     return os.getenv(
         "CRIMESCENE_ENABLE_SEMANTIC_DIALOGUE", "false"
@@ -326,15 +371,25 @@ def classify_semantic_route(
 def build_semantic_social_reply(
     character_id: str,
     route: SemanticRoute,
+    *,
+    previous_reply: str | None = None,
 ) -> str | None:
 
     if character_id not in SOCIAL_RESPONSES:
         return None
 
     if route in SOCIAL_INDEX:
-        return SOCIAL_RESPONSES[character_id][
-            SOCIAL_INDEX[route]
-        ]
+        index = SOCIAL_INDEX[route]
+        primary = SOCIAL_RESPONSES[character_id][index]
+
+        # 반복 표현만 변경하며 새로운 사건 정보는 생성하지 않는다.
+        if (
+            route in {SemanticRoute.GREETING, SemanticRoute.TALK}
+            and previous_reply == primary
+        ):
+            return SOCIAL_VARIANTS[character_id][index]
+
+        return primary
 
     if route is SemanticRoute.PERSONAL:
         return PERSONAL_REPLIES[character_id]
@@ -371,6 +426,7 @@ def is_approved_semantic_social_reply(
         for route in SemanticRoute
     }
 
+    allowed.update(SOCIAL_VARIANTS[character_id])
     allowed.discard(None)
 
     return answer in allowed

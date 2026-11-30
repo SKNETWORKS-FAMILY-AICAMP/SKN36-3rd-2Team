@@ -11,6 +11,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from crimescene.chat import npc_chat_runtime as runtime
+from crimescene.chat import npc_semantic_router as router
+from crimescene.chat import npc_relevance_guard as relevance
 from crimescene.chat.npc_dynamic_persona import (
     build_dynamic_npc_persona,
 )
@@ -168,11 +170,48 @@ def assert_grounded(turn, source_id, quote):
 
 
 @pytest.mark.parametrize("npc", NPC_IDS)
+@pytest.mark.parametrize("semantic", ["false", "true"])
 def test_full_npc_conversation_lifecycle(
     npc,
     tmp_path,
     monkeypatch,
+    semantic,
 ):
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_SEMANTIC_DIALOGUE", semantic
+    )
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_SEMANTIC_FAST_PATH", semantic
+    )
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_NATURAL_SPEECH", semantic
+    )
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_PILOT_SPEECH", "false"
+    )
+    monkeypatch.setenv(
+        "CRIMESCENE_ALLOW_LOCAL_TEST_SPEECH", "false"
+    )
+
+    # Mock external model decisions, not authorization guards.
+    def classify(payload, **kwargs):
+        question = json.loads(payload)["question"]
+
+        return {
+            IDENTITY: "IDENTITY",
+            FOLLOW_UP: "FOLLOW_UP",
+        }[question]
+
+    route_provider = MagicMock(side_effect=classify)
+    relevance_provider = MagicMock(return_value="DIRECT")
+
+    monkeypatch.setattr(
+        router, "generate_response", route_provider
+    )
+    monkeypatch.setattr(
+        relevance, "generate_response", relevance_provider
+    )
+
     state = make_state()
     original_state = state.model_dump()
 
@@ -467,3 +506,10 @@ def test_full_npc_conversation_lifecycle(
     assert state.model_dump() == original_state
     assert generate.call_count == 2
     assert prepare_mock.call_count == 3
+
+    if semantic == "true":
+        assert route_provider.call_count == 3
+        assert relevance_provider.call_count == 3
+    else:
+        route_provider.assert_not_called()
+        relevance_provider.assert_not_called()

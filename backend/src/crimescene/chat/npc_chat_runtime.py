@@ -361,6 +361,7 @@ def run_npc_chat(
             semantic_route,
             history,
             current_revision=state.revision,
+            question=query,
         )
 
         previous_reply = None
@@ -570,7 +571,13 @@ def run_npc_chat(
                 f"질문 의미: {semantic_route.value}\n"
                 "표현이 달라도 질문의 실제 의미를 이해한다.\n"
                 "복합 질문에서는 승인 근거로 답할 수 있는 부분만 답한다.\n"
-                "근거가 없는 부분을 추측하거나 무관한 인용으로 채우지 않는다."
+                "근거가 없는 부분을 추측하거나 무관한 인용으로 채우지 않는다.\n"
+                "character_claim은 인물의 승인된 주장으로 취급한다.\n"
+                "인물의 주장을 객관적인 사건 사실로 확정하지 않는다.\n"
+                "승인된 진술을 임의로 정정하거나 새 자백을 생성하지 않는다.\n"
+                "마지막 연락, 대면, 목격 시점을 서로 구분한다.\n"
+                "추가 설명은 직전 주제와 연결되는 새로운 원문을 선택한다.\n"
+                "승인 근거에 없는 인물 관계와 감정을 추론하지 않는다."
             )
 
         evidence_suffix = ""

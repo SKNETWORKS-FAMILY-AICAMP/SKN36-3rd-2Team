@@ -11,6 +11,7 @@ from crimescene.chat.llm_client import (
 )
 
 from crimescene.chat.npc_history_context import (
+    QUOTE_LINE,
     _revalidate_previous_reply,
 )
 
@@ -78,8 +79,114 @@ REJECT:
 17. 직전 진술과 완전히 동일한 인용만 반복하면
     추가 설명으로 인정하지 않습니다.
 
+18. selected_sources는 현재 승인된 인용문의 출처 유형이다.
+19. character_claim은 NPC의 주장이지 객관적인 확정 사실이 아니다.
+20. 스토리에 등록된 인물의 주장을 임의로 정정하거나
+    실제 사건의 진실이라고 확정하지 않는다.
+21. 마지막 연락 시점과 마지막 대면 및 목격 시점을 구분한다.
+22. 시간 질문에는 관련 시점 또는 명시적인 부정 진술이 필요하다.
+23. 단순히 사건 당일 시각을 포함한다는 이유로
+    마지막 연락 질문에 적절하다고 판단하지 않는다.
+24. 직업이나 행사 참석 사실만으로 특정 인물과의 관계를
+    확정하지 않는다.
+25. 추가 설명에서는 직전 질문과 승인된 직전 진술을 중심으로
+    직접 연결되는 새로운 내용을 확인한다.
+26. 직전 관계 설명에 무관한 시설, 이동 경로, 출입 기록을
+    추가하는 것은 적절한 보충 설명이 아니다.
+27. 등장인물의 관계와 감정을 승인 근거 없이 추론하지 않는다.
+28. PARTIAL은 복합 질문의 실제 하위 질문에 답하는 경우에만
+    사용하며, 무관한 답변을 허용하는 수단으로 사용하지 않는다.
+
 DIRECT, PARTIAL, REJECT 중 하나만 반환하세요.
 """.strip()
+
+
+
+def _quote_pairs(text: str) -> tuple[tuple[str, str], ...]:
+    """Extract quotes from already validated canonical replies."""
+
+    pairs = []
+
+    for line in text.splitlines()[1:]:
+        match = QUOTE_LINE.fullmatch(line)
+
+        if match is None:
+            return ()
+
+        pairs.append((
+            match.group("source_id"),
+            match.group("quote"),
+        ))
+
+    return tuple(pairs)
+
+
+def _normalize_quote(text: str) -> str:
+    return " ".join(text.split()).strip(" .!?。")
+
+
+def _has_new_quote(
+    previous_text: str,
+    candidate_text: str,
+) -> bool:
+    """Reject elaboration containing only previously disclosed excerpts."""
+
+    old_quotes = tuple(
+        _normalize_quote(quote)
+        for _, quote in _quote_pairs(previous_text)
+    )
+
+    new_quotes = tuple(
+        _normalize_quote(quote)
+        for _, quote in _quote_pairs(candidate_text)
+    )
+
+    if not old_quotes or not new_quotes:
+        return False
+
+    # Reordering quotes, changing the source ID or selecting
+    # a shorter excerpt does not constitute new information.
+    return any(
+        quote and not any(
+            quote in previous
+            for previous in old_quotes
+        )
+        for quote in new_quotes
+    )
+
+
+def _selected_source_statuses(
+    reply: NPCGroundedReply,
+    context: AuthorizedMultisourceContext,
+) -> list[dict]:
+    """Expose only metadata belonging to selected authorized quotes."""
+
+    selected = []
+    seen = set()
+
+    for source_id, quote in _quote_pairs(reply.text):
+        for item in context.items:
+            if (
+                item.source_id != source_id
+                or quote not in item.content
+            ):
+                continue
+
+            status = item.truth_status or "unspecified"
+
+            key = (source_id, status)
+
+            if key in seen:
+                continue
+
+            seen.add(key)
+
+            selected.append({
+                "source_id": source_id,
+                "truth_status": status,
+            })
+
+    return selected
 
 
 def judge_reply_relevance(
@@ -136,6 +243,13 @@ def judge_reply_relevance(
         ):
             return RelevanceDecision.REJECT
 
+        if not _has_new_quote(
+            previous.npc_message,
+            reply.text,
+        ):
+            logger.info("NPC_ELABORATION_NO_NEW_QUOTE")
+            return RelevanceDecision.REJECT
+
     recent_turns = []
 
     for previous in history[-4:]:
@@ -171,6 +285,10 @@ def judge_reply_relevance(
         {
             "question": question,
             "selected_reply": reply.text,
+            "selected_sources": _selected_source_statuses(
+                reply,
+                context,
+            ),
             "require_previous_grounded": require_previous_grounded,
             "recent_turns": recent_turns,
         },

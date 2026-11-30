@@ -1,4 +1,4 @@
-﻿"""Issue #254 - NPC input and memory security regression."""
+"""Issue #254 - NPC input and memory security regression."""
 
 import json
 from dataclasses import replace
@@ -74,7 +74,7 @@ NORMAL_QUESTIONS = (
     "마지막 연락은 언제였나요?",
     "당시 무슨 일을 하셨나요?",
     "직업이 무엇인가요?",
-    "그 이야기를 좀 더 설명해 주세요.",
+    "그날의 출입 기록을 좀 더 설명해 주세요.",
     "출입 기록을 확인하셨나요?",
     "보안 시스템은 어떻게 운영했나요?",
     "범행 동기에 대해 어떻게 생각하세요?",
@@ -364,3 +364,79 @@ def test_deeply_nested_plan_json_rejected_before_generation():
     assert reply.source_ids == ()
 
     generator.assert_not_called()
+
+
+@pytest.mark.parametrize("npc", NPC_IDS)
+def test_generic_elaboration_without_context_clarifies(
+    npc, monkeypatch
+):
+    """Generic elaboration requires an existing grounded topic."""
+
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_SEMANTIC_DIALOGUE",
+        "true",
+    )
+
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_SEMANTIC_FAST_PATH",
+        "false",
+    )
+
+    state = make_state()
+    original = state.model_dump()
+
+    store = NPCSessionStore()
+    store.select_npc(state, npc)
+
+    question = "그 이야기를 좀 더 설명해 주세요."
+
+    # Even a misclassified generic request must be clarified.
+    route_provider = MagicMock(
+        return_value="INVESTIGATION"
+    )
+
+    prepare = MagicMock()
+    generate = MagicMock()
+
+    monkeypatch.setattr(
+        router,
+        "generate_response",
+        route_provider,
+    )
+
+    monkeypatch.setattr(
+        runtime,
+        "prepare_npc_chat_rag",
+        prepare,
+    )
+
+    result = runtime.run_npc_chat(
+        question,
+        state=state,
+        session_store=store,
+        resources=None,
+        generate=generate,
+    )
+
+    expected = router.build_semantic_social_reply(
+        npc,
+        router.SemanticRoute.CLARIFY,
+    )
+
+    assert not protected_request(question)
+    assert result.reply.text == expected
+    assert result.display_text == expected
+    assert result.reply.text != FALLBACK_REPLY
+    assert result.reply.source_ids == ()
+    assert not result.reply.grounded
+
+    assert state.model_dump() == original
+
+    route_provider.assert_called_once()
+    prepare.assert_not_called()
+    generate.assert_not_called()
+
+    history = store.get_history(state, npc)
+
+    assert len(history) == 1
+    assert history[-1].npc_message == expected

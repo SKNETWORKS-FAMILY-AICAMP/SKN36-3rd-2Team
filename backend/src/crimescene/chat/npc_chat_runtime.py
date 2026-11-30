@@ -1,6 +1,8 @@
 
 """Issue #23 - NPC RAG, Ollama, 출력 검증 및 세션 저장 통합."""
 
+import json
+
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
@@ -44,14 +46,20 @@ from crimescene.chat.npc_evidence_dialogue import (
 from crimescene.chat.npc_history_context import (
     build_contextual_npc_reply_plan,
 )
-from crimescene.chat.npc_natural_reply import render_npc_speech
-from crimescene.chat.npc_pilot_speech import (
-    pilot_speech_enabled,
-    render_pilot_speech,
+from crimescene.chat.npc_natural_reply import (
+    EXPANDED_NEUTRAL_OPENERS,
+    LEGACY_HEADER,
+    render_npc_speech,
 )
 from crimescene.chat.npc_pilot_speech import (
     pilot_speech_enabled,
     render_pilot_speech,
+)
+from crimescene.chat.npc_source_speech import (
+    source_speech_enabled,
+    render_source_speech,
+    name_requested,
+    select_identity_quote,
 )
 from crimescene.chat.npc_rag_service import (
     NPCRAGResources,
@@ -351,11 +359,16 @@ def run_npc_chat(
             character_id,
         )
 
-        semantic_route = classify_semantic_route(
-            query,
-            history,
-            current_revision=state.revision,
-        )
+        # The input security gate has already run.
+        # Only strict public name/job questions use this route.
+        if source_speech_enabled() and name_requested(query):
+            semantic_route = SemanticRoute.IDENTITY
+        else:
+            semantic_route = classify_semantic_route(
+                query,
+                history,
+                current_revision=state.revision,
+            )
 
         semantic_route = resolve_semantic_followup(
             semantic_route,
@@ -491,6 +504,7 @@ def run_npc_chat(
 
     emotion = None
     cached_output = None
+    identity_selection = None
 
     if (
         state.content_version == "case001_1120"
@@ -628,7 +642,35 @@ def run_npc_chat(
 
         selected_generate = generate
 
-        if cached_output is not None:
+        if (
+            semantic_active
+            and source_speech_enabled()
+            and semantic_route is SemanticRoute.IDENTITY
+            and name_requested(query)
+            and not evidence_turn
+        ):
+            identity_selection = select_identity_quote(
+                context,
+                character_id,
+            )
+
+        if identity_selection is not None:
+            source, quote = identity_selection
+
+            def generate_verified_identity(_messages):
+                return json.dumps(
+                    {
+                        "quotes": [{
+                            "source_id": source,
+                            "quote": quote,
+                        }]
+                    },
+                    ensure_ascii=False,
+                )
+
+            selected_generate = generate_verified_identity
+
+        elif cached_output is not None:
             # Cached output passes the same guard as model output.
             def replay_verified_quotes(_messages):
                 return cached_output
@@ -674,21 +716,42 @@ def run_npc_chat(
     semantic_relevant = False
 
     if semantic_active and reply.grounded:
-        relevance = judge_reply_relevance(
-            query,
-            reply,
-            rag_result.history,
-            context=context,
-            current_revision=state.revision,
-            require_previous_grounded=(
-                semantic_route is SemanticRoute.ELABORATE
-            ),
-        )
+        if identity_selection is not None:
+            source, quote = identity_selection
 
-        semantic_relevant = relevance in {
-            RelevanceDecision.DIRECT,
-            RelevanceDecision.PARTIAL,
-        }
+            # The standard Output Guard has already validated
+            # the exact canonical quote and current source.
+            expected = (
+                LEGACY_HEADER + "\n"
+                + f"“{quote}” (근거: {source})"
+            )
+
+            semantic_relevant = (
+                reply.text == expected
+                and reply.source_ids == (source,)
+                and render_source_speech(
+                    reply.text,
+                    reply.source_ids,
+                    character_id,
+                    include_name=True,
+                ) is not None
+            )
+        else:
+            relevance = judge_reply_relevance(
+                query,
+                reply,
+                rag_result.history,
+                context=context,
+                current_revision=state.revision,
+                require_previous_grounded=(
+                    semantic_route is SemanticRoute.ELABORATE
+                ),
+            )
+
+            semantic_relevant = relevance in {
+                RelevanceDecision.DIRECT,
+                RelevanceDecision.PARTIAL,
+            }
 
         if not semantic_relevant:
             reply = NPCGroundedReply(
@@ -810,28 +873,42 @@ def run_npc_chat(
     ):
         display_text = natural_refusal(character_id)
 
-    # 기존 Guard와 렌더러를 모두 통과한 경우에만
-    # 파일럿 자연어 대사를 사용한다.
+    # Natural speech never changes canonical evidence.
+    source_speech = None
+
     if (
         semantic_active
-        and pilot_speech_enabled()
+        and source_speech_enabled()
         and not evidence_turn
         and reply.grounded
         and display_text != FALLBACK_REPLY
     ):
-        speech = render_pilot_speech(
+        source_speech = render_source_speech(
             reply.text,
             reply.source_ids,
             character_id,
+            include_name=(
+                semantic_route is SemanticRoute.IDENTITY
+                and name_requested(query)
+            ),
         )
 
-        if speech is not None:
-            display_text = speech
+        if source_speech is not None:
+            # Preserve non-neutral emotional/repeated openers.
+            opener = display_text.splitlines()[0]
 
-    # 기존 Guard와 렌더러를 모두 통과한 경우에만
-    # 파일럿 자연어 대사를 사용한다.
+            if (
+                not opener.startswith("“")
+                and opener != EXPANDED_NEUTRAL_OPENERS[character_id]
+            ):
+                display_text = opener + "\n" + source_speech
+            else:
+                display_text = source_speech
+
+    # Legacy pilot remains isolated behind its own flag.
     if (
-        semantic_active
+        source_speech is None
+        and semantic_active
         and pilot_speech_enabled()
         and not evidence_turn
         and reply.grounded

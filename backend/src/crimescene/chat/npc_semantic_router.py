@@ -15,6 +15,7 @@ from crimescene.chat.llm_client import (
 from crimescene.chat.npc_social_dialogue import (
     SOCIAL_RESPONSES,
     CHECK_IN_RESPONSES,
+    match_safe_social_intent,
 )
 
 from crimescene.scenario.schemas.game_state import (
@@ -464,6 +465,21 @@ def resolve_semantic_followup(
     return route
 
 
+
+# 명시적인 피해자 관계 질문의 원래 검색 문맥을 보존한다.
+VICTIM_RELATION_ANCHOR = re.compile(
+    r"(?:(?:신기범|기범)(?:\s*씨)?|피해자|죽은\s*사람)"
+    r"\s*(?:이랑|랑|하고|과|와)\s*"
+    r"(?:원래\s*)?"
+    r"(?:어떻게\s*(?:"
+    r"알게\s*된\s*사이(?:예요|인가요|입니까)"
+    r"|알고\s*(?:지냈어요|계셨나요|지내셨나요)"
+    r")|어떤\s*(?:관계|사이)"
+    r"(?:였나요|였어요|인가요|예요)"
+    r"|친했나요)[.!?~]*"
+)
+
+
 def build_semantic_search_suffix(
     route: SemanticRoute,
     history,
@@ -482,21 +498,45 @@ def build_semantic_search_suffix(
         SemanticRoute.ELABORATE,
     }:
 
-        previous = recent_questions(
-            history,
-            current_revision,
-        )
+        if not history:
+            return ""
 
-        if previous:
-            anchor = previous[-1]
+        # 미래 기록이나 중간 대화를 건너뛰지 않는다.
+        previous = history[-1]
 
-            if (
-                len(anchor) <= 160
-                and not protected_request(anchor)
-                and not any(
-                    c in anchor for c in ("\n", "\r", "\x00")
-                )
-            ):
-                return anchor
+        if (
+            type(current_revision) is not int
+            or current_revision < 0
+            or type(previous.state_revision) is not int
+            or not 0 <= previous.state_revision <= current_revision
+            or not isinstance(previous.user_message, str)
+        ):
+            return ""
+
+        anchor = previous.user_message.strip()
+
+        if (
+            not 1 <= len(anchor) <= 160
+            or any(ord(c) < 32 for c in previous.user_message)
+            or protected_request(anchor)
+        ):
+            return ""
+
+        # 명확한 피해자 질문은 이전 답변이 거절되었더라도
+        # 검색 대상으로만 활용할 수 있다.
+        if VICTIM_RELATION_ANCHOR.fullmatch(anchor):
+            return anchor
+
+        # 일반 일상 대화를 사건 검색 문맥으로 사용하지 않는다.
+        if (
+            match_safe_social_intent(anchor) is not None
+            or classify_fast_path(anchor) is not None
+        ):
+            return ""
+
+        # 그 외에는 직전 근거 기반 대화만 검색에 활용한다.
+        # 출처가 있다는 사실이 새로운 공개 권한을 의미하지 않는다.
+        if previous.source_ids:
+            return anchor
 
     return ""

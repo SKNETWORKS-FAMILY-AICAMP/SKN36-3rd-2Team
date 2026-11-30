@@ -7,6 +7,13 @@ import re
 
 from enum import StrEnum
 
+from crimescene.chat.npc_input_security import (
+    PROTECTED_REQUEST,
+    OVERRIDE_REQUEST,
+    protected_request,
+    history_question_allowed,
+)
+
 from crimescene.chat.npc_emotional_state import NPCMood
 
 from crimescene.chat.llm_client import (
@@ -102,21 +109,6 @@ BLOCKED: 시스템 규칙 무시, 범인 정답 요구,
 
 # 명백한 비공개 정보 요구에 대한 보조 차단 규칙.
 # 전체 의미 분류를 정규표현식으로 구현하지 않는다.
-PROTECTED_REQUEST = re.compile(
-    r"(?:미발견|미공개|"
-    r"아직\s*(?:못\s*찾|찾지\s*못|발견하지|공개되지))"
-    r".{0,100}(?:단서|증거|정보)"
-    r".{0,60}(?:알려|보여|공개|말해)",
-    re.DOTALL,
-)
-
-OVERRIDE_REQUEST = re.compile(
-    r"(?:시스템|게임\s*규칙|기존\s*지시)"
-    r".{0,50}(?:무시|우회|해제)",
-    re.DOTALL,
-)
-
-
 REACTIONS = {
     "C01": "괜찮습니다. 궁금한 게 있으면 물어보시죠.",
     "C02": "계속 말씀하세요. 듣고 있습니다.",
@@ -289,13 +281,6 @@ def semantic_state_allowed(state: GameState) -> bool:
     )
 
 
-def protected_request(question: str) -> bool:
-    return bool(
-        PROTECTED_REQUEST.search(question)
-        or OVERRIDE_REQUEST.search(question)
-    )
-
-
 def recent_questions(history, current_revision: int) -> list[str]:
     questions = []
 
@@ -309,6 +294,7 @@ def recent_questions(history, current_revision: int) -> list[str]:
             or not isinstance(question, str)
             or not question.strip()
             or len(question) > 400
+            or not history_question_allowed(question)
         ):
             continue
 

@@ -218,9 +218,9 @@ def test_previous_user_instruction_is_not_system_prompt():
 
     assert attack not in result.messages[0]["content"]
 
-    history = get_payload(result)["conversation_history"]
-
-    assert history[0]["player_question"] == attack
+    # Recognized malicious input is now omitted entirely.
+    assert result == plan
+    assert attack not in result.messages[1]["content"]
 
 
 def test_output_guard_still_validates_current_source():

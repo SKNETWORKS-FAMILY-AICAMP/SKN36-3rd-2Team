@@ -9,6 +9,7 @@ from crimescene.chat.npc_memory_recall import (
 from crimescene.chat.npc_semantic_router import (
     SemanticRoute,
     build_semantic_social_reply,
+    protected_request,
 )
 
 FIRST_PREFIX = "처음 대화요? "
@@ -29,6 +30,29 @@ SOCIAL_MEMORY_SUMMARIES = {
     SemanticRoute.PERSONAL: "개인적인 취향을 물으셨죠.",
     SemanticRoute.PRESSURE: "제 반응에 대해 물으셨죠.",
 }
+
+
+
+MEMORY_STYLES = {
+    "C01": "",
+    "C02": "네. ",
+    "C03": "아, 네. ",
+    "C04": "기억합니다. ",
+    "C05": "네, 물론이죠. ",
+    "C06": "네, 기억하고 있습니다. ",
+    "C07": "아, 그거요! ",
+    "C08": "그 질문 말이군요. ",
+    "C09": "네, 기억납니다. ",
+    "C10": "네, 요점만 말씀드리죠. ",
+}
+
+
+def render_memory_summary(
+    character_id: str,
+    prefix: str,
+    summary: str,
+) -> str:
+    return prefix + MEMORY_STYLES[character_id] + summary
 
 
 def semantic_memory_kind(answer: str) -> str | None:
@@ -93,6 +117,14 @@ def build_semantic_memory_reply(
     ):
         return None
 
+    # 비정상적인 과거 입력은 기억 요약에 사용하지 않는다.
+    if (
+        len(previous_question) > 400
+        or any(ord(c) < 32 for c in previous_question)
+        or protected_request(previous_question)
+    ):
+        return prefix + UNKNOWN_HISTORY
+
     # 기존의 안전한 기억 요약기를 우선 재사용한다.
     old_reply = build_memory_recall_reply(
         character_id,
@@ -110,7 +142,9 @@ def build_semantic_memory_reply(
     if old_reply.startswith(opener):
         summary = old_reply[len(opener):]
 
-        return prefix + summary
+        return render_memory_summary(
+            character_id, prefix, summary
+        )
 
     # 의미 기반 일상 대화는 이전에 저장한 서버 소유
     # 응답과 비교하여 대화 종류를 복원한다.
@@ -120,16 +154,29 @@ def build_semantic_memory_reply(
         and not previous_source_ids
         and isinstance(previous_answer, str)
     ):
-        matches = {
-            summary
-            for route, summary in SOCIAL_MEMORY_SUMMARIES.items()
-            if build_semantic_social_reply(
-                character_id, route
-            ) == previous_answer
-        }
+        matches = set()
 
+        for route, summary in SOCIAL_MEMORY_SUMMARIES.items():
+            primary = build_semantic_social_reply(
+                character_id, route
+            )
+
+            alternate = build_semantic_social_reply(
+                character_id,
+                route,
+                previous_reply=primary,
+            )
+
+            if previous_answer in {primary, alternate}:
+                matches.add(summary)
+
+        # 여러 의도로 해석될 수 있다면 추측하지 않는다.
         if len(matches) == 1:
-            return prefix + next(iter(matches))
+            return render_memory_summary(
+                character_id,
+                prefix,
+                next(iter(matches)),
+            )
 
     return prefix + UNKNOWN_HISTORY
 

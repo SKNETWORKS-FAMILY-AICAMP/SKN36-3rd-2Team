@@ -8,7 +8,7 @@ from crimescene.chat.npc_memory_recall import (
 
 from crimescene.chat.npc_semantic_router import (
     SemanticRoute,
-    build_semantic_social_reply,
+    semantic_social_candidates,
     protected_request,
 )
 
@@ -157,17 +157,11 @@ def build_semantic_memory_reply(
         matches = set()
 
         for route, summary in SOCIAL_MEMORY_SUMMARIES.items():
-            primary = build_semantic_social_reply(
+            candidates = semantic_social_candidates(
                 character_id, route
             )
 
-            alternate = build_semantic_social_reply(
-                character_id,
-                route,
-                previous_reply=primary,
-            )
-
-            if previous_answer in {primary, alternate}:
+            if previous_answer in candidates:
                 matches.add(summary)
 
         # 여러 의도로 해석될 수 있다면 추측하지 않는다.

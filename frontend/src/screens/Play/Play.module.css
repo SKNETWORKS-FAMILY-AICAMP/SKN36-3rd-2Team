@@ -504,3 +504,170 @@
 .timelineDialog .toolPanel > section > h2 {
   display: none;
 }
+
+/* #269: 현장 탐색 정합성 개선 */
+
+/* 조사 대상을 과도하게 가리지 않는 핫스팟 */
+.page .scene button.hotspot {
+  padding: 4px 7px;
+  min-height: 26px;
+  gap: 5px;
+  font-size: 11px;
+  line-height: 1.2;
+  border-radius: 7px;
+}
+
+.scene .dot {
+  width: 7px;
+  height: 7px;
+  flex-basis: 7px;
+}
+
+/* 조사 버튼과 별도로 표시하는 층간 장소 이동 */
+.sceneNavigation {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  background: #211c16;
+  border: 1px solid #80633d;
+  border-radius: 8px;
+}
+
+.navigationLabel {
+  color: #c6a473;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.page .sceneNavigation button.navigationButton {
+  max-width: 100%;
+  padding: 6px 10px;
+  font-size: 12px;
+  text-align: left;
+  line-height: 1.35;
+  word-break: keep-all;
+  white-space: normal;
+}
+
+/* 설계도 장소 명칭의 잘림 및 불필요한 줄바꿈 방지 */
+.page .mapDialog button.room {
+  min-width: 0;
+  min-height: 0;
+  padding: 2px 3px;
+  font-size: 11px;
+  line-height: 1.15;
+}
+
+.page .mapDialog button.roomCompact {
+  padding: 1px;
+  font-size: 9px;
+}
+
+.mapDialog .room span {
+  display: block;
+  max-width: 100%;
+  text-align: center;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .page .scene button.hotspot {
+    padding: 3px 5px;
+    font-size: 10px;
+  }
+}
+
+/* #269: 조사 대상 기준 핫스팟 배치 */
+
+.page .scene button.hotspot {
+  --hotspot-anchor-offset: 12px;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 0;
+  min-height: 26px;
+  white-space: normal;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+/* 표시점은 왼쪽, 텍스트는 오른쪽 */
+.page .scene button.hotspotRight {
+  flex-direction: row;
+  transform: translate(
+    calc(0px - var(--hotspot-anchor-offset)),
+    -50%
+  );
+}
+
+/* 표시점은 오른쪽, 텍스트는 왼쪽 */
+.page .scene button.hotspotLeft {
+  flex-direction: row-reverse;
+  transform: translate(
+    calc(-100% + var(--hotspot-anchor-offset)),
+    -50%
+  );
+}
+
+.scene .hotspot .dot {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+}
+
+.scene .hotspot .hotLabel {
+  min-width: 0;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
+.scene .hotspotLeft .hotLabel {
+  text-align: right;
+}
+
+.scene .hotspotRight .hotLabel {
+  text-align: left;
+}
+
+@media (max-width: 640px) {
+  .page .scene button.hotspot {
+    --hotspot-anchor-offset: 10px;
+  }
+}
+
+/* #269: 사물별 유연한 핫스팟 배치 */
+
+/* 일반 사물: 버튼 중앙 기준 */
+.page .scene button.hotspotCenter {
+  flex-direction: row;
+  transform: translate(-50%, -50%);
+}
+
+/* 행사 포스터: 사물 바로 위에 배치 */
+.page .scene button.hotspotAbove {
+  flex-direction: row;
+  transform: translate(-50%, calc(-100% - 3px));
+}
+
+/* 작은 감지 센서: 버튼 전체를 센서 왼쪽에 배치 */
+.page .scene button.hotspotBefore {
+  flex-direction: row-reverse;
+  transform: translate(calc(-100% - 3px), -50%);
+}
+
+.scene .hotspotCenter .hotLabel,
+.scene .hotspotAbove .hotLabel {
+  text-align: center;
+}
+
+.scene .hotspotBefore .hotLabel {
+  text-align: right;
+}

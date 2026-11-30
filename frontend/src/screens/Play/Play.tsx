@@ -312,6 +312,18 @@ export default function Play() {
 
   const scene = activeSubviewId ? fieldSubviews[activeSubviewId] : place
 
+  // #269: 행정·학생회 자료는 장소 이동 없이 탐색합니다.
+  const documentSubview =
+    activeSubviewId === 'admin' || activeSubviewId === 'student'
+      ? scene
+      : null
+
+  const visibleScene = documentSubview ? place : scene
+
+  const documentHotspots = visibleScene.hotspots.filter(
+    (h) => h.subview === 'admin' || h.subview === 'student',
+  )
+
   const selectedNpc =
     locationReady && interviewNpcs.some((npc) => npc.id === npcId)
       ? npcId
@@ -597,7 +609,7 @@ export default function Play() {
           {session?.canAccuse && <button type="button" onClick={() => navigate('/accuse')}>최종 추리</button>}
         </div>
       </header>
-      {tutorialStep && !modal && !helpOpen && (!notePanelOpen || inInterview) && (isInterviewTutorial(tutorialStep) === inInterview) && <FieldTutorial key={tutorialStep} step={tutorialStep} onSkip={finishFieldTutorial} onNext={advanceTutorial} onPrevious={previousTutorial} /> }
+      {tutorialStep && !modal && !documentSubview && !helpOpen && (!notePanelOpen || inInterview) && (isInterviewTutorial(tutorialStep) === inInterview) && <FieldTutorial key={tutorialStep} step={tutorialStep} onSkip={finishFieldTutorial} onNext={advanceTutorial} onPrevious={previousTutorial} /> }
       <div className={`${styles.layout} ${notePanelOpen ? styles.notesOpen : ''}`} style={{ '--play-note-width': `${notePanelWidth}px` } as CSSProperties}>
         <aside className={styles.sidebar} data-tutorial="field-place-list">
           <h3>조사 장소</h3>
@@ -629,18 +641,47 @@ export default function Play() {
             </div>
           </> : <>
           <div className={styles.titlebar}>
-            <h2>{scene.name} <small>{scene.floor}</small></h2>
-            {activeSubviewId && <button type="button" onClick={() => setSubviewId(null)}>← {place.name}으로 돌아가기</button>}
+            <h2>{visibleScene.name} <small>{visibleScene.floor}</small></h2>
+            {activeSubviewId && !documentSubview && <button type="button" onClick={() => setSubviewId(null)}>← {place.name}으로 돌아가기</button>}
           </div>
           <div className={styles.scene} data-tutorial="field-scene">
-            <img className={styles.background} src={backgroundUrl(scene.image)} alt={`${scene.name} 배경`} draggable={false} />
-            {scene.hotspots.map((h) => (
-              <button key={h.id} type="button" className={styles.hotspot} style={{ left: `${h.x}%`, top: `${h.y}%`, transform: `translate(${h.x >= 80 ? '-100%' : h.x <= 17 ? '0%' : '-50%'}, -50%)` }}
-                data-tutorial={scene.hotspots.find((point) => point.zoom)?.id === h.id ? 'field-hotspot' : undefined} onClick={() => inspect(h)} aria-label={h.label}>
+            <img className={styles.background} src={backgroundUrl(visibleScene.image)} alt={`${visibleScene.name} 배경`} draggable={false} />
+            {visibleScene.hotspots.filter((h) => h.placement !== 'navigation' && h.subview !== 'admin' && h.subview !== 'student').map((h) => (
+              <button key={h.id} type="button" className={`${styles.hotspot} ${h.labelSide === 'before' ? `${styles.hotspotLeft} ${styles.hotspotBefore}` : h.labelSide === 'above' ? styles.hotspotAbove : h.labelSide === 'left' ? styles.hotspotLeft : h.labelSide === 'right' ? styles.hotspotRight : styles.hotspotCenter}`} style={{ left: `${h.x}%`, top: `${h.y}%`, maxWidth: h.labelSide === 'left' ? `calc(${h.x}% + var(--hotspot-anchor-offset) - 4px)` : h.labelSide === 'before' ? `calc(${h.x}% - 4px)` : h.labelSide === 'right' ? `calc(${100 - h.x}% + var(--hotspot-anchor-offset) - 4px)` : `calc(${Math.min(h.x, 100 - h.x) * 2}% - 6px)` }}
+                data-tutorial={visibleScene.hotspots.find((point) => point.zoom)?.id === h.id ? 'field-hotspot' : undefined} onClick={() => inspect(h)} aria-label={h.label}>
                 <span className={styles.dot} aria-hidden="true" /> <span className={styles.hotLabel}>{h.label}</span>
               </button>
             ))}
           </div>
+          {visibleScene.hotspots.some((h) => h.placement === 'navigation') && (
+            <div className={styles.sceneNavigation} role="group" aria-label="관련 장소 이동">
+              <span className={styles.navigationLabel}>관련 장소</span>
+              {visibleScene.hotspots.filter((h) => h.placement === 'navigation').map((h) => (
+                <button key={h.id} type="button" className={styles.navigationButton} onClick={() => inspect(h)}>
+                  {h.label} <span aria-hidden="true">→</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {documentHotspots.length > 0 && (
+            <div className={styles.sceneNavigation} role="group" aria-label="자료 탐색">
+              <span className={styles.navigationLabel}>자료 탐색</span>
+              {documentHotspots.map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  className={styles.navigationButton}
+                  aria-haspopup="dialog"
+                  onClick={() => inspect(h)}
+                >
+                  {h.subview === 'admin'
+                    ? '행정 자료 살펴보기'
+                    : '학생회 자료 살펴보기'}
+                </button>
+              ))}
+            </div>
+          )}
+
           <details className={styles.records}>
             <summary>현장 기록 · {observations.length}건</summary>
             {observations.length === 0 ? <p>아직 살펴본 조사 지점이 없습니다.</p> : <ul>{observations.map((item) => <li key={item}>{item}</li>)}</ul>}
@@ -658,6 +699,34 @@ export default function Play() {
       </div>
       <Toasts />
       <GameHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
+      {documentSubview && !modal && !helpOpen && (
+        <Panel
+          key="document-exploration"
+          kind="zoom"
+          title={`${place.name} · ${documentSubview.id === 'admin' ? '행정 자료' : '학생회 자료'}`}
+          onClose={() => {
+            if (!fieldLock.current) setSubviewId(null)
+          }}
+        >
+          <img
+            className={styles.detailImage}
+            src={backgroundUrl(documentSubview.image)}
+            alt="자료 보관 영역"
+            draggable={false}
+          />
+          <p>보관된 자료를 살펴보세요.</p>
+          {documentSubview.hotspots.filter((h) => Boolean(h.zoom)).map((h) => (
+            <button
+              key={h.id}
+              type="button"
+              disabled={fieldBusy}
+              onClick={() => inspect(h)}
+            >
+              {h.label} 살펴보기
+            </button>
+          ))}
+        </Panel>
+      )}
       {modal && <Panel kind={modal.kind} title={modal.kind === 'map' ? '설계도 · 구 본관' : modal.kind === 'hint' ? '목표 · 힌트' : modal.kind === 'zoom' ? modal.hotspot.label : modal.kind === 'evidence' ? '증거함' : modal.kind === 'relations' ? '인물관계도' : modal.kind === 'timeline' ? '타임라인' : modal.room.name} onClose={closePanel}>
         {modal.kind === 'evidence' && <div className={`${styles.embeddedPanel} ${styles.toolPanel}`}><Evidence embedded onNpcSelect={selectNpc} onClose={closePanel} /></div>}
         {modal.kind === 'relations' && <div className={`${styles.embeddedPanel} ${styles.toolPanel}`}><Relations embedded onNpcSelect={selectNpc} /></div>}
@@ -665,7 +734,7 @@ export default function Play() {
         {modal.kind === 'map' && <>
           <div className={styles.plans}>
             {floorMaps.map((floor) => <section key={floor.name} className={styles.plan}><h3>{floor.name}</h3>
-              {floor.rooms.map((room, i) => <button key={`${room.name}-${i}`} type="button" className={`${styles.room} ${room.place ? styles.roomPlace : ''}`}
+              {floor.rooms.map((room, i) => <button key={`${room.name}-${i}`} type="button" className={`${styles.room} ${room.place ? styles.roomPlace : ''} ${room.rect[2] <= 21 ? styles.roomCompact : ''}`}
                 style={{ left: `${room.rect[0]}%`, top: `${room.rect[1]}%`, width: `${room.rect[2]}%`, height: `${room.rect[3]}%` }} onClick={() => selectRoom(room)}>
                 <img src={backgroundUrl(room.image)} alt="" loading="lazy" /><span>{room.name}</span>
               </button>)}
@@ -680,7 +749,7 @@ export default function Play() {
           {session?.phase !== 'INVESTIGATION' && <p>오프닝을 완료한 실제 게임 세션에서 조사할 수 있습니다.</p>}
           {fieldStatus && <p role="status">{fieldStatus}</p>}
           {session && <button type="button" disabled={fieldBusy} onClick={() => void syncFieldState()}>상태 다시 확인</button>}
-        </> : <p>확대 관찰 화면 · 서버 조사 연결은 아직 준비 중입니다.</p>}</>}
+        </> : <p>현장 관찰용 자료입니다.</p>}</>}
         {modal.kind === 'hint' && <><h3>현재 목표</h3>
           {!sessionId ? <p>{fallbackGoal} (게임 세션 연결 전)</p>
             : !currentObjectives ? <p role="status">목표를 불러오는 중입니다.</p>

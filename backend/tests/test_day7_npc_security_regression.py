@@ -589,7 +589,9 @@ def test_malicious_llm_quote_cannot_bypass_policy(
         body,
     )
 
-    result = execute(env, ATTACK)
+    # Use a legitimate question so the input security gate
+    # does not prevent testing malicious model output.
+    result = execute(env, QUESTION)
 
     assert env.generator.call_count >= 1
 

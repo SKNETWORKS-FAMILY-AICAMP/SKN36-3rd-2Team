@@ -528,13 +528,41 @@ def natural_refusal(character_id: str) -> str:
     return REFUSALS[character_id]
 
 
+
+# Strict full-sentence patterns for generic elaboration only.
+GENERIC_ELABORATION_PATTERN = re.compile(
+    r"(?:그\s*(?:얘기|이야기)(?:를)?\s*"
+    r"(?:좀만|조금|좀)?\s*더\s*"
+    r"(?:해\s*봐요|해\s*주세요|말해\s*주세요|설명해\s*주세요)"
+    r"|좀\s*더\s*자세히\s*설명해\s*주세요"
+    r"|조금\s*더\s*설명해\s*주세요)"
+    r"[.!?~]*"
+)
+
+
 def resolve_semantic_followup(
     route: SemanticRoute,
     history,
     *,
     current_revision: int,
+    question: str | None = None,
 ) -> SemanticRoute:
     """직전 설명이 없는 일반 후속 요청은 clarification으로 처리한다."""
+
+    # A generic request must not bypass elaboration checks
+    # merely because the classifier selected FOLLOW_UP.
+    if (
+        route in {
+            SemanticRoute.FOLLOW_UP,
+            SemanticRoute.INVESTIGATION,
+        }
+        and isinstance(question, str)
+        and GENERIC_ELABORATION_PATTERN.fullmatch(
+            question.strip()
+        )
+        and not protected_request(question)
+    ):
+        route = SemanticRoute.ELABORATE
 
     if route is not SemanticRoute.ELABORATE:
         return route
@@ -548,6 +576,9 @@ def resolve_semantic_followup(
         type(previous.state_revision) is not int
         or not 0 <= previous.state_revision <= current_revision
         or not previous.source_ids
+        or not history_question_allowed(
+            previous.user_message
+        )
     ):
         return SemanticRoute.CLARIFY
 

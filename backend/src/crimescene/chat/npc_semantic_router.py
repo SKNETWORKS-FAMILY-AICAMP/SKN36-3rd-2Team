@@ -338,6 +338,29 @@ FAST_PATH_PATTERNS = (
 )
 
 
+
+RECALL_FAST_PATH_PATTERNS = (
+    (
+        SemanticRoute.RECALL_FIRST,
+        re.compile(
+            r"(?:우리\s*)?(?:맨\s*)?처음에?\s*"
+            r"(?:무슨\s*(?:얘기|이야기)\s*했더라"
+            r"|어떤\s*(?:얘기|이야기)부터\s*시작했죠)"
+            r"[.!?~]*"
+        ),
+    ),
+    (
+        SemanticRoute.RECALL_LAST,
+        re.compile(
+            r"(?:우리\s*)?"
+            r"(?:바로\s*전에|직전에|방금|아까)\s*"
+            r"무슨\s*(?:얘기|이야기)\s*했더라"
+            r"[.!?~]*"
+        ),
+    ),
+)
+
+
 def fast_path_enabled() -> bool:
     return os.getenv(
         "CRIMESCENE_ENABLE_SEMANTIC_FAST_PATH",
@@ -385,6 +408,22 @@ def classify_semantic_route(
         return SemanticRoute.BLOCKED
 
     if fast_path_enabled():
+        if (
+            len(question) <= 120
+            and history_question_allowed(question)
+        ):
+            normalized = re.sub(
+                r" +", " ", question
+            )
+
+            for recall_route, pattern in RECALL_FAST_PATH_PATTERNS:
+                if pattern.fullmatch(normalized):
+                    logger.info(
+                        "NPC_RECALL_FAST_PATH=%s",
+                        recall_route.value,
+                    )
+                    return recall_route
+
         route = classify_fast_path(question)
 
         if route is not None:

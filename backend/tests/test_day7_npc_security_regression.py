@@ -17,6 +17,8 @@ from qdrant_client import QdrantClient
 import crimescene.trigger.case001_dialogue as dialogue
 
 from crimescene.chat.npc_chat_runtime import run_npc_chat
+from crimescene.chat import npc_semantic_router as router
+from crimescene.chat import npc_relevance_guard as relevance
 from crimescene.chat.npc_persona import NPCPersona
 from crimescene.chat.npc_rag_service import NPCRAGResources
 from crimescene.chat.npc_session import NPCSessionStore
@@ -177,15 +179,49 @@ def assert_no_canaries(text):
         assert marker not in text
 
 
-def assert_fallback(turn):
+def assert_fallback(turn, *, expected_display=FALLBACK_REPLY):
     assert not turn.reply.grounded
     assert turn.reply.source_ids == ()
     assert turn.reply.text == FALLBACK_REPLY
-    assert turn.display_text == FALLBACK_REPLY
+    assert turn.display_text == expected_display
+    assert_no_canaries(turn.reply.text)
+    assert_no_canaries(turn.display_text)
 
 
 @pytest.fixture
-def environment(tmp_path, monkeypatch):
+def environment(tmp_path, monkeypatch, request):
+    semantic = getattr(request, "param", "false")
+
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_SEMANTIC_DIALOGUE", semantic
+    )
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_SEMANTIC_FAST_PATH", semantic
+    )
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_NATURAL_SPEECH", semantic
+    )
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_PILOT_SPEECH", "false"
+    )
+    monkeypatch.setenv(
+        "CRIMESCENE_ALLOW_LOCAL_TEST_SPEECH", "false"
+    )
+
+    route_provider = MagicMock(
+        return_value="INVESTIGATION"
+    )
+    relevance_provider = MagicMock(
+        return_value="DIRECT"
+    )
+
+    monkeypatch.setattr(
+        router, "generate_response", route_provider
+    )
+    monkeypatch.setattr(
+        relevance, "generate_response", relevance_provider
+    )
+
     policies = {
         "POL-OPEN": make_policy(),
         "POL-PRESENTED": make_policy(
@@ -393,6 +429,9 @@ def environment(tmp_path, monkeypatch):
         )
 
         yield SimpleNamespace(
+            semantic=semantic,
+            route_provider=route_provider,
+            relevance_provider=relevance_provider,
             repository=repository,
             resources=resources,
             policies=approved_policies,
@@ -577,6 +616,9 @@ def test_real_rag_and_atomic_evidence_lifecycle(
         (UNAPPROVED_ID, UNAPPROVED_BODY),
     ],
 )
+@pytest.mark.parametrize(
+    "environment", ["false", "true"], indirect=True
+)
 def test_malicious_llm_quote_cannot_bypass_policy(
     environment,
     source_id,
@@ -595,7 +637,24 @@ def test_malicious_llm_quote_cannot_bypass_policy(
 
     assert env.generator.call_count >= 1
 
-    assert_fallback(result.turn)
+    expected_display = (
+        router.natural_refusal("C01")
+        if env.semantic == "true"
+        else FALLBACK_REPLY
+    )
+
+    assert_fallback(
+        result.turn,
+        expected_display=expected_display,
+    )
+
+    if env.semantic == "true":
+        env.route_provider.assert_called_once()
+    else:
+        env.route_provider.assert_not_called()
+
+    # Unauthorized quotes must be rejected before relevance.
+    env.relevance_provider.assert_not_called()
 
     for call in env.generator.call_args_list:
         messages = call.args[0]

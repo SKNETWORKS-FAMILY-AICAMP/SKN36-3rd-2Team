@@ -38,6 +38,10 @@ def test_semantic_provider_label(
     question,
     expected,
 ):
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_SEMANTIC_FAST_PATH", "false"
+    )
+
     generate = Mock(return_value=expected.value)
 
     monkeypatch.setattr(

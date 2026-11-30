@@ -322,9 +322,22 @@ def run_npc_chat(
             current_revision=state.revision,
         )
 
+        previous_reply = None
+
+        if history:
+            previous = history[-1]
+
+            if (
+                type(previous.state_revision) is int
+                and 0 <= previous.state_revision <= state.revision
+                and not previous.source_ids
+            ):
+                previous_reply = previous.npc_message
+
         social_reply = build_semantic_social_reply(
             character_id,
             semantic_route,
+            previous_reply=previous_reply,
         )
 
         if semantic_route in {

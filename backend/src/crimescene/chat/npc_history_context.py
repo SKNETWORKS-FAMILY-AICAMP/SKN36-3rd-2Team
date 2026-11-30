@@ -6,6 +6,9 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from crimescene.chat.npc_session import NPCExchange
+from crimescene.chat.npc_input_security import (
+    history_question_allowed,
+)
 from crimescene.retriever.authorized_multisource_context import (
     AuthorizedMultisourceContext,
 )
@@ -156,16 +159,19 @@ def build_contextual_npc_reply_plan(
             raise TypeError("NPCExchange 객체가 필요합니다.")
 
         # 미래 revision의 기록은 현재 대화에 사용하지 않는다.
-        if exchange.state_revision > current_revision:
+        if (
+            type(exchange.state_revision) is not int
+            or not 0 <= exchange.state_revision <= current_revision
+        ):
             continue
 
         if not isinstance(exchange.user_message, str):
             raise TypeError("이전 질문은 문자열이어야 합니다.")
 
-        question = exchange.user_message.strip()
-
-        if not question:
+        if not history_question_allowed(exchange.user_message):
             continue
+
+        question = exchange.user_message.strip()
 
         entry = {
             "player_question": question[:MAX_HISTORY_QUESTION_CHARS],

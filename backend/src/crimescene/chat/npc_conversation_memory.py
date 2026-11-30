@@ -14,6 +14,9 @@ from crimescene.chat.npc_history_context import (
     _revalidate_previous_reply,
 )
 from crimescene.chat.npc_session import NPCExchange
+from crimescene.chat.npc_input_security import (
+    history_question_allowed,
+)
 from crimescene.chat.npc_social_dialogue import (
     match_safe_social_intent,
 )
@@ -120,6 +123,7 @@ def _is_valid_exchange(
         and 0 <= exchange.state_revision <= current_revision
         and isinstance(exchange.user_message, str)
         and bool(exchange.user_message.strip())
+        and history_question_allowed(exchange.user_message)
     )
 
 

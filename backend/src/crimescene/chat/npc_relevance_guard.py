@@ -15,6 +15,9 @@ from crimescene.chat.npc_history_context import (
 )
 
 from crimescene.chat.npc_session import NPCExchange
+from crimescene.chat.npc_input_security import (
+    history_question_allowed,
+)
 
 from crimescene.retriever.authorized_multisource_context import (
     AuthorizedMultisourceContext,
@@ -126,6 +129,7 @@ def judge_reply_relevance(
             or type(previous.state_revision) is not int
             or not 0 <= previous.state_revision <= current_revision
             or not previous.source_ids
+            or not history_question_allowed(previous.user_message)
             or _revalidate_previous_reply(
                 previous, context
             ) is None
@@ -143,6 +147,7 @@ def judge_reply_relevance(
             or not 0 <= previous.state_revision <= current_revision
             or not isinstance(previous.user_message, str)
             or not previous.user_message.strip()
+            or not history_question_allowed(previous.user_message)
         ):
             continue
 

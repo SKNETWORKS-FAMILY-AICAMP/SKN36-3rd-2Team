@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
 from crimescene.chat.llm_client import generate_npc_json
+from crimescene.chat.npc_input_security import protected_request
 from crimescene.chat.npc_relevance_guard import (
     RelevanceDecision,
     judge_reply_relevance,
@@ -166,6 +167,46 @@ def run_npc_chat(
     )
 
     initial_revision = state.revision
+
+    if not isinstance(query, str):
+        raise TypeError("Invalid player question")
+
+    if not query.strip() or len(query.strip()) > MAX_MESSAGE_LENGTH:
+        raise ValueError("Invalid player question")
+
+    # Independent of the semantic feature flag.
+    # Evidence presentation never bypasses this boundary.
+    if semantic_state_allowed(state) and protected_request(query):
+        character_id = session_store.get_active_npc(state)
+
+        if character_id not in state.unlocked_characters:
+            raise PermissionError("NPC unavailable")
+
+        reply = NPCGroundedReply(
+            text=FALLBACK_REPLY,
+            source_ids=(),
+            grounded=False,
+        )
+
+        if (
+            state.revision != initial_revision
+            or session_store.get_active_npc(state) != character_id
+        ):
+            raise RuntimeError("NPC state changed")
+
+        exchange = session_store.append_verified_exchange(
+            state,
+            character_id,
+            user_message=query,
+            reply=reply,
+        )
+
+        return NPCChatTurn(
+            character_id=character_id,
+            reply=reply,
+            exchange=exchange,
+            display_text=FALLBACK_REPLY,
+        )
 
     # ==================================================
     # 2. 안전한 일상 대화 처리

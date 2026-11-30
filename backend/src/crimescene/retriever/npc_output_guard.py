@@ -155,7 +155,7 @@ def _is_plan_bound_to_context(
 
     try:
         payload = json.loads(user_message["content"])
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return False
 
     if not isinstance(payload, dict):
@@ -214,7 +214,7 @@ def _verify_quotes(
             raw_output,
             object_pairs_hook=_reject_duplicate_json_keys,
         )
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return ()
 
     if not isinstance(data, dict):
@@ -309,7 +309,7 @@ def _quote_failure_reason(
             raw_output,
             object_pairs_hook=_reject_duplicate_json_keys,
         )
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return "INVALID_JSON"
 
     if not isinstance(data, dict) or set(data) != {"quotes"}:

@@ -22,7 +22,7 @@ const INTERVIEW_STEPS = [
   { id: 'chat', selector: 'interview-chat', title: '대화 기록', text: '질문과 인물의 답변을 읽고 중요한 내용을 확인하세요.' },
   { id: 'input', selector: 'interview-input', title: '질문하기', text: '질문을 입력하고 Enter로 전송하세요. Shift+Enter는 줄바꿈입니다.' },
   { id: 'collect', selector: 'interview-collect', title: '증거 확보', text: '새로운 단서를 확보할 수 있을 때 나타나는 확보 버튼을 누르세요. 확보 여부는 서버 결과를 따릅니다.' },
-  { id: 'save', selector: 'interview-save-statement', title: '진술 저장', text: '인물의 답변에 마우스를 올린 뒤 핀 버튼을 눌러 진술을 저장하세요. 저장한 질문과 답변은 수사 기록에서 확인할 수 있습니다. 다시 누르면 저장을 취소합니다.' },
+  { id: 'save', selector: 'interview-save-statement', title: '진술 저장', text: '인물의 답변 아래 「진술 저장」 버튼을 눌러 진술을 저장하세요. 저장한 질문과 답변은 수사 기록에서 확인할 수 있습니다. 다시 누르면 저장을 취소합니다.' },
   { id: 'present', selector: 'interview-present', title: '증거 제시', text: '증거 제시 버튼을 눌러 확보한 증거를 선택하세요. 현재는 한 번에 증거 1개를 제시할 수 있습니다.' },
   { id: 'picked', selector: 'interview-picked', title: '선택한 증거 확인', text: '입력창 위에 붙은 증거를 확인하세요. 질문을 함께 작성하거나 그대로 제시할 수 있습니다.' },
   { id: 'notes', selector: 'interview-notes', title: '수사 기록', text: '수사 기록에서 저장한 질문과 답변을 확인하고 나만의 추리를 적으세요. 진술 대조를 누르고 진술 2개를 선택한 뒤 대조 버튼을 누르면 팝업에서 비교할 수 있습니다.' },

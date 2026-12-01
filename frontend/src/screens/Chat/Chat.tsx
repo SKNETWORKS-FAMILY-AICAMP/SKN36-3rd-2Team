@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { FileSearch, Lightbulb, NotebookPen, Pin, Send, X } from 'lucide-react'
+import { FileSearch, Lightbulb, NotebookPen, Send, X } from 'lucide-react'
 
 import Objective from '../../components/Objective'
 import ConsentModal from '../../components/ConsentModal'
@@ -14,7 +14,7 @@ import CharacterPortrait from '../../components/CharacterPortrait'
 import TypingText from '../../components/TypingText'
 
 import { MEETING_BG, NPC_PUBLIC } from '../../data/characters'
-import { useGameStore } from '../../store/gameStore'
+import { evidenceName, useGameStore } from '../../store/gameStore'
 import { MAX_DRAFT, useChatStore } from '../../store/chatStore'
 import { useNoteStore } from '../../store/noteStore'
 import { api } from '../../api/client'
@@ -42,6 +42,7 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
   const session = useGameStore((s) => s.session)
   const ensure = useGameStore((s) => s.ensureSession)
   const evidence = useGameStore((s) => s.evidence)
+  const label = (id: string) => evidenceName(id, evidence, session)
   const loadEvidence = useGameStore((s) => s.loadEvidence)
 
   const messages = useChatStore(
@@ -64,6 +65,19 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
   const statements = useNoteStore((s) => s.statements)
   const toggleStatement = useNoteStore((s) => s.toggleStatement)
   const savedIds = useMemo(() => new Set(statements.map((s) => s.id)), [statements])
+  // 진술 저장/취소 직후 버튼 옆에 잠깐 보여 줄 안내
+  const [saveFlash, setSaveFlash] = useState<{ id: string; text: string } | null>(null)
+  useEffect(() => {
+    if (!saveFlash) return
+    const timer = setTimeout(() => setSaveFlash(null), 2000)
+    return () => clearTimeout(timer)
+  }, [saveFlash])
+  const saveStatement = (owner: string, text: string, question?: string) => {
+    const id = `${owner}:${text}`
+    const wasSaved = savedIds.has(id)
+    toggleStatement({ id, npcId: owner, text, question })
+    setSaveFlash({ id, text: wasSaved ? '저장을 취소했습니다' : '수사 기록 「저장한 진술」에 담았습니다' })
+  }
   const present = useChatStore((s) => s.present)
 
   const [text, setText] = useState('')
@@ -116,8 +130,11 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
     try {
       const text = await api.getHint(session.sessionId)
       setHint(text ? { text } : fail)
-    } catch {
-      setHint(fail)
+    } catch (error) {
+      // 준비 중(503)·연결 실패·조사 단계 아님을 구분해 안내한다
+      if (error instanceof ApiHttpError && error.status === 503) setHint({ text: '힌트 기능을 준비 중입니다. 잠시 후 다시 눌러 보세요.', error: true })
+      else if (!(error instanceof ApiHttpError)) setHint({ text: error instanceof Error ? error.message : fail.text, error: true })
+      else setHint(fail)
     } finally {
       setHintBusy(false)
     }
@@ -361,7 +378,7 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
     setText('')
     if (draft.length) {
       clearDraft()
-      void present(npcId, draft, draft.map((id) => evidence[id]?.title ?? id).join(' · '), question || undefined)
+      void present(npcId, draft, draft.map((id) => label(id)).join(' · '), question || undefined)
     } else {
       void send(npcId, question)
     }
@@ -581,19 +598,25 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
                       />
                     ) : message.text}
                   </p>
-                  {message.role === 'npc' && (
-                    <button
-                      type="button"
-                      className={embedded ? styles.pin : styles.saveBtn}
-                      data-tutorial="interview-save-statement"
-                      aria-pressed={savedIds.has(`${npc.id}:${message.text}`)}
-                      aria-label={savedIds.has(`${npc.id}:${message.text}`) ? '진술 저장 취소' : '진술 저장'}
-                      title={embedded ? (savedIds.has(`${npc.id}:${message.text}`) ? '저장 취소' : '진술 저장') : undefined}
-                      onClick={() => toggleStatement({ id: `${npc.id}:${message.text}`, npcId: npc.id, text: message.text, question: messages[i - 1]?.role === 'player' ? messages[i - 1].text : undefined })}
-                    >
-                      {embedded ? <Pin size={15} /> : savedIds.has(`${npc.id}:${message.text}`) ? '저장됨 ✓' : '진술 저장'}
-                    </button>
-                  )}
+                  {message.role === 'npc' && (() => {
+                    const id = `${npc.id}:${message.text}`
+                    const saved = savedIds.has(id)
+                    return (
+                      <div className={styles.saveRow}>
+                        <button
+                          type="button"
+                          className={styles.saveBtn}
+                          data-tutorial="interview-save-statement"
+                          aria-pressed={saved}
+                          aria-label={saved ? '진술 저장 취소' : '진술 저장'}
+                          onClick={() => saveStatement(npc.id, message.text, messages[i - 1]?.role === 'player' ? messages[i - 1].text : undefined)}
+                        >
+                          {saved ? '저장됨 ✓' : '진술 저장'}
+                        </button>
+                        {saveFlash?.id === id && <span role="status">{saveFlash.text}</span>}
+                      </div>
+                    )
+                  })()}
                 </div>
               </div>
             ))}
@@ -670,8 +693,8 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
                 <FileSearch size={14} />
                 {draft.map((id) => (
                   <span key={id} className={styles.chip}>
-                    {evidence[id]?.title ?? id}
-                    <button type="button" onClick={() => removeDraft(id)} aria-label={`${evidence[id]?.title ?? id} 빼기`}><X size={12} /></button>
+                    {label(id)}
+                    <button type="button" onClick={() => removeDraft(id)} aria-label={`${label(id)} 빼기`}><X size={12} /></button>
                   </span>
                 ))}
                 <span>{overServer ? '두 증거 함께 제시는 서버 준비 중입니다. 하나를 빼 주세요.' : '질문을 함께 적거나 그대로 보내세요.'}</span>
@@ -845,7 +868,7 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
                             onClick={() => (on ? removeDraft(id) : addDraft(id))}
                           >
                             <FileSearch size={16} />
-                            <span>{evidence[id]?.title ?? id}</span>
+                            <span>{label(id)}</span>
                             {on && <i className={styles.pickNo}>{draft.indexOf(id) + 1}</i>}
                           </button>
                         </li>

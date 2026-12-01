@@ -30,20 +30,6 @@ const VICTIM = {
   title: '사건 피해자',
 }
 
-// 모든 관계도 좌표를 한곳에서 관리합니다.
-// characters.ts에 V01이 없어도 정상 작동합니다.
-const BOARD_COORDS: Record<
-  string,
-  { x: number; y: number; tilt: number }
-> = {
-  ...BOARD_POS,
-  V01: {
-    x: 50,
-    y: 54,
-    tilt: 0,
-  },
-}
-
 const EMPTY_GRAPH: RelationGraph = {
   nodes: [],
   edges: [],
@@ -52,7 +38,7 @@ const EMPTY_GRAPH: RelationGraph = {
 type SelectedId = CharacterId | typeof VICTIM_ID
 
 const hasBoardPosition = (id: string): boolean =>
-  Object.prototype.hasOwnProperty.call(BOARD_COORDS, id)
+  Object.prototype.hasOwnProperty.call(BOARD_POS, id)
 
 export default function Relations({ embedded = false, onNpcSelect }: EmbedProps = {}) {
   const navigate = useNavigate()
@@ -166,7 +152,7 @@ export default function Relations({ embedded = false, onNpcSelect }: EmbedProps 
 
   // 좌표가 없는 노드에 접근하지 않도록 기본값 처리
   const center = (id: string) =>
-    BOARD_COORDS[id] ?? {
+    BOARD_POS[id as keyof typeof BOARD_POS] ?? {
       x: 50,
       y: 50,
       tilt: 0,
@@ -308,8 +294,8 @@ export default function Relations({ embedded = false, onNpcSelect }: EmbedProps 
                   sel === VICTIM_ID ? styles.sel : '',
                 ].join(' ')}
                 style={{
-                  left: `${BOARD_COORDS.V01.x}%`,
-                  top: `${BOARD_COORDS.V01.y}%`,
+                  left: `${BOARD_POS.V01.x}%`,
+                  top: `${BOARD_POS.V01.y}%`,
                   ['--tilt' as string]: '0deg',
                 }}
                 onClick={() => { setShowAll(false); setSel(VICTIM_ID) }}

@@ -8,7 +8,7 @@ import CharacterPortrait from '../../components/CharacterPortrait'
 import { evidenceSlots } from '../../data/publicData'
 import { npcName } from '../../data/characters'
 import { SHOW_COLLECTION_PERCENT } from '../../config'
-import { useGameStore } from '../../store/gameStore'
+import { evidenceName, useGameStore } from '../../store/gameStore'
 import { MAX_DRAFT, useChatStore } from '../../store/chatStore'
 import styles from './Evidence.module.css'
 import { EvidenceChips, EvidenceCompare, EvidencePhotoFigure, routeLabel } from './EvidenceParts'
@@ -28,6 +28,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
   const session = useGameStore((s) => s.session)
   const ensure = useGameStore((s) => s.ensureSession)
   const cache = useGameStore((s) => s.evidence)
+  const failed = useGameStore((s) => s.evidenceFailed)
   const loadEvidence = useGameStore((s) => s.loadEvidence)
   const [selected, setSelected] = useState<string | null>(null)
   // 「이 증거로 질문」: 면담 입력창 위 칩(최대 2개)에 붙인다
@@ -117,14 +118,14 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                     className={`${styles.item} ${has ? styles.have : styles.lost} ${(compareMode ? picks.includes(id) : selected === id) ? styles.sel : ''}`}
                     onClick={() => pickItem(id)}
                     aria-pressed={compareMode ? picks.includes(id) : undefined}
-                    aria-label={has ? (d?.title ?? id) : '아직 확보하지 못한 증거'}
+                    aria-label={has ? evidenceName(id, cache, session) : '아직 확보하지 못한 증거'}
                   >
                     <span className={styles.no}>{id}</span>
                     {compareMode && picks.includes(id) && <i className={styles.pickNo}>{picks.indexOf(id) + 1}</i>}
                     {has && d && evidencePhoto(session?.sessionId, id) ? (
                       <EvidenceThumb key={id} src={evidencePhoto(session?.sessionId, id)!.thumb} />
                     ) : has ? <FileText size={28} /> : <Lock size={24} />}
-                    <span className={styles.name}>{has ? (d?.title ?? '불러오는 중…') : '잠김 · 인물과 대화해 단서 찾기'}</span>
+                    <span className={styles.name}>{has ? (d?.title ?? session?.evidenceNames?.[id] ?? (failed[id] ? id : '불러오는 중…')) : '잠김 · 인물과 대화해 단서 찾기'}</span>
                   </button>
                 </li>
               )
@@ -152,7 +153,9 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
               <p className={styles.coverHint}>
                 {found.length === 0
                   ? '아직 확보한 증거가 없습니다. 인물들에게 질문하며 단서를 찾아보세요.'
-                  : '왼쪽에서 증거를 선택하면 문서를 펼쳐 볼 수 있습니다.'}
+                  : selected
+                    ? failed[selected] ? `「${evidenceName(selected, cache, session)}」의 상세 기록은 아직 불러올 수 없습니다.` : '불러오는 중…'
+                    : '왼쪽에서 증거를 선택하면 문서를 펼쳐 볼 수 있습니다.'}
               </p>
             </div>
           ) : (

@@ -186,6 +186,10 @@ export default function Story() {
       if (current?.sessionId !== session.sessionId || current.phase !== 'INVESTIGATION') {
         throw new Error('조사 단계 전환을 확인하지 못했습니다.')
       }
+      // 프롤로그가 끝나면 CH01로 자동 진입. 실패해도 수사 화면의 「다음 챕터」로 다시 시도할 수 있다
+      if (current.currentChapter === 'CH00' && current.revision !== undefined) {
+        await api.advanceChapter(current.sessionId, current.revision).then(refresh, () => undefined)
+      }
       saveStoryBeat(OPENING.length)
       navigate('/play', { replace: true })
     } catch (error: unknown) {

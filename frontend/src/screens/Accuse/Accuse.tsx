@@ -5,7 +5,7 @@ import { Lock } from 'lucide-react'
 import TopNav from '../../components/TopNav'
 import CharacterPortrait from '../../components/CharacterPortrait'
 import { NPC_PUBLIC, npcName } from '../../data/characters'
-import { useGameStore } from '../../store/gameStore'
+import { evidenceName, useGameStore } from '../../store/gameStore'
 import { api } from '../../api/client'
 import { ApiHttpError } from '../../api/httpApi'
 import { isExpandedSession, isGameOver, type AccuseResponse, type ReconstructionAxis, type ReconstructionSelections } from '../../api/types'
@@ -144,7 +144,7 @@ export default function Accuse() {
                   {found.map((id) => (
                     <button key={id} type="button" aria-pressed={recon[key]?.includes(id) ?? false}
                       className={recon[key]?.includes(id) ? styles.chipOn : ''} onClick={() => togglePick(key, id)} disabled={busy}>
-                      {id} {evidence[id]?.title ?? ''}
+                      {id} {evidenceName(id, evidence, session)}
                     </button>
                   ))}
                 </div>

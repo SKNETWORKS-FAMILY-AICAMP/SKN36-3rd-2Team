@@ -63,14 +63,15 @@ export default function Notebook({ compact = false }: { compact?: boolean }) {
             {comparing ? '대조 끝내기' : '진술 대조'}
           </button>
         </div>
+        {statements.length === 1 && <p className={styles.cmpHint}>진술을 1개 더 저장하면 「진술 대조」로 두 진술을 나란히 볼 수 있습니다.</p>}
         {comparing && (
           <div className={styles.pickBar} aria-live="polite">
-            <span>대조할 진술 2개를 고르세요 · {picks.length} / 2</span>
+            <span>{picks.length < 2 ? `대조할 진술을 ${2 - picks.length}개 더 고르세요` : '「대조」를 누르면 나란히 봅니다'} · {picks.length} / 2</span>
             <button type="button" className={styles.cmpBtn} disabled={pickedList.length < 2} onClick={() => setOpen(true)}>대조</button>
           </div>
         )}
         {statements.length === 0 ? (
-          <p className={styles.empty}>면담 중 인물 답변의 「진술 저장」(통합 화면에서는 답변에 마우스를 올리면 나오는 핀)을 누르면 질문과 함께 여기에 모입니다.</p>
+          <p className={styles.empty}>면담 중 인물 답변 아래 「진술 저장」을 누르면 질문과 함께 여기에 모입니다. 2개 이상 모이면 「진술 대조」로 나란히 볼 수 있습니다.</p>
         ) : (
           <ul className={styles.statements}>
             {statements.map((s) => (

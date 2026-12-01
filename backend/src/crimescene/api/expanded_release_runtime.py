@@ -8,6 +8,10 @@ from dataclasses import replace
 import httpx
 
 from crimescene.api.django_content_client import DjangoContentClient
+from crimescene.api.staging_release_approval import (
+    require_release_authorization,
+)
+from crimescene.settings import settings
 from crimescene.api.expanded_chat_bootstrap import (
     load_expanded_staging_resources,
 )
@@ -74,6 +78,12 @@ def load_release_manifest(token, release_version):
     ):
         raise ValueError("Invalid release manifest")
 
+    require_release_authorization(
+        settings.app_env,
+        manifest,
+        release_version,
+    )
+
     return manifest
 
 
@@ -113,11 +123,20 @@ def load_expanded_release_resources(
     if not set(approved).issubset(catalog["evidence"]):
         raise ValueError("Unknown published evidence")
 
+    staging_kwargs = {}
+
+    if settings.app_env.strip().lower() == "staging":
+        staging_kwargs = {
+            "release_manifest": manifest,
+            "release_version": release_version,
+        }
+
     with (
         load_expanded_staging_resources(
             catalog_path=catalog_path,
             dataset_root=dataset_root,
             collection_name=collection_name,
+            **staging_kwargs,
         ) as resources,
         DjangoContentClient(
             base_url=BASE_URL,

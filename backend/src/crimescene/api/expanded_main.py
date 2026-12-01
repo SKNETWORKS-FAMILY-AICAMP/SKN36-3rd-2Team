@@ -45,7 +45,50 @@ PROJECT_ROOT = BACKEND_ROOT.parent
 
 load_dotenv(BACKEND_ROOT / ".env", override=False)
 
+IS_STAGING = (
+    os.getenv("APP_ENV", "development").strip().lower()
+    == "staging"
+)
+
 LOCAL_ROOT = PROJECT_ROOT / ".local"
+
+if IS_STAGING:
+    configured_root = os.environ.get(
+        "CRIMESCENE_EXPANDED_CONTENT_ROOT", ""
+    ).strip()
+
+    if not configured_root:
+        raise RuntimeError(
+            "CRIMESCENE_EXPANDED_CONTENT_ROOT is required"
+        )
+
+    content_root = Path(configured_root).expanduser()
+
+    if not content_root.is_absolute() or not content_root.is_dir():
+        raise RuntimeError("Invalid staging content root")
+
+    LOCAL_ROOT = content_root.resolve(strict=True)
+
+    for key in (
+        "CRIMESCENE_EXPANDED_RELEASE_VERSION",
+        "CRIMESCENE_EXPANDED_DB_PATH",
+    ):
+        if not os.environ.get(key, "").strip():
+            raise RuntimeError(f"{key} is required")
+
+    game_db = Path(
+        os.environ["CRIMESCENE_EXPANDED_DB_PATH"]
+    ).expanduser()
+
+    if (
+        not game_db.is_absolute()
+        or game_db.is_symlink()
+        or game_db.resolve()
+        != Path("/var/lib/case001/game/game.sqlite3")
+        or not game_db.parent.is_dir()
+        or (game_db.exists() and not game_db.is_file())
+    ):
+        raise RuntimeError("Invalid staging game database path")
 
 RELEASE_ROOT = LOCAL_ROOT / "case001_1120_release"
 
@@ -111,9 +154,17 @@ async def expanded_lifespan(
     app.state.expanded_runtime_ready = False
     app.state.expanded_truth_ready = False
 
-    token = TOKEN_PATH.read_text(
-        encoding="utf-8-sig"
-    ).strip()
+    if IS_STAGING:
+        token = os.environ.get(
+            "DJANGO_CONTENT_SERVICE_TOKEN", ""
+        ).strip()
+
+        if len(token) < 32:
+            raise RuntimeError("Staging service token is required")
+    else:
+        token = TOKEN_PATH.read_text(
+            encoding="utf-8-sig"
+        ).strip()
 
     if not token:
         raise ValueError("Content service token missing")

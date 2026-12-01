@@ -91,10 +91,36 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
+APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+
+CONTENT_DB_PATH = BASE_DIR / "db.sqlite3"
+
+if APP_ENV == "staging":
+    configured_db = os.environ.get(
+        "DJANGO_CONTENT_DB_PATH", ""
+    ).strip()
+
+    if not configured_db:
+        raise RuntimeError("DJANGO_CONTENT_DB_PATH is required")
+
+    CONTENT_DB_PATH = Path(configured_db).expanduser()
+
+    if (
+        not CONTENT_DB_PATH.is_absolute()
+        or not CONTENT_DB_PATH.is_file()
+        or CONTENT_DB_PATH.is_symlink()
+        or CONTENT_DB_PATH.resolve()
+        != Path("/var/lib/case001/django/content.sqlite3")
+    ):
+        raise RuntimeError("Invalid staging content database")
+
+    CONTENT_DB_PATH = CONTENT_DB_PATH.resolve(strict=True)
+
+
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'NAME': CONTENT_DB_PATH,
     }
 }
 

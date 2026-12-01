@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -9,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .access_policy import is_runtime_approved
+from .staging_release_approval import require_release_authorization
 from .models import Case, ContentRelease, Evidence
 from .permissions import HasContentServiceToken
 
@@ -49,6 +51,15 @@ class InternalContentReleaseView(APIView):
             or manifest.get("scope") != "LOCAL_INTEGRATION_TEST"
         ):
             raise Http404
+
+        try:
+            require_release_authorization(
+                os.getenv("APP_ENV", "development"),
+                manifest,
+                version,
+            )
+        except PermissionError:
+            raise Http404 from None
 
         approved = manifest.get("approved_evidence")
 

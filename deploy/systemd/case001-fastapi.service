@@ -1,0 +1,45 @@
+[Unit]
+Description=CASE-001 Staging FastAPI Game Service
+After=network-online.target docker.service ollama.service case001-django.service
+Wants=network-online.target
+Requires=docker.service ollama.service case001-django.service
+
+ConditionPathExists=/var/lib/case001/private/staging-approval.json
+
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=case001
+Group=case001
+
+WorkingDirectory=/opt/case001/app/backend
+EnvironmentFile=/etc/case001/fastapi.env
+Environment=HOME=/var/cache/case001
+
+ExecStart=/opt/case001/app/backend/.venv/bin/python -m uvicorn crimescene.api.expanded_main:app --host 127.0.0.1 --port 8000 --workers 1 --lifespan on --no-proxy-headers
+
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=120
+TimeoutStopSec=60
+
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+ReadWritePaths=/var/lib/case001/game
+ReadWritePaths=/var/cache/case001
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=case001-fastapi
+
+[Install]
+WantedBy=multi-user.target

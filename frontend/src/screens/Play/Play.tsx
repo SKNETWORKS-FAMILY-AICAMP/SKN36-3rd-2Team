@@ -19,6 +19,7 @@ import Evidence from '../Evidence/Evidence'
 import Relations from '../Relations/Relations'
 import Timeline from '../Timeline/Timeline'
 import { onPlayOpen } from '../embed'
+import ChapterAdvance from '../../components/ChapterAdvance'
 import styles from './Play.module.css'
 
 function Panel({ title, kind, children, onClose }: { title: string; kind: Modal['kind']; children: ReactNode; onClose: () => void }) {
@@ -779,6 +780,7 @@ export default function Play() {
         <div className={styles.actions}>
           <button type="button" data-tutorial="field-map" onClick={() => setModal({ kind: 'map' })}>설계도</button>
           <button type="button" data-tutorial={inInterview ? "interview-hint" : "field-goal"} onClick={() => setModal({ kind: 'hint' })}>목표 · 힌트</button>
+          <ChapterAdvance />
           <button type="button" onClick={() => setHelpOpen(true)}>도움말</button>
           <button type="button" onClick={() => { setModal(null); if (inInterview) { startInterviewTutorial() } else if (canEnterPlace('lobby')) { setPlaceId('lobby'); setSubviewId(null); setTutorialStep('inspect') } }}>{inInterview ? '면담 튜토리얼' : '현장 튜토리얼'}</button>
           {session?.canAccuse && <button type="button" onClick={() => navigate('/accuse')}>최종 추리</button>}

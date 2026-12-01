@@ -1,7 +1,7 @@
 import type { EvidenceDetail } from '../../api/types'
 import { evidencePhoto } from '../../data/evidenceImages'
 import { npcName } from '../../data/characters'
-import { useGameStore } from '../../store/gameStore'
+import { evidenceName, useGameStore } from '../../store/gameStore'
 import styles from './Evidence.module.css'
 
 // 증거 상세·나란히 보기 공용 부품 (증거 화면, 면담 화면 증거 고르기 창에서 함께 쓴다)
@@ -38,7 +38,9 @@ export function EvidencePhotoFigure({ sessionId, id }: { sessionId?: string; id:
 /** 나란히 보기: 증거 최대 2개를 좌우로(좁으면 위아래로). 차이 강조·자동 메모 없음 */
 export function EvidenceCompare({ ids }: { ids: string[] }) {
   const cache = useGameStore((s) => s.evidence)
-  const sessionId = useGameStore((s) => s.session?.sessionId)
+  const failed = useGameStore((s) => s.evidenceFailed)
+  const session = useGameStore((s) => s.session)
+  const sessionId = session?.sessionId
   return (
     <div className={styles.compare}>
       {ids.map((id) => {
@@ -61,7 +63,7 @@ export function EvidenceCompare({ ids }: { ids: string[] }) {
             )}
           </article>
         ) : (
-          <p key={id} className={styles.empty}>불러오는 중…</p>
+          <p key={id} className={styles.empty}>{failed[id] ? `「${evidenceName(id, cache, session)}」의 상세 기록은 아직 불러올 수 없습니다.` : '불러오는 중…'}</p>
         )
       })}
     </div>

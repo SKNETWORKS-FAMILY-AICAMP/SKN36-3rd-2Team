@@ -38,6 +38,7 @@ interface BackendGameState {
   outcome: string | null
   revision: number
   currentChapter?: string
+  unlockedChapters?: string[]
   e30ConsentAvailable?: boolean
   e30ConsentGranted?: boolean
   events: BackendEvent[]
@@ -228,13 +229,14 @@ export function evidencePhotoUrl(sessionId: string, evidenceId: string, thumbnai
 
 function toSessionState(
   game: BackendGameState,
-  evidenceIds: string[],
+  evidence: BackendEvidenceItem[],
   evidenceTotal?: number,
 ): SessionState {
   return {
     sessionId: game.sessionId,
     unlockedNpcs: game.unlockedCharacters,
-    foundEvidence: evidenceIds,
+    foundEvidence: evidence.map((item) => item.evidenceId),
+    evidenceNames: Object.fromEntries(evidence.map((item) => [item.evidenceId, item.name])),
     collection: game.collection,
     attemptsLeft: game.attemptsLeft,
     canAccuse: game.canAccuse,
@@ -244,6 +246,7 @@ function toSessionState(
     revision: game.revision,
     evidenceTotal,
     currentChapter: game.currentChapter,
+    unlockedChapters: game.unlockedChapters ?? [],
     consentAvailable: game.e30ConsentAvailable ?? false,
     consentGranted: game.e30ConsentGranted ?? false,
   }
@@ -338,6 +341,17 @@ async function ensureNpcSelected(
 // ============================================================
 
 export const httpApi: GameApi = {
+  // 다음 챕터로 전환. 진행 조건은 서버가 판단한다
+  advanceChapter: async (sessionId, expectedRevision, targetChapter): Promise<GameEvent[]> => {
+    const game = await request<BackendGameState>(`${gamePath(sessionId)}/chapter/advance`, post({ expectedRevision, targetChapter }))
+    return toGameEvents(game.events ?? [])
+  },
+
+  getChapterTitles: async (sessionId): Promise<Record<string, string>> => {
+    const res = await request<{ chapters?: { code: string; title: string }[] }>(`${gamePath(sessionId)}/content/overview`)
+    return Object.fromEntries((res.chapters ?? []).map((c) => [c.code, c.title]))
+  },
+
   // 프롤로그 완료 및 조사 단계 전환
   completePrologue: async (sessionId): Promise<void> => {
     const path = gamePath(sessionId)
@@ -369,18 +383,17 @@ export const httpApi: GameApi = {
       { method: 'POST' },
     )
 
-    // 증거함 칸 수(기존판 10, 확장판 30)를 알기 위해 전체 증거 수만 함께 받습니다.
+    // 증거함 칸 수(기존판 10, 확장판 30)와 시작 증거를 알기 위해 증거 목록을 함께 받습니다.
     // 실패해도 게임 생성은 그대로 진행하고, 다음 상태 조회 때 다시 채워집니다.
-    let evidenceTotal: number | undefined
+    let evidence: BackendEvidenceList | undefined
     try {
-      const evidence = await request<BackendEvidenceList>(`${gamePath(game.sessionId)}/evidence`)
-      evidenceTotal = evidence.totalCount
+      evidence = await request<BackendEvidenceList>(`${gamePath(game.sessionId)}/evidence`)
     } catch {
-      evidenceTotal = undefined
+      evidence = undefined
     }
 
     return {
-      state: toSessionState(game, [], evidenceTotal),
+      state: toSessionState(game, evidence?.items ?? [], evidence?.totalCount),
       notes: [],
     }
   },
@@ -399,11 +412,7 @@ export const httpApi: GameApi = {
       request<BackendEvidenceList>(`${path}/evidence`),
     ])
 
-    return toSessionState(
-      game,
-      evidence.items.map((item) => item.evidenceId),
-      evidence.totalCount,
-    )
+    return toSessionState(game, evidence.items, evidence.totalCount)
   },
 
   // ----------------------------------------------------------

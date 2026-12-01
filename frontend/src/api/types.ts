@@ -32,6 +32,10 @@ export interface SessionState {
   evidenceTotal?: number
   /** 서버 현재 챕터(CH00~CH04). 재구성은 CH04에서만 열린다 */
   currentChapter?: string
+  /** 서버가 해금한 챕터 목록 */
+  unlockedChapters?: string[]
+  /** 보유 증거 이름(GET /evidence 목록). 상세를 못 불러와도 ID 대신 보여 준다 */
+  evidenceNames?: Record<string, string>
   /** 민감 기록 열람 동의를 지금 요청할 수 있는지 / 이미 동의했는지 (서버 판단). 동의만으로 기록이 열리지는 않는다 */
   consentAvailable?: boolean
   consentGranted?: boolean

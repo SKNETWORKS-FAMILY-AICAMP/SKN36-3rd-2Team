@@ -2,14 +2,14 @@
 .main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 340px; }
 .boardWrap { display: flex; flex-direction: column; padding: 18px 28px 24px; min-height: 0; }
 .head { margin-bottom: 12px; }
-.board { position: relative; flex: 1; min-height: 360px; border: 1px solid var(--ink-600); background:
+.board { position: relative; flex: 1; min-height: 360px; container-type: size; border: 1px solid var(--ink-600); background:
   radial-gradient(ellipse at 50% 40%, rgba(120,90,50,.22), transparent 70%),
   repeating-linear-gradient(45deg, #1a1511 0 6px, #17130f 6px 12px); box-shadow: inset 0 0 60px rgba(0,0,0,.7); }
 .strings { position: absolute; inset: 0; width: 100%; height: 100%; }
 .strings line { stroke: var(--blood-400); stroke-width: 2px; transition: opacity .2s; vector-effect: non-scaling-stroke; filter: drop-shadow(0 1px 1px #000); }
 .tag { border: 0; cursor: default; position: absolute; z-index: 2; transform: translate(-50%, -50%); padding: 2px 8px; font-size: 12px; color: #2a2118; background: var(--paper-200); box-shadow: 0 2px 6px #000a; white-space: nowrap; }
 
-.pin { position: absolute; width: 96px; transform: translate(-50%, -4px) rotate(var(--tilt)); padding: 8px 8px 6px; background: var(--paper-200); border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; box-shadow: 0 8px 18px rgba(0,0,0,.6); transition: transform .2s; }
+.pin { position: absolute; width: clamp(52px, min(18cqw, 21cqh), 96px); transform: translate(-50%, -4px) rotate(var(--tilt)); padding: 8px 8px 6px; background: var(--paper-200); border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; box-shadow: 0 8px 18px rgba(0,0,0,.6); transition: transform .2s; }
 .pin:hover:not(:disabled) { transform: translate(-50%, -8px) rotate(0); }
 .nail { position: absolute; top: -5px; left: 50%; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #d8553f, #6a1c14); box-shadow: 0 2px 3px #000a; }
 .photo { width: 100%; aspect-ratio: 1; display: grid; place-items: center; background: #1a1714; overflow: hidden; color: var(--paper-400); }
@@ -37,7 +37,7 @@
   .main { grid-template-columns: 1fr; }
   .boardWrap { padding: 14px; }
   .board { min-height: 520px; }
-  .pin { width: 74px; padding: 6px 6px 4px; }
+  .pin { padding: 6px 6px 4px; }
   .name { font-size: 11px; }
   .side { border-left: 0; border-top: 1px solid var(--ink-700); }
 }

@@ -23,7 +23,7 @@ import StoryEventOverlay from './components/StoryEventOverlay'
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
-    <HashRouter>
+    <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <AnimatedRoutes />
       <NotesPanel />
       <StoryEventOverlay />

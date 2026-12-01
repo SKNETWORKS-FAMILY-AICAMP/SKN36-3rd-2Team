@@ -8,6 +8,10 @@ export interface GameApi {
   createSession(): Promise<CreateSessionResponse>
   completePrologue(sessionId: string): Promise<void>
   getState(sessionId: string): Promise<SessionState>
+  /** 다음 챕터로 전환. 선택지가 여러 개면 targetChapter 지정 */
+  advanceChapter(sessionId: string, expectedRevision: number, targetChapter?: string): Promise<GameEvent[]>
+  /** 챕터 코드별 공개 제목 */
+  getChapterTitles(sessionId: string): Promise<Record<string, string>>
   getMessages(sessionId: string, npcId: string): Promise<Message[]>
   sendMessage(sessionId: string, npcId: string, text: string): Promise<ChatReply>
   presentEvidence(sessionId: string, npcId: string, evidenceIds: string[], question?: string): Promise<ChatReply>

@@ -28,6 +28,10 @@ const SEEN_PLACES_KEY = 'serin-seen-places'
 // Issue #243: 통합 수사 화면 위치 저장 키
 const PLAY_LOCATION_KEY = 'serin-play-location-v1'
 
+/** 증거 이름: 상세 제목 → 목록 이름 → ID 순으로 쓴다 */
+export const evidenceName = (id: string, evidence: Record<string, EvidenceDetail>, session: SessionState | null) =>
+  evidence[id]?.title ?? session?.evidenceNames?.[id] ?? id
+
 // ============================================================
 // Types
 // ============================================================
@@ -52,7 +56,7 @@ interface LastAccusation {
 
 export interface Toast {
   id: number
-  kind: 'evidence' | 'npc'
+  kind: 'evidence' | 'npc' | 'info'
   text: string
   to?: string
 }
@@ -66,6 +70,8 @@ interface GameStore {
   endingError: string | null
 
   evidence: Record<string, EvidenceDetail>
+  /** 상세 조회에 실패한 증거(불러오는 중과 구분) */
+  evidenceFailed: Record<string, true>
   toasts: Toast[]
 
   final: FinalRecord | null
@@ -198,6 +204,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   endingError: null,
 
   evidence: {},
+  evidenceFailed: {},
   toasts: [],
 
   // 실제 HTTP 모드의 엔딩은 서버에서 복구합니다.
@@ -301,9 +308,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
             get().evidence[id] ??
             (await get().loadEvidence(id))
 
-          if (item) {
-            titles[id] = item.title
-          }
+          titles[id] = item?.title ?? evidenceName(id, get().evidence, session)
         }
 
         const record: FinalRecord = {
@@ -411,6 +416,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       notes: [],
       final: null,
       evidence: {},
+      evidenceFailed: {},
       toasts: [],
       endingError: null,
       accusing: false,
@@ -460,6 +466,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         session: state,
         notes,
         evidence: {},
+        evidenceFailed: {},
         toasts: [],
         final: null,
         endingError: null,
@@ -483,6 +490,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     try {
       let sid: string | null = null
+      let lost = false
 
       try {
         sid = localStorage.getItem(SID_KEY)
@@ -505,6 +513,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
             session: state,
             notes: CASE_INTRO.notes,
             evidence: {},
+            evidenceFailed: {},
             toasts: [],
           })
 
@@ -521,6 +530,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           ) {
             throw error
           }
+          lost = true
         }
       }
 
@@ -546,9 +556,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
         notes,
         final: null,
         evidence: {},
-        toasts: [],
+        evidenceFailed: {},
+        toasts: lost ? [{ id: toastSeq, kind: 'info', text: '이전 수사 기록을 서버에서 찾을 수 없어 새 수사를 시작했습니다.' }] : [],
         endingError: null,
       })
+      if (lost) {
+        const id = toastSeq++
+        setTimeout(() => get().dismissToast(id), 8000)
+      }
     } finally {
       set({ starting: false })
     }
@@ -595,15 +610,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
         id,
       )
 
+      const failed = { ...get().evidenceFailed }
+      delete failed[id]
       set({
         evidence: {
           ...get().evidence,
           [id]: detail,
         },
+        evidenceFailed: failed,
       })
 
       return detail
     } catch {
+      set({ evidenceFailed: { ...get().evidenceFailed, [id]: true } })
       return null
     }
   },
@@ -646,10 +665,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
             to: '/evidence',
           })
         } catch {
+          const name = get().session?.evidenceNames?.[event.id]
           add.push({
             id: toastSeq++,
             kind: 'evidence',
-            text: '새 증거를 확보했습니다',
+            text: name ? `새 증거를 확보했습니다 · ${name}` : '새 증거를 확보했습니다',
             to: '/evidence',
           })
         }

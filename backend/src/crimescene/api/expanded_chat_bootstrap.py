@@ -27,6 +27,9 @@ from crimescene.retriever.versioned_retrieval import validate_catalog_version
 from crimescene.scenario.policy_evaluator import PolicyEvaluator
 from crimescene.scenario.schemas.evidence import EvidenceRule
 from crimescene.settings import settings
+from crimescene.api.staging_release_approval import (
+    require_release_authorization,
+)
 
 VERSION = "case001_1120"
 
@@ -67,10 +70,24 @@ def load_expanded_staging_resources(
     catalog_path: Path,
     dataset_root: Path,
     collection_name: str = COLLECTION,
+    release_manifest: dict | None = None,
+    release_version: str | None = None,
 ):
     """Load verified local resources without publishing them."""
 
-    if settings.app_env.lower() != "development":
+    environment = settings.app_env.strip().lower()
+
+    if environment == "staging":
+        if release_manifest is None or release_version is None:
+            raise PermissionError("Staging release required")
+
+        require_release_authorization(
+            environment,
+            release_manifest,
+            release_version,
+        )
+
+    elif environment != "development":
         raise PermissionError("Development runtime required")
 
     if urlsplit(settings.neo4j_uri).hostname not in {

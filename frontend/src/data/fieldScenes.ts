@@ -43,7 +43,7 @@ export const fieldPlaces: FieldScene[] = [
     { id: 'sample-pc', label: '컴퓨터 화면', x: 42, y: 30, labelSide: 'center', zoom: 'office_pc.webp', actions: [{ id: 'inspect-e20-a', label: '사무실 자료 조사' }] },
   ] },
   { id: 'security', name: '보안 통제실', floor: '1층', image: 'bg_security.webp', hotspots: [
-    { id: 'sample-screen', label: '보안 기록 조회 단말', x: 81, y: 42, labelSide: 'center', zoom: 'security_monitor.webp', actions: [{ id: 'inspect-emergency-door-record', label: '비상문 기록 조회' }] },
+    { id: 'sample-screen', label: '보안 기록 조회 단말', x: 81, y: 42, labelSide: 'center', zoom: 'security_monitor.webp', actions: [{ id: 'inspect-e21-a', label: '출입카드 기록 조사' }, { id: 'inspect-emergency-door-record', label: '비상문 기록 조회' }] },
     { id: 'sample-exit', label: '2층 북측 비상계단으로 이동', x: 50, y: 86, subview: 'exit', placement: 'navigation' },
   ] },
   { id: 'album', name: '옛 교실·졸업앨범실', floor: '1층', image: 'bg_albumroom.webp', hotspots: [
@@ -55,7 +55,7 @@ export const fieldPlaces: FieldScene[] = [
 
 export const fieldSubviews: Record<string, FieldScene> = {
   desk: { id: 'desk', name: '안내데스크', floor: '1층', image: 'bg_desk.webp', hotspots: [
-    { id: 'sample-ledger', label: '접수 장부', x: 62, y: 69, labelSide: 'center', zoom: 'desk_ledger.webp', actions: [{ id: 'inspect-e19-a', label: '접수 기록 조사' }, { id: 'inspect-e21-a', label: '출입카드 기록 조사' }] },
+    { id: 'sample-ledger', label: '접수 장부', x: 62, y: 69, labelSide: 'center', zoom: 'desk_ledger.webp', actions: [{ id: 'inspect-e19-a', label: '접수 기록 조사' }] },
   ] },
   corridor: { id: 'corridor', name: '1층 복도', floor: '1층', image: 'bg_corridor.webp', hotspots: [] },
   admin: { id: 'admin', name: '행정 자료 보관 구역', floor: '2층', image: 'bg_admin.webp', hotspots: [

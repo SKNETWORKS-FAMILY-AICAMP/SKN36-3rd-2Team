@@ -9,14 +9,36 @@ export interface InvestigationResult {
   revision: number
 }
 
-export async function investigate(sessionId: string, actionId: string): Promise<InvestigationResult> {
-  const path = `/games/${encodeURIComponent(sessionId)}`
-  const state = await request<{ revision: number }>(path)
-  if (!Number.isInteger(state.revision) || state.revision < 0) {
+export async function investigate(
+  sessionId: string,
+  actionId: string,
+  expectedRevision: number,
+): Promise<InvestigationResult> {
+  if (!Number.isInteger(expectedRevision) || expectedRevision < 0) {
     throw new Error('서버의 게임 상태를 확인할 수 없습니다.')
   }
-  return request<InvestigationResult>(`${path}/investigations/${encodeURIComponent(actionId)}`, {
-    method: 'POST',
-    body: JSON.stringify({ expectedRevision: state.revision }),
-  })
+
+  const path = `/games/${encodeURIComponent(sessionId)}`
+
+  const result = await request<InvestigationResult>(
+    `${path}/investigations/${encodeURIComponent(actionId)}`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ expectedRevision }),
+    },
+  )
+
+  if (
+    !result ||
+    typeof result.evidenceId !== 'string' ||
+    typeof result.created !== 'boolean' ||
+    !Number.isFinite(result.score) ||
+    !Number.isFinite(result.total) ||
+    !Number.isInteger(result.revision) ||
+    result.revision < 0
+  ) {
+    throw new Error('서버 조사 응답 형식이 올바르지 않습니다.')
+  }
+
+  return result
 }

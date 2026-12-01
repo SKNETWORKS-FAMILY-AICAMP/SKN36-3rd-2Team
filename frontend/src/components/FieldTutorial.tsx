@@ -7,7 +7,7 @@ const FIELD_STEPS = {
   inspect: {
     selector: '[data-tutorial="field-hotspot"]',
     title: '현장 조사',
-    text: '강조된 금색 조사 버튼을 직접 클릭하세요. 확대 화면에서 내용을 살펴보고 조사 버튼이 있으면 서버에 결과를 요청할 수 있습니다. 확대 화면을 닫으면 다음 안내로 넘어갑니다.',
+    text: '강조된 금색 조사 버튼을 직접 클릭하세요. 확대 화면에서 내용을 살펴보고 조사 버튼이 활성화되어 있으면 자료를 조사할 수 있습니다. 확대 화면을 닫으면 다음 안내로 넘어갑니다.',
   },
   room: {
     selector: '[data-tutorial="field-interview"]',
@@ -21,12 +21,12 @@ const INTERVIEW_STEPS = [
   { id: 'profile', selector: 'interview-profile', title: '인물 정보 확인', text: '선택한 인물의 프로필을 확인하세요.' },
   { id: 'chat', selector: 'interview-chat', title: '대화 기록', text: '질문과 인물의 답변을 읽고 중요한 내용을 확인하세요.' },
   { id: 'input', selector: 'interview-input', title: '질문하기', text: '질문을 입력하고 Enter로 전송하세요. Shift+Enter는 줄바꿈입니다.' },
-  { id: 'collect', selector: 'interview-collect', title: '증거 확보', text: '새로운 단서를 확보할 수 있을 때 나타나는 확보 버튼을 누르세요. 확보 여부는 서버 결과를 따릅니다.' },
+  { id: 'collect', selector: 'interview-collect', title: '증거 확보', text: '새로운 단서를 확보할 수 있을 때 나타나는 확보 버튼을 누르세요. 확보한 증거는 증거함에서 확인할 수 있습니다.' },
   { id: 'save', selector: 'interview-save-statement', title: '진술 저장', text: '인물의 답변 아래 「진술 저장」 버튼을 눌러 진술을 저장하세요. 저장한 질문과 답변은 수사 기록에서 확인할 수 있습니다. 다시 누르면 저장을 취소합니다.' },
-  { id: 'present', selector: 'interview-present', title: '증거 제시', text: '증거 제시 버튼을 눌러 확보한 증거를 선택하세요. 현재는 한 번에 증거 1개를 제시할 수 있습니다.' },
+  { id: 'present', selector: 'interview-present', title: '증거 제시', text: '증거 제시 버튼을 눌러 확보한 증거를 선택하세요. 선택 가능한 증거와 제시 조건은 현재 면담 화면의 안내를 확인하세요.' },
   { id: 'picked', selector: 'interview-picked', title: '선택한 증거 확인', text: '입력창 위에 붙은 증거를 확인하세요. 질문을 함께 작성하거나 그대로 제시할 수 있습니다.' },
   { id: 'notes', selector: 'interview-notes', title: '수사 기록', text: '수사 기록에서 저장한 질문과 답변을 확인하고 나만의 추리를 적으세요. 진술 대조를 누르고 진술 2개를 선택한 뒤 대조 버튼을 누르면 팝업에서 비교할 수 있습니다.' },
-  { id: 'hint', selector: 'interview-hint', title: '목표 · 힌트', text: '상단 목표 · 힌트를 열어 현재 목표를 확인하고 필요하면 힌트 확인 버튼으로 서버에 1단계 힌트를 요청하세요. 응답은 같은 팝업에서 확인합니다.' },
+  { id: 'hint', selector: 'interview-hint', title: '목표 · 힌트', text: '상단 목표 · 힌트를 열어 현재 목표를 확인하고 수사 진행이 어렵다면 힌트 확인 버튼을 누르세요. 힌트는 같은 창에서 확인할 수 있습니다.' },
 ] as const
 
 type InterviewStep = (typeof INTERVIEW_STEPS)[number]['id']

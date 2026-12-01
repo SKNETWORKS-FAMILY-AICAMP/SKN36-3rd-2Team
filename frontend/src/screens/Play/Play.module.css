@@ -671,3 +671,25 @@
 .scene .hotspotBefore .hotLabel {
   text-align: right;
 }
+
+/* #296: 현재 수사 목표 및 다음 행동 안내 */
+.main > .goalNotice {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 0 0 auto;
+  padding: 8px 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.goalNotice strong {
+  color: #e4c89d;
+}
+
+@media (max-width: 640px) {
+  .main > .goalNotice {
+    padding: 6px 8px;
+    gap: 3px;
+  }
+}

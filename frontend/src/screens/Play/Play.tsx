@@ -217,19 +217,47 @@ export default function Play() {
 
   const [tutorialStep, setTutorialStep] = useState<FieldTutorialStep | null>(null)
 
-  const markFieldTutorialSeen = () => {
+  const hasSeenTutorial = (
+    kind: 'field' | 'interview',
+    id = sessionId,
+  ) => {
+    if (!id) return false
+    try {
+      return localStorage.getItem(`serin-${kind}-guide-v1:${id}`) === 'done'
+    } catch {
+      return false
+    }
+  }
+
+  const markTutorialSeen = (kind: 'field' | 'interview') => {
     if (sessionId && phase === 'INVESTIGATION') {
-      try { localStorage.setItem(`serin-field-guide-v1:${sessionId}`, 'done') } catch { /* 현재 화면에서만 종료 */ }
+      try {
+        localStorage.setItem(`serin-${kind}-guide-v1:${sessionId}`, 'done')
+      } catch { /* 현재 화면에서만 종료 */ }
     }
   }
 
   const finishFieldTutorial = () => {
-    markFieldTutorialSeen()
+    if (tutorialStep !== null) {
+      markTutorialSeen(isInterviewTutorial(tutorialStep) ? 'interview' : 'field')
+    }
     setTutorialStep(null)
   }
 
   const startInterviewTutorial = () => {
     setTutorialStep('npc')
+  }
+
+  const beginInterviewGuide = () => {
+    if (inInterview) return
+
+    if (tutorialStep === 'room') {
+      markTutorialSeen('field')
+    }
+
+    setTutorialStep(
+      hasSeenTutorial('interview') ? null : 'npc',
+    )
   }
 
   const advanceTutorial = () => {
@@ -243,11 +271,11 @@ export default function Play() {
 
   const previousTutorial = () => {
     if (tutorialStep === 'room') {
-      if (!canEnterPlace('lobby')) {
+      if (!fieldGuidePlace) {
         finishFieldTutorial()
         return
       }
-      setPlaceId('lobby')
+      setPlaceId(fieldGuidePlace)
       setSubviewId(null)
       setTutorialStep('inspect')
       return
@@ -264,9 +292,12 @@ export default function Play() {
   }
 
   const revision = session?.revision
+  const chapter = session?.currentChapter
   const [objectiveState, setObjectiveState] = useState<{
     sessionId: string
+    chapter: string | undefined
     revision: number | undefined
+    retry: number
     items: ObjectiveItem[]
     error: boolean
   } | null>(null)
@@ -278,23 +309,33 @@ export default function Play() {
     setObjectiveState(null)
     void getObjectives(sessionId)
       .then((items) => {
-        if (active) setObjectiveState({ sessionId, revision, items, error: false })
+        if (active) setObjectiveState({ sessionId, chapter, revision, retry: objectiveRetry, items, error: false })
       })
       .catch(() => {
-        if (active) setObjectiveState({ sessionId, revision, items: [], error: true })
+        if (active) setObjectiveState({ sessionId, chapter, revision, retry: objectiveRetry, items: [], error: true })
       })
     return () => { active = false }
-  }, [sessionId, phase, revision, objectiveRetry])
+  }, [sessionId, phase, chapter, revision, objectiveRetry])
 
-  const currentObjectives = objectiveState?.sessionId === sessionId && objectiveState?.revision === revision
-    ? objectiveState : null
-  const objectiveItems = currentObjectives?.items ?? []
-  const activeGoal = objectiveItems.find((item) => objectiveStatusLabel(item.status) === '진행 중')
+  const currentObjectives =
+    phase === 'INVESTIGATION' &&
+    objectiveState?.sessionId === sessionId &&
+    objectiveState?.chapter === chapter &&
+    objectiveState?.revision === revision &&
+    objectiveState?.retry === objectiveRetry
+      ? objectiveState : null
+
+  const objectiveItems = (currentObjectives?.items ?? []).filter(
+    (item) => !item.chapter?.trim() || item.chapter.trim() === chapter,
+  )
+
+  const activeGoal = objectiveItems.find(
+    (item) => objectiveStatusLabel(item.status) === '진행 중',
+  )
 
   // #269: 실제 게임에서는 서버의 장소 및 조사 권한만 사용합니다.
   const preview = import.meta.env.DEV
   const previewOnly = preview && !sessionId
-  const chapter = session?.currentChapter
   const accessEnabled = Boolean(sessionId && phase === 'INVESTIGATION' && !starting && !final)
 
   const [accessRetry, setAccessRetry] = useState(0)
@@ -390,6 +431,12 @@ export default function Play() {
 
   const canEnterSubview = (parentId: string, subId: string) =>
     hasSubviewAccess(currentAccess, parentId, subId)
+
+  const fieldGuidePlace = canEnterPlace('lobby')
+    ? 'lobby'
+    : availablePlaces.find(
+        (p) => canEnterPlace(p.id) && p.hotspots.some((h) => Boolean(h.zoom)),
+      )?.id
   const interviewNpcs = NPC_PUBLIC.filter((npc) => session?.unlockedNpcs.includes(npc.id))
   const canInterview = phase === 'INVESTIGATION' && interviewNpcs.length > 0
 
@@ -459,6 +506,64 @@ export default function Play() {
     ? '세부 공간을 살펴보세요.'
     : '조사 지점을 선택해 현장을 살펴보세요.'
 
+  const hasAvailableFieldAction = Boolean(
+    currentAccess?.locations.some(
+      (location) => location.accessible && (
+        location.actions.some((action) => action.available) ||
+        location.subspaces.some(
+          (space) => space.accessible &&
+            space.actions.some((action) => action.available),
+        )
+      ),
+    ),
+  )
+
+  const allObjectivesCompleted =
+    objectiveItems.length > 0 &&
+    objectiveItems.every(
+      (item) => objectiveStatusLabel(item.status) === '완료',
+    )
+
+  const goalStatusText =
+    !sessionId
+      ? '게임을 시작하면 수사 목표를 확인할 수 있습니다.'
+      : !currentObjectives
+        ? '현재 챕터의 수사 목표를 확인하는 중입니다.'
+        : currentObjectives.error
+          ? '수사 목표를 불러오지 못했습니다. 목표 다시 확인을 이용해 주세요.'
+          : activeGoal
+            ? `${objectiveTitle(activeGoal)} · ${objectiveDescription(activeGoal)}`
+            : allObjectivesCompleted
+              ? '현재 표시된 수사 목표를 모두 완료했습니다.'
+              : objectiveItems.length === 0
+                ? '현재 챕터에 표시할 수사 목표가 없습니다.'
+                : '현재 진행 가능한 목표를 확인해 주세요.'
+
+  const nextActionText =
+    !sessionId
+      ? '게임을 시작한 후 현장 조사와 면담을 진행할 수 있습니다.'
+      : fieldBusy
+        ? '조사 또는 상태 갱신이 끝날 때까지 기다려 주세요.'
+        : accessError
+          ? '상태 다시 확인을 이용해 조사 가능 여부를 확인하세요.'
+          : !currentAccess
+            ? '장소 및 조사 가능 여부를 확인하는 중입니다.'
+            : session?.canAccuse
+              ? '최종 추리 또는 남은 수사 목표를 확인하세요.'
+              : allObjectivesCompleted
+                ? '목표 및 힌트를 확인하고, 다음 챕터 버튼이 표시되면 이동 조건을 확인하세요.'
+                : inInterview
+                  ? '면담할 인물을 선택하고 질문하거나 확보한 증거를 제시하세요.'
+                  : hasAvailableFieldAction && canInterview
+                    ? '이동 가능한 장소에서 조사하거나 면담을 진행하세요.'
+                    : hasAvailableFieldAction
+                      ? '이동 가능한 장소의 조사 지점을 살펴보세요.'
+                      : canInterview
+                        ? '면담실에서 인물의 진술과 추가 단서를 확인하세요.'
+                        : canShowField
+                          ? `${fallbackGoal} 목표와 힌트도 확인할 수 있습니다.`
+                          : '목표 및 힌트에서 다음 진행 조건을 확인하세요.'
+
   // 복원 대상은 현재 세션의 유효한 장소, 세부 장소, 면담 인물로 제한합니다.
   useLayoutEffect(() => {
     if (!locationEnabled || !sessionId) {
@@ -527,12 +632,10 @@ export default function Play() {
     setPanel(saved?.notesOpen === true)
     setHelpOpen(saved?.helpOpen === true && !safeModal)
 
-    let seen = false
-    try {
-      seen = localStorage.getItem(`serin-field-guide-v1:${sessionId}`) === 'done'
-    } catch { /* 저장소 사용 불가 */ }
+    const tutorialKind = nextPlaceId === 'interview' ? 'interview' : 'field'
+    const seen = hasSeenTutorial(tutorialKind, sessionId)
 
-    setTutorialStep(seen ? null : nextPlaceId === 'interview' ? 'npc' : 'inspect')
+    setTutorialStep(seen ? null : tutorialKind === 'interview' ? 'npc' : 'inspect')
     setLocationSessionId(sessionId)
   }, [locationEnabled, sessionId, locationSessionId, availablePlaces, canInterview, interviewNpcs, setPanel, currentAccess])
 
@@ -583,7 +686,7 @@ export default function Play() {
     setPlaceId('interview')
     setSubviewId(null)
     setModal(null)
-    if (tutorialStep !== null && !isInterviewTutorial(tutorialStep)) startInterviewTutorial()
+    beginInterviewGuide()
   }
 
   // 통합 화면의 알림은 주소를 변경하지 않고 Play 내부에서 처리합니다.
@@ -600,7 +703,7 @@ export default function Play() {
         setPlaceId('interview')
         setSubviewId(null)
         setModal(null)
-        if (tutorialStep !== null && !isInterviewTutorial(tutorialStep)) startInterviewTutorial()
+        beginInterviewGuide()
       }
       return
     }
@@ -608,6 +711,10 @@ export default function Play() {
     setPlaceId(id)
     setSubviewId(null)
     setModal(null)
+
+    if (inInterview) {
+      setTutorialStep(hasSeenTutorial('field') ? null : 'inspect')
+    }
   }
 
   const inspect = (hotspot: Hotspot) => {
@@ -641,7 +748,7 @@ export default function Play() {
 
     fieldLock.current = true
     setFieldBusy(true)
-    setFieldStatus('서버에서 조사 결과를 확인하는 중입니다.')
+    setFieldStatus('조사 결과를 확인하는 중입니다.')
     try {
       const result = await investigate(current.sessionId, actionId, currentAccess.revision)
       if (useGameStore.getState().session?.sessionId !== current.sessionId) return
@@ -651,7 +758,7 @@ export default function Play() {
           : [])
         setFieldStatus(result.created ? '새 증거를 확보했습니다. 증거함에서 확인하세요.' : '이미 확보한 조사 자료입니다.')
       } catch {
-        setFieldStatus('서버에 조사 결과가 저장되었지만 화면 갱신에 실패했습니다. 상태를 다시 확인해 주세요.')
+        setFieldStatus('조사 결과는 저장되었지만 화면에 반영하지 못했습니다. 상태를 다시 확인해 주세요.')
       }
     } catch (error) {
       if (error instanceof ApiHttpError) {
@@ -663,11 +770,11 @@ export default function Play() {
         } else if (error.status === 403) {
           setFieldStatus('아직 조사할 수 없는 자료입니다. 다른 단서나 면담을 확인하세요.')
         } else if (error.status === 404) {
-          setFieldStatus('아직 서버에서 제공하지 않는 조사 자료입니다.')
+          setFieldStatus('현재 이 조사 자료를 찾을 수 없습니다. 상태를 다시 확인해 주세요.')
         } else if (error.status === 503) {
-          setFieldStatus('서버 콘텐츠를 이용할 수 없습니다.')
+          setFieldStatus('현재 조사 자료를 이용할 수 없습니다. 잠시 후 상태를 다시 확인해 주세요.')
         } else {
-          setFieldStatus('조사 요청에 실패했습니다. 서버 상태를 확인해 주세요.')
+          setFieldStatus('조사를 완료하지 못했습니다. 상태를 다시 확인해 주세요.')
         }
       } else {
         setFieldStatus('조사 결과를 확인하지 못했습니다. 상태를 먼저 확인해 주세요.')
@@ -685,9 +792,9 @@ export default function Play() {
     setFieldBusy(true)
     try {
       await useGameStore.getState().refresh()
-      setFieldStatus('서버 게임 상태를 갱신했습니다.')
+      setFieldStatus('수사 진행 상태를 갱신했습니다.')
     } catch {
-      setFieldStatus('서버 게임 상태를 갱신하지 못했습니다.')
+      setFieldStatus('수사 진행 상태를 갱신하지 못했습니다.')
     } finally {
       setAccessRetry((n) => n + 1)
       fieldLock.current = false
@@ -782,17 +889,42 @@ export default function Play() {
           <button type="button" data-tutorial={inInterview ? "interview-hint" : "field-goal"} onClick={() => setModal({ kind: 'hint' })}>목표 · 힌트</button>
           <ChapterAdvance />
           <button type="button" onClick={() => setHelpOpen(true)}>도움말</button>
-          <button type="button" onClick={() => { setModal(null); if (inInterview) { startInterviewTutorial() } else if (canEnterPlace('lobby')) { setPlaceId('lobby'); setSubviewId(null); setTutorialStep('inspect') } }}>{inInterview ? '면담 튜토리얼' : '현장 튜토리얼'}</button>
+          <button
+            type="button"
+            disabled={fieldBusy || (!inInterview && !fieldGuidePlace)}
+            onClick={() => {
+              setModal(null)
+              if (inInterview) {
+                startInterviewTutorial()
+              } else if (fieldGuidePlace) {
+                setPlaceId(fieldGuidePlace)
+                setSubviewId(null)
+                setTutorialStep('inspect')
+              }
+            }}
+          >
+            {inInterview ? '면담 튜토리얼' : '현장 튜토리얼'}
+          </button>
           {session?.canAccuse && <button type="button" onClick={() => navigate('/accuse')}>최종 추리</button>}
         </div>
       </header>
-      {tutorialStep && (inInterview || canEnterPlace('lobby')) && !modal && !documentSubview && !helpOpen && (!notePanelOpen || inInterview) && (isInterviewTutorial(tutorialStep) === inInterview) && <FieldTutorial key={tutorialStep} step={tutorialStep} onSkip={finishFieldTutorial} onNext={advanceTutorial} onPrevious={previousTutorial} /> }
+      {tutorialStep && (inInterview || (canShowField && canEnterPlace(place.id))) && !modal && !documentSubview && !helpOpen && (!notePanelOpen || inInterview) && (isInterviewTutorial(tutorialStep) === inInterview) && <FieldTutorial key={tutorialStep} step={tutorialStep} onSkip={finishFieldTutorial} onNext={advanceTutorial} onPrevious={previousTutorial} /> }
       <div className={`${styles.layout} ${notePanelOpen ? styles.notesOpen : ''}`} style={{ '--play-note-width': `${notePanelWidth}px` } as CSSProperties}>
         <aside className={styles.sidebar} data-tutorial="field-place-list">
           <h3>조사 장소</h3>
           {fieldPlaces.map((p) => (
             <button key={p.id} type="button" disabled={fieldBusy || !canEnterPlace(p.id)} className={!inInterview && canShowField && place.id === p.id ? styles.active : ''} onClick={() => selectPlace(p.id)} aria-pressed={!inInterview && canShowField && place.id === p.id}>
-              {p.name}<small>{p.floor}{!canEnterPlace(p.id) ? ' · 이동 제한' : ''}</small>
+              {p.name}
+              <small>
+                {p.floor}
+                {!previewOnly && (
+                  fieldBusy ? ' · 처리 중'
+                    : accessError ? ' · 확인 실패'
+                    : !currentAccess ? ' · 확인 중'
+                    : !canEnterPlace(p.id) ? ' · 이동 제한'
+                    : ''
+                )}
+              </small>
             </button>
           ))}
           <h3>면담</h3>
@@ -816,7 +948,16 @@ export default function Play() {
             <button type="button" disabled={starting} onClick={() => { setRestoreError(''); setRestoreRetry((n) => n + 1) }}>다시 시도</button>
             <button type="button" onClick={() => navigate('/')}>메인으로 돌아가기</button>
           </div>}
-          <div className={styles.notice} role="status">지금 할 일 · {activeGoal ? <><strong>{objectiveTitle(activeGoal)}</strong> · {objectiveDescription(activeGoal)}</> : inInterview ? '면담할 인물을 선택하고 질문하거나 증거를 제시하세요.' : fallbackGoal}</div>
+          <div className={`${styles.notice} ${styles.goalNotice}`} role="status" aria-live="polite">
+            <div>
+              <strong>현재 목표{chapter ? ` · ${chapter}` : ''}</strong>
+              {' · '}{goalStatusText}
+            </div>
+            <div>
+              <strong>다음 행동</strong>
+              {' · '}{nextActionText}
+            </div>
+          </div>
           {inInterview ? <>
             <div className={styles.titlebar}><h2>면담실 <small>2층</small></h2></div>
             <div className={`${styles.embeddedPanel} ${styles.interviewPanel}`}>
@@ -824,7 +965,7 @@ export default function Play() {
             </div>
           </> : !canShowField ? (
             <p className={styles.notice} role="status">
-              현재 이동 가능한 조사 장소가 없습니다. 수사 목표와 게임 진행 상태를 확인해 주세요.
+              {accessError ? '조사 장소를 확인하지 못했습니다.' : !currentAccess ? '조사 장소를 확인하는 중입니다.' : '현재 이동 가능한 조사 장소가 없습니다. 수사 목표와 게임 진행 상태를 확인해 주세요.'}
             </p>
           ) : <>
           <div className={styles.titlebar}>
@@ -930,9 +1071,9 @@ export default function Play() {
           </div>
           <p className={styles.preview}>건물 구조 안내입니다. 현재 게임 상태에 따라 이동 가능한 장소가 달라집니다.</p>
         </>}
-        {modal.kind === 'room' && <><img className={styles.detailImage} src={backgroundUrl(modal.room.image)} alt={modal.room.name} /><p>{modal.room.description ?? '서버 장소 이동 연결 전의 구조 안내입니다.'}</p><button type="button" onClick={() => setModal({ kind: 'map' })}>← 설계도로 돌아가기</button></>}
+        {modal.kind === 'room' && <><img className={styles.detailImage} src={backgroundUrl(modal.room.image)} alt={modal.room.name} /><p>{modal.room.description ?? '건물 구조를 확인할 수 있는 공간입니다.'}</p><button type="button" onClick={() => setModal({ kind: 'map' })}>← 설계도로 돌아가기</button></>}
         {modal.kind === 'zoom' && modal.hotspot.zoom && <><img className={styles.detailImage} src={zoomUrl(modal.hotspot.zoom)} alt={`${modal.hotspot.label} 확대`} />{modal.hotspot.actions?.length ? <>
-          <p>조사 결과는 서버가 확인합니다.</p>
+          <p>조사 버튼을 눌러 자료를 확인하세요. 확보한 증거는 증거함에서 볼 수 있습니다.</p>
           {modal.hotspot.actions.map((action) => (
             <div key={action.id}>
               <button
@@ -943,7 +1084,7 @@ export default function Play() {
                 {action.label}
               </button>
               {!canInvestigate(action.id) && session?.phase === 'INVESTIGATION' && (
-                <p>{!currentAccess ? '조사 가능 여부를 확인해 주세요.' : '현재 조사할 수 없는 자료입니다. 수사 목표와 다른 단서를 확인하세요.'}</p>
+                <p>{accessError ? '조사 가능 여부를 확인하지 못했습니다. 상태를 다시 확인해 주세요.' : !currentAccess ? '조사 가능 여부를 확인하는 중입니다.' : '현재 조사할 수 없는 자료입니다. 수사 목표와 다른 단서를 확인하세요.'}</p>
               )}
             </div>
           ))}
@@ -952,10 +1093,10 @@ export default function Play() {
           {session && <button type="button" disabled={fieldBusy} onClick={() => void syncFieldState()}>상태 다시 확인</button>}
         </> : <p>현장 관찰용 자료입니다.</p>}</>}
         {modal.kind === 'hint' && <><h3>현재 목표</h3>
-          {!sessionId ? <p>{fallbackGoal} (게임 세션 연결 전)</p>
+          {!sessionId ? <p>게임을 시작하면 현재 수사 목표를 확인할 수 있습니다.</p>
             : !currentObjectives ? <p role="status">목표를 불러오는 중입니다.</p>
-            : currentObjectives.error ? <><p>{fallbackGoal}</p><p role="status">서버 목표를 불러오지 못했습니다.</p></>
-            : objectiveItems.length === 0 ? <p>{fallbackGoal} (서버에서 제공한 목표 없음)</p>
+            : currentObjectives.error ? <p role="alert">{goalStatusText}</p>
+            : objectiveItems.length === 0 ? <p>{goalStatusText}</p>
             : <ul className={styles.objectiveList}>{objectiveItems.map((item) => <li key={item.objectiveId} className={styles.objectiveItem}>
                 <div className={styles.objectiveHead}>
                   {item.chapter?.trim() && <small>{item.chapter}</small>}
@@ -965,7 +1106,7 @@ export default function Play() {
                 <p>{objectiveDescription(item)}</p>
               </li>)}</ul>}
           {sessionId && <button type="button" onClick={() => setObjectiveRetry((n) => n + 1)}>목표 다시 확인</button>}
-          <h3>힌트</h3><p data-tutorial="interview-hint-text">{hint || '서버에서 1단계 힌트를 요청할 수 있습니다.'}</p><button type="button" disabled={!session || session.phase !== 'INVESTIGATION' || hintBusy} onClick={() => void requestHint()}>{hintBusy ? '불러오는 중…' : '힌트 확인'}</button></>}
+          <h3>힌트</h3><p data-tutorial="interview-hint-text">{hint || '수사 진행이 어렵다면 힌트를 확인하세요.'}</p><button type="button" disabled={!session || session.phase !== 'INVESTIGATION' || hintBusy} onClick={() => void requestHint()}>{hintBusy ? '불러오는 중…' : '힌트 확인'}</button></>}
       </Panel>}
     </div>
   )

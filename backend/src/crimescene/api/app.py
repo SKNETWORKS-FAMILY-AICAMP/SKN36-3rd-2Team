@@ -2423,15 +2423,18 @@ def create_app(
         session_id: str,
         evidence_id: str,
         request: Request,
+        response: Response,
         case001_owner: str | None = Cookie(default=None),
     ) -> EvidenceDetailResponse:
         state = load_owned_request(session_id, request, case001_owner)
+        response.headers["Cache-Control"] = "private, no-store"
+
         evidence_state = state.evidence.get(evidence_id)
         # 404 for unrevealed items: do not expose their existence or metadata.
         if evidence_state is None or evidence_state.stage not in {"found", "resolved"}:
             raise HTTPException(
                 status_code=404,
-                detail="??? ?? ? ????.",
+                detail="증거를 찾을 수 없습니다.",
                 headers={"Cache-Control": "private, no-store"},
             )
         rule = get_evidence_rules(request).get(evidence_id)
@@ -2501,7 +2504,7 @@ def create_app(
                 documents=[
                     EvidenceDocumentResponse(
                         id="SC-0405",
-                        label="?? ??",
+                        label="보호 진술 기록",
                         title=title,
                         body=body,
                     )
@@ -2515,13 +2518,21 @@ def create_app(
 
         if (
             evidence_id == "E26"
-            and getattr(
-                request.app.state,
-                "e26_section_a_approved",
-                False,
-            ) is not True
+            and not can_access_e26_section_for_state(
+                "A",
+                state,
+                section_a_approved=getattr(
+                    request.app.state,
+                    "e26_section_a_approved",
+                    False,
+                ),
+            )
         ):
-            raise HTTPException(404, "Evidence unavailable")
+            raise HTTPException(
+                404,
+                "증거를 열람할 수 없습니다.",
+                headers={"Cache-Control": "private, no-store"},
+            )
 
         documents: list[EvidenceDocumentResponse] = []
         if (
@@ -2545,6 +2556,8 @@ def create_app(
             }
 
             for document in resources.documents:
+                if document.protected_fact_ids:
+                    continue
                 if document.family != "evidence":
                     continue
                 if document.access_scope != "collected_evidence":
@@ -2576,7 +2589,11 @@ def create_app(
                 len(documents) != 1
                 or documents[0].id != "DOC-1120-E26-A"
             ):
-                raise HTTPException(404, "Evidence unavailable")
+                raise HTTPException(
+                404,
+                "증거를 열람할 수 없습니다.",
+                headers={"Cache-Control": "private, no-store"},
+            )
 
             return EvidenceDetailResponse(
                 id=evidence_id,
@@ -2769,6 +2786,7 @@ def create_app(
     def get_relationships(
         session_id: str,
         request: Request,
+        response: Response,
         case001_owner: str | None = Cookie(default=None),
     ) -> RelationshipResponse:
         """현재 플레이어에게 공개된 인물 관계만 반환합니다."""
@@ -2778,6 +2796,8 @@ def create_app(
             request,
             case001_owner,
         )
+
+        response.headers["Cache-Control"] = "private, no-store"
 
         if state.phase == GamePhase.PROLOGUE:
             raise HTTPException(
@@ -2853,6 +2873,20 @@ def create_app(
                 status_code=503,
                 detail="관계도 조회 서비스에 연결할 수 없습니다.",
             ) from None
+
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=503,
+                detail="관계도 데이터의 무결성을 확인할 수 없습니다.",
+                headers={"Cache-Control": "private, no-store"},
+            ) from None
+
+        if repository.load_state(session_id) != state:
+            raise HTTPException(
+                status_code=409,
+                detail="게임 상태가 변경되었습니다.",
+                headers={"Cache-Control": "private, no-store"},
+            )
 
         return RelationshipResponse(
             nodes=nodes,
@@ -3238,6 +3272,17 @@ def create_app(
             repository=repository,
             load_owned_request=load_owned_request,
             stage_events=stage_game_story_events,
+        )
+    )
+
+    from crimescene.api.timeline_http import (
+        create_timeline_router,
+    )
+
+    app.include_router(
+        create_timeline_router(
+            repository=repository,
+            load_owned_request=load_owned_request,
         )
     )
 

@@ -30,6 +30,14 @@ class EvidenceDialogueContext:
     evidence_id: str
     revision: int
     first_presentation: bool
+    secondary_evidence_id: str | None = None
+
+    @property
+    def evidence_ids(self) -> tuple[str, ...]:
+        if self.secondary_evidence_id is None:
+            return (self.evidence_id,)
+
+        return (self.evidence_id, self.secondary_evidence_id)
 
     def validate(
         self,
@@ -92,6 +100,26 @@ class EvidenceDialogueContext:
         ):
             raise PermissionError("Evidence not presented")
 
+        secondary = self.secondary_evidence_id
+
+        if secondary is not None:
+            if (
+                not isinstance(secondary, str)
+                or EVIDENCE_ID_PATTERN.fullmatch(secondary) is None
+                or secondary in PROTECTED_EVIDENCE
+                or secondary == self.evidence_id
+            ):
+                raise PermissionError("Invalid secondary evidence")
+
+            item = state.evidence.get(secondary)
+
+            if (
+                item is None
+                or item.stage not in {"found", "resolved"}
+                or secondary not in state.presented.get(character_id, [])
+            ):
+                raise PermissionError("Secondary evidence unavailable")
+
 
 def build_evidence_dialogue_context(
     *,
@@ -100,6 +128,7 @@ def build_evidence_dialogue_context(
     character_id: str,
     evidence_id: str,
     presentation_created: bool,
+    secondary_evidence_id: str | None = None,
 ) -> EvidenceDialogueContext:
     """Build only after the existing presentation service succeeds."""
 
@@ -126,12 +155,14 @@ def build_evidence_dialogue_context(
         evidence_id=evidence_id,
         revision=after.revision,
         first_presentation=presentation_created,
+        secondary_evidence_id=secondary_evidence_id,
     )
 
     context.validate(after, character_id)
 
-    previously_presented = evidence_id in before.presented.get(
-        character_id, []
+    previously_presented = all(
+        eid in before.presented.get(character_id, [])
+        for eid in context.evidence_ids
     )
 
     if presentation_created != (not previously_presented):
@@ -148,6 +179,12 @@ def build_evidence_dialogue_context(
         or character_id not in before.unlocked_characters
     ):
         raise PermissionError("Invalid previous evidence state")
+
+    for eid in context.evidence_ids:
+        item = before.evidence.get(eid)
+
+        if item is None or item.stage not in {"found", "resolved"}:
+            raise PermissionError("Invalid previous evidence state")
 
     return context
 
@@ -185,8 +222,35 @@ def build_evidence_dialogue_prompt(
         "증거와 다른 진술의 관계를 임의로 추론하지 않는다."
     )
 
+    pair_guidance = ()
+
+    if evidence.secondary_evidence_id is not None:
+        available = {
+            item.item_id
+            for item in context.items
+            if item.kind == "evidence"
+            and item.source_id == item.item_id
+            and item.item_id in evidence.evidence_ids
+        }
+
+        pair_guidance = (
+            "두 증거가 동시에 제시되었다.",
+            *(
+                f"{eid}: "
+                + (
+                    "직접 승인 근거 있음"
+                    if eid in available
+                    else "직접 승인 근거 없음"
+                )
+                for eid in evidence.evidence_ids
+            ),
+            "두 증거를 각각 검토하고 관련성이 확인된 경우에만 비교한다.",
+            "근거가 부족한 증거의 내용이나 관계를 추정하지 않는다.",
+        )
+
     return "\n".join((
         "[NPC EVIDENCE DIALOGUE]",
+        *pair_guidance,
         f"제시 상황: {status}",
         guidance,
         "이전 진술은 현재 승인 원문으로 재검증된 기록만 참고한다.",

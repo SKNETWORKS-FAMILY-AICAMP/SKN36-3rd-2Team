@@ -68,6 +68,7 @@ def search_multisource_candidates(
     rrf_k: int = 60,
     collection_name: str | None = None,
     vector_query: str | None = None,
+    catalog_point_ids: Iterable[str] = (),
 ) -> list[FusedSearchCandidate]:
     """NPC 대화용 Dense + BM25 + Graph 통합 후보 검색.
 
@@ -143,6 +144,17 @@ def search_multisource_candidates(
 
     allowed_entities = set(allowed_entity_ids)
     trusted_ids = set(trusted_point_ids)
+
+    if isinstance(catalog_point_ids, (str, bytes)):
+        raise TypeError("Invalid catalog point IDs")
+
+    catalog_ids = set(catalog_point_ids)
+
+    if not catalog_ids.issubset(trusted_ids):
+        raise PermissionError("Untrusted catalog candidate")
+
+    if len(catalog_ids) > 100:
+        raise ValueError("Catalog context limit exceeded")
 
     if any(not isinstance(item, str) or not item.strip() for item in allowed_entities):
         raise ValueError("허용 엔티티 ID가 올바르지 않습니다.")
@@ -304,6 +316,38 @@ def search_multisource_candidates(
             (perf_counter() - search_started) * 1000,
             candidate_k,
             len(fused),
+        )
+
+    # Preserve ranked retrieval and supplement missing knowledge.
+    # Only server-approved point IDs may enter this path.
+    existing_ids = {
+        item.item_id
+        for item in fused
+        if item.kind == "chunk"
+    }
+
+    missing_ids = catalog_ids - existing_ids
+
+    catalog_score = min(
+        (item.score for item in fused),
+        default=1.0,
+    ) / 2
+
+    fused.extend(
+        FusedSearchCandidate(
+            kind="chunk",
+            item_id=point_id,
+            score=catalog_score,
+            methods=("catalog",),
+        )
+        for point_id in sorted(missing_ids)
+    )
+
+    if catalog_ids:
+        logger.info(
+            "NPC_CATALOG_SCAN approved=%d supplemental=%d",
+            len(catalog_ids),
+            len(missing_ids),
         )
 
     return fused

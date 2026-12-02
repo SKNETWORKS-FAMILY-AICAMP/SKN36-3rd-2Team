@@ -363,3 +363,57 @@ def test_multisource_sparse_integrity_error_not_suppressed(
 
     with pytest.raises(ValueError, match="Invalid sparse vector"):
         run_search(registry)
+
+
+def test_catalog_scan_supplements_missing_candidate(registry, searches):
+    result = run_search(
+        registry,
+        trusted_point_ids={"A", "B", "C", "D"},
+        catalog_point_ids={"A", "B", "C", "D"},
+    )
+
+    chunks = {
+        item.item_id: item
+        for item in result
+        if item.kind == "chunk"
+    }
+
+    assert set(chunks) == {"A", "B", "C", "D"}
+    assert chunks["D"].methods == ("catalog",)
+    assert chunks["B"].methods == ("dense", "bm25")
+    assert chunks["D"].score < chunks["B"].score
+
+
+def test_catalog_scan_rejects_untrusted_candidate(registry, searches):
+    with pytest.raises(PermissionError):
+        run_search(
+            registry,
+            catalog_point_ids={"UNTRUSTED"},
+        )
+
+
+def test_catalog_scan_does_not_bypass_locked_entity(registry, searches):
+    result = run_search(
+        registry,
+        query="박민수와 무슨 관계인가요?",
+        allowed_entity_ids=set(),
+        catalog_point_ids={"A", "B", "C"},
+    )
+
+    assert result == []
+
+    for search in searches:
+        search.assert_not_called()
+
+
+def test_catalog_scan_does_not_bypass_locked_npc(registry, searches):
+    result = run_search(
+        registry,
+        state=make_state(unlocked=[]),
+        catalog_point_ids={"A", "B", "C"},
+    )
+
+    assert result == []
+
+    for search in searches:
+        search.assert_not_called()

@@ -208,6 +208,7 @@ def search_policy_scoped_multisource_candidates(
     rrf_k: int = 60,
     collection_name: str | None = None,
     vector_query: str | None = None,
+    include_authorized_catalog: bool = False,
 ) -> list[FusedSearchCandidate]:
     """NPC별 접근 정책을 검색 전에 적용한 3중 RRF 검색.
 
@@ -264,6 +265,9 @@ def search_policy_scoped_multisource_candidates(
         approved_ids,
     )
 
+    if type(include_authorized_catalog) is not bool:
+        raise TypeError("Invalid catalog scan option")
+
     # 4. 기존 #19 검색 파이프라인 재사용
     results = search_multisource_candidates(
         query,
@@ -277,6 +281,10 @@ def search_policy_scoped_multisource_candidates(
         trusted_edges=trusted_edges,
         evidence_rules=evidence_rules,
         trusted_point_ids=trusted_ids,
+        **(
+            {"catalog_point_ids": approved_ids}
+            if include_authorized_catalog else {}
+        ),
         allowed_entity_ids=allowed_entity_ids,
         candidate_k=candidate_k,
         relation_top_k=relation_top_k,

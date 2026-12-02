@@ -1502,6 +1502,11 @@ def create_app(
                         exchange.source_ids,
                         character_id=character_id,
                         stored_display=exchange.display_text,
+                        binding=(
+                            session_id,
+                            exchange.state_revision,
+                            exchange.user_message,
+                        ),
                     ),
                 )
                 for exchange in history

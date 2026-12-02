@@ -241,6 +241,11 @@ class SQLiteNPCSessionRepository:
                     exchange.source_ids,
                     character_id,
                     exchange.display_text,
+                    binding=(
+                        session_id,
+                        exchange.state_revision,
+                        exchange.user_message,
+                    ),
                 )
             ):
                 raise ValueError("검증되지 않은 화면 응답입니다.")

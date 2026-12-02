@@ -175,6 +175,7 @@ def prepare_npc_chat_rag(
     use_memory_context: bool = False,
     semantic_vector_suffix: str = "",
     evidence_dialogue: EvidenceDialogueContext | None = None,
+    include_authorized_catalog: bool = False,
 ) -> NPCChatRAGResult:
     """현재 NPC에 한정된 Hybrid RAG 응답 계획을 생성한다.
 
@@ -213,6 +214,16 @@ def prepare_npc_chat_rag(
 
     if resources.content_version != state.content_version:
         raise PermissionError("RAG content version mismatch")
+
+    if type(include_authorized_catalog) is not bool:
+        raise TypeError("Invalid catalog scan option")
+
+    if include_authorized_catalog:
+        if state.content_version != "case001_1120":
+            raise PermissionError("Catalog scan requires expanded content")
+
+        # Existing context validator allows up to 100 items.
+        top_k = 100
 
     topics = tuple(matched_topics)
 
@@ -348,6 +359,10 @@ def prepare_npc_chat_rag(
         matched_topics=topics,
         candidate_k=candidate_k,
         **(
+            {"include_authorized_catalog": True}
+            if include_authorized_catalog else {}
+        ),
+        **(
             {"vector_query": vector_query}
             if vector_query is not None else {}
         ),
@@ -364,6 +379,9 @@ def prepare_npc_chat_rag(
     # --------------------------------------------------------
     # 6. Graph 검색 결과 검증
     # --------------------------------------------------------
+
+    if include_authorized_catalog and len(candidates) > 100:
+        raise ValueError("Expanded context capacity exceeded")
 
     if any(item.kind in {"relation", "evidence"} for item in candidates):
         graph_context = retrieve_question_graph(

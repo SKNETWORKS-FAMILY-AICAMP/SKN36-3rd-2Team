@@ -17,6 +17,13 @@ from crimescene.chat.npc_fallback import (
     report_fallback,
 )
 from crimescene.chat.npc_input_security import protected_request
+from crimescene.chat.npc_generative_synthesis import propose_synthesis
+from crimescene.chat.npc_generative_validator import verify_synthesis
+from crimescene.chat.npc_generative_storage import (
+    generative_enabled,
+    signing_key_configured,
+    pack_verified_display,
+)
 from crimescene.chat.npc_relevance_guard import (
     RelevanceDecision,
     judge_reply_relevance,
@@ -344,7 +351,18 @@ def run_npc_chat(
     # 3. Hybrid RAG 검색 및 권한 검증
     # ==================================================
 
+    # Keep evidence presentation and exact public identity
+    # handling on the existing, independently verified paths.
+    generative_active = (
+        generative_enabled(state.session_id)
+        and semantic_state_allowed(state)
+        and not evidence_turn
+        and not name_requested(query)
+    )
+
     semantic_active = (
+        not generative_active
+        and
         semantic_enabled()
         and semantic_state_allowed(state)
         and not evidence_turn
@@ -484,6 +502,10 @@ def run_npc_chat(
         resources=resources,
         matched_topics=topics,
         **(
+            {"include_authorized_catalog": True}
+            if generative_active else {}
+        ),
+        **(
             {"semantic_vector_suffix": semantic_suffix}
             if semantic_suffix else {}
         ),
@@ -547,6 +569,10 @@ def run_npc_chat(
             plan,
             rag_result.history,
             current_revision=state.revision,
+            **(
+                {"generative_history": True}
+                if generative_active else {}
+            ),
         )
 
         reaction_prompt = build_npc_reaction_prompt(
@@ -639,6 +665,89 @@ def run_npc_chat(
                 user_message,
             ),
         )
+
+        # Generative synthesis is independently guarded.
+        # No rejected candidate is written to the session.
+        if generative_active:
+            if not signing_key_configured():
+                raise LLMProviderError(
+                    "NPC 대화 서비스 설정을 확인해 주세요.",
+                    status_code=503,
+                )
+
+            candidate = propose_synthesis(contextual_plan)
+
+            verified = (
+                verify_synthesis(
+                    contextual_plan,
+                    candidate,
+                    history=rag_result.history,
+                    current_revision=state.revision,
+                )
+                if candidate is not None
+                else None
+            )
+
+            if (
+                state.revision != initial_revision
+                or session_store.get_active_npc(state)
+                != character_id
+            ):
+                raise RuntimeError("NPC state changed")
+
+            if verified is not None:
+                reply = verified.canonical_reply
+                display_text = verified.display_text
+
+                stored_display = pack_verified_display(
+                    verified,
+                    character_id=character_id,
+                    binding=(
+                        state.session_id,
+                        state.revision,
+                        query.strip(),
+                    ),
+                )
+
+                exchange = session_store.append_verified_exchange(
+                    state,
+                    character_id,
+                    user_message=query,
+                    reply=reply,
+                    display_text=stored_display,
+                )
+
+            else:
+                report_fallback(
+                    character_id,
+                    FallbackReason.GROUNDING_REJECTED,
+                )
+
+                reply = NPCGroundedReply(
+                    text=FALLBACK_REPLY,
+                    source_ids=(),
+                    grounded=False,
+                )
+
+                display_text = fallback_display(
+                    character_id,
+                    enabled=True,
+                )
+
+                exchange = session_store.append_verified_exchange(
+                    state,
+                    character_id,
+                    user_message=query,
+                    reply=reply,
+                    display_text=display_text,
+                )
+
+            return NPCChatTurn(
+                character_id=character_id,
+                reply=reply,
+                exchange=exchange,
+                display_text=display_text,
+            )
 
         # Reuse only a currently authorized, exact matching reply.
         if (

@@ -508,18 +508,32 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
         if exchange.display_text is not None:
             from crimescene.chat.npc_history_display import (
                 is_valid_stored_display,
+                render_stored_npc_message,
+            )
+
+            display_binding = (
+                expected_state.session_id,
+                exchange.state_revision,
+                exchange.user_message,
             )
 
             if (
                 expected_state.content_version != "case001_1120"
                 or not isinstance(exchange.display_text, str)
                 or len(exchange.display_text) > MAX_REPLY_LENGTH
-                or exchange.display_text != turn.display_text
+                or render_stored_npc_message(
+                    exchange.npc_message,
+                    exchange.source_ids,
+                    character_id=turn.character_id,
+                    stored_display=exchange.display_text,
+                    binding=display_binding,
+                ) != turn.display_text
                 or not is_valid_stored_display(
                     exchange.npc_message,
                     exchange.source_ids,
                     turn.character_id,
                     exchange.display_text,
+                    binding=display_binding,
                 )
             ):
                 raise ValueError("검증되지 않은 화면 응답입니다.")

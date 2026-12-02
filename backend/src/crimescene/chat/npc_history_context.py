@@ -84,6 +84,7 @@ def build_contextual_npc_reply_plan(
     history: Sequence[NPCExchange],
     *,
     current_revision: int,
+    generative_history: bool = False,
 ) -> NPCReplyPlan:
     """현재 NPC의 검증 가능한 대화 기록을 LLM 입력에 추가한다.
 
@@ -136,7 +137,19 @@ def build_contextual_npc_reply_plan(
 
     recent_turns = []
 
-    for exchange in history[-MAX_HISTORY_TURNS:]:
+    if type(generative_history) is not bool:
+        raise TypeError("Invalid generative history option")
+
+    selected_history = history[-MAX_HISTORY_TURNS:]
+
+    if generative_history:
+        selected_history = (
+            (history[0], *history[-8:])
+            if len(history) > 8
+            else history
+        )
+
+    for exchange in selected_history:
         if not isinstance(exchange, NPCExchange):
             raise TypeError("NPCExchange 객체가 필요합니다.")
 

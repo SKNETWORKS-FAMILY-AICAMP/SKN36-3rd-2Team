@@ -63,10 +63,16 @@ SYNTHESIS_PROMPT = """
 20. 정확히 알 수 없는 부분은 모른다고 표현하세요.
 21. 인용문은 대사에 실제로 반영한 최소한의 구절만 선택하세요.
 22. 시각을 설명할 때 최초 도착, 체류, 이동, 재방문을 구분하세요.
+23. 복합 질문의 일부에만 답할 수 있어도 확인 가능한 부분은 답하세요.
+24. 해당 인물이 직접 경험하지 않은 내용은 전해 들은 사실로 표현하세요.
+25. 캐릭터 고유의 말투와 문장 길이를 유지하세요.
+26. 근거가 부족한 부분을 억지로 추측하지 마세요.
 
 출력 형식에 한해서는 이전의 원문 인용 전용 지침보다
 아래 segments 형식을 우선합니다.
 기존 접근 권한 및 사실 검증 지침은 계속 준수하세요.
+이전 지침의 빈 quotes 응답 대신 빈 segments 배열을 사용하세요.
+최상위 JSON 필드는 반드시 segments 하나만 사용하세요.
 
 선택한 모든 인용문의 실제 의미를 해당 대사에 반영하세요.
 대사에서 설명하지 않은 내용을 근거로 첨부하지 마세요.
@@ -284,8 +290,54 @@ def propose_synthesis(
 
     candidate = parse_synthesis_candidate(raw, plan)
 
-    logger.info(
-        "NPC_SYNTHESIS_CANDIDATE=%s",
+    if candidate is not None:
+        logger.info("NPC_SYNTHESIS_CANDIDATE=VALID")
+        return candidate
+
+    # An explicit no-answer is not a malformed response.
+    try:
+        parsed = json.loads(
+            raw,
+            object_pairs_hook=_reject_duplicate_json_keys,
+        )
+    except (ValueError, TypeError, RecursionError):
+        parsed = None
+
+    if parsed == {"segments": []}:
+        logger.warning("NPC_SYNTHESIS_NO_RELEVANT_GROUND")
+        return None
+
+    # Retry malformed or ungrounded proposals once.
+    # Never include the rejected response in the retry prompt.
+    logger.warning("NPC_SYNTHESIS_RETRY")
+
+    retry_prompt = system_prompt + """
+
+이전 출력이 구조 또는 정확한 원문 검증을 통과하지 못했습니다.
+현재 승인된 verified_context를 다시 확인하세요.
+
+- 질문에 답할 수 있는 최소한의 원문만 사용하세요.
+- 출처 ID와 원문을 정확히 복사하세요.
+- 자연어 대사와 원문 인용을 구분하세요.
+- 최상위 필드는 segments 하나만 사용하세요.
+- 근거가 전혀 없다면 {"segments": []}를 반환하세요.
+- 관련 없는 사실이나 추측을 추가하지 마세요.
+"""
+
+    if len(
+        (retry_prompt + user_message).encode("utf-8")
+    ) > MAX_INPUT_BYTES:
+        return None
+
+    raw = provider(
+        user_message,
+        system_prompt=retry_prompt,
+    )
+
+    candidate = parse_synthesis_candidate(raw, plan)
+
+    logger.warning(
+        "NPC_SYNTHESIS_RETRY_RESULT=%s",
         "VALID" if candidate is not None else "REJECTED",
     )
 

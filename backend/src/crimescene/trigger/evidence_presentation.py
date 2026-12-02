@@ -16,7 +16,10 @@ from crimescene.scenario.flag_progress import grant_case001_flags
 from crimescene.scenario.loaders.unlock_graph_loader import Case001UnlockRules
 from crimescene.scenario.policy_evaluator import PolicyEvaluator
 from crimescene.scenario.schemas.evidence import EvidenceRule
-from crimescene.scenario.schemas.game_state import GameState
+from crimescene.scenario.schemas.game_state import (
+    GamePhase,
+    GameState,
+)
 from crimescene.trigger.npc_stage_rules import (
     PresentationStageRule,
     apply_presentation_stage,
@@ -160,6 +163,56 @@ def record_evidence_presentation(
     )
 
 
+def record_evidence_pair(
+    *,
+    state: GameState,
+    active_character_id: str,
+    evidence_ids: tuple[str, ...],
+    evidence_rules: Mapping[str, EvidenceRule],
+    allowed_recipients: Mapping[str, frozenset[str]],
+) -> EvidencePresentationResult:
+    """Stage two authorized presentations without persistent writes."""
+
+    if not isinstance(state, GameState):
+        raise TypeError("GameState required")
+
+    if (
+        state.content_version != "case001_1120"
+        or state.phase != GamePhase.INVESTIGATION
+        or state.outcome not in (None, "ONGOING")
+    ):
+        raise PermissionError("Pair presentation unavailable")
+
+    if (
+        not isinstance(evidence_ids, tuple)
+        or len(evidence_ids) != 2
+        or any(not isinstance(eid, str) for eid in evidence_ids)
+        or len(set(evidence_ids)) != 2
+    ):
+        raise ValueError("Two distinct evidence IDs required")
+
+    # All changes remain local until the caller commits the turn.
+    staged = state
+    created = False
+
+    for eid in evidence_ids:
+        result = record_evidence_presentation(
+            state=staged,
+            active_character_id=active_character_id,
+            evidence_id=eid,
+            evidence_rules=evidence_rules,
+            allowed_recipients=allowed_recipients,
+        )
+
+        staged = result.state
+        created = created or result.created
+
+    return EvidencePresentationResult(
+        state=staged,
+        created=created,
+    )
+
+
 def process_npc_dialogue_event(
     question: str,
     *,
@@ -170,6 +223,7 @@ def process_npc_dialogue_event(
     evidence_rules: Mapping[str, EvidenceRule],
     allowed_recipients: Mapping[str, frozenset[str]],
     presented_evidence_id: str | None = None,
+    presented_evidence_ids: tuple[str, ...] = (),
     flag_config: Case001UnlockRules | None = None,  # 추가
     presentation_stage_rules: tuple[PresentationStageRule, ...] = (),
 ) -> NPCDialogueEventResult:
@@ -202,28 +256,55 @@ def process_npc_dialogue_event(
             raise ValueError("L01~L05는 직접 지급할 수 없습니다.")
 
     # 1. 증거 제시 요청이 없는 일반 대화
-    if presented_evidence_id is None:
-        presentation = EvidencePresentationResult(
-            state=state,
-            created=False,
-        )
+    if presented_evidence_ids:
+        if presented_evidence_id is not None:
+            raise ValueError("Ambiguous presentation request")
 
-    # 2. 증거 제시 요청이 있는 대화
-    else:
-        presentation = record_evidence_presentation(
+        if flag_config is not None:
+            raise PermissionError("Legacy flag policy unavailable for pairs")
+
+        presentation = record_evidence_pair(
             state=state,
             active_character_id=active_character_id,
-            evidence_id=presented_evidence_id,
+            evidence_ids=presented_evidence_ids,
             evidence_rules=evidence_rules,
             allowed_recipients=allowed_recipients,
         )
 
-    staged_state = apply_presentation_stage(
-        presentation.state,
-        active_character_id=active_character_id,
-        presented_evidence_id=presented_evidence_id,
-        rules=presentation_stage_rules,
-    )
+        staged_state = presentation.state
+
+        # Evaluate stage rules only after both IDs are validated.
+        for eid in presented_evidence_ids:
+            staged_state = apply_presentation_stage(
+                staged_state,
+                active_character_id=active_character_id,
+                presented_evidence_id=eid,
+                rules=presentation_stage_rules,
+            )
+
+    else:
+        if presented_evidence_id is None:
+            presentation = EvidencePresentationResult(
+                state=state,
+                created=False,
+            )
+
+        # 2. 증거 제시 요청이 있는 대화
+        else:
+            presentation = record_evidence_presentation(
+                state=state,
+                active_character_id=active_character_id,
+                evidence_id=presented_evidence_id,
+                evidence_rules=evidence_rules,
+                allowed_recipients=allowed_recipients,
+            )
+
+        staged_state = apply_presentation_stage(
+            presentation.state,
+            active_character_id=active_character_id,
+            presented_evidence_id=presented_evidence_id,
+            rules=presentation_stage_rules,
+        )
 
     trigger_result = apply_npc_triggers(
         question,

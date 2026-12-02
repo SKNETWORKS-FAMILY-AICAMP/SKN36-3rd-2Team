@@ -1,11 +1,11 @@
-﻿"""Issue #165 - final reconstruction and versioned ending."""
+"""Issue #165 - final reconstruction and versioned ending."""
 
 import re
 from collections.abc import Mapping
 from itertools import combinations
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from crimescene.scenario.case_truth import CaseTruth
 from crimescene.scenario.schemas.game_state import GamePhase, GameState
@@ -67,11 +67,41 @@ class ProofAxis(BaseModel):
         return self
 
 
+class ProofSource(BaseModel):
+    """Reviewed server-only evidence provenance."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        frozen=True,
+    )
+
+    holder: str = Field(min_length=1)
+    acquisition_route: str = Field(min_length=1)
+    source_type: str = Field(min_length=1)
+
+    def signature(self) -> tuple[str, str, str]:
+        return (
+            self.holder.strip(),
+            self.acquisition_route.strip(),
+            self.source_type.strip(),
+        )
+
+
 class ExpandedCaseTruth(CaseTruth):
     """Server-only truth and final reconstruction contract."""
 
     content_version: Literal["case001_1120"]
     proof_axes: tuple[ProofAxis, ...]
+
+    proof_policy: Literal[
+        "legacy_three_axes",
+        "four_axes_v2",
+    ] = "legacy_three_axes"
+
+    proof_sources: dict[str, ProofSource] = Field(
+        default_factory=dict,
+    )
 
     @model_validator(mode="after")
     def validate_axes(self):
@@ -80,6 +110,35 @@ class ExpandedCaseTruth(CaseTruth):
             or {rule.axis for rule in self.proof_axes} != AXES
         ):
             raise ValueError("Four proof axes required")
+
+        if self.proof_policy == "four_axes_v2":
+            expected = {
+                eid
+                for rule in self.proof_axes
+                for option in rule.evidence_options
+                for eid in option
+            }
+
+            if set(self.proof_sources) != expected:
+                raise ValueError("Incomplete proof provenance")
+
+            for source in self.proof_sources.values():
+                if not all(source.signature()):
+                    raise ValueError("Invalid proof provenance")
+
+            # Each approved option needs independent sources.
+            # Evidence may be reused across different axes.
+            for rule in self.proof_axes:
+                for option in rule.evidence_options:
+                    signatures = {
+                        self.proof_sources[eid].signature()
+                        for eid in option
+                    }
+
+                    if len(signatures) != len(option):
+                        raise ValueError(
+                            "Dependent proof sources"
+                        )
 
         return self
 
@@ -98,7 +157,7 @@ def verify_reconstruction(
     selections: Mapping[str, list[str]],
     truth: ExpandedCaseTruth,
 ) -> GameState:
-    """Verify at least three independent evidence axes."""
+    """Verify reconstruction using the approved proof policy."""
 
     if (
         state.case_id != "CASE-001"
@@ -150,11 +209,16 @@ def verify_reconstruction(
 
         verified.append(ids)
 
-    # At least three axes must use independent evidence sets.
-    independent = any(
-        not (a & b or b & c or a & c)
-        for a, b, c in combinations(verified, 3)
-    )
+    if truth.proof_policy == "four_axes_v2":
+        # Independence was checked against approved provenance
+        # when the private truth contract was validated.
+        independent = set(selections) == AXES
+    else:
+        # Preserve the legacy three-axis contract.
+        independent = any(
+            not (a & b or b & c or a & c)
+            for a, b, c in combinations(verified, 3)
+        )
 
     if not independent or FINAL_FLAG in state.flags:
         return state

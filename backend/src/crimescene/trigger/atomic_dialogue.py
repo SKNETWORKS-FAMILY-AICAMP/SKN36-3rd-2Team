@@ -146,6 +146,7 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
         *,
         expected_state: GameState,
         updated_state: GameState,
+        expected_active_character_id: str | None = None,
     ) -> GameState:
         """일반 게임 상태 변경을 revision 검사 후 원자적으로 저장합니다."""
 
@@ -211,6 +212,13 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                 raise ValueError("NPC 세션 상태가 일치하지 않습니다.")
 
             # GameState와 NPC 세션 revision을 하나의 트랜잭션으로 갱신합니다.
+            if (
+                expected_active_character_id is not None
+                and selection["active_character_id"]
+                != expected_active_character_id
+            ):
+                raise ValueError("Active NPC changed")
+
             db.execute(
                 """
                 UPDATE game_states
@@ -802,6 +810,10 @@ def run_case001_npc_dialogue_atomic(
     policies: dict[str, AccessPolicy],
     trigger_rules: tuple[NPCTriggerRule, ...],
     presented_evidence_id: str | None = None,
+    presented_evidence_ids: tuple[str, ...] = (),
+    expected_revision: int | None = None,
+    expected_character_id: str | None = None,
+    contact_route_approved: bool = False,
     flag_config: Case001UnlockRules | None = None,
     stage_events: Callable[[GameState], GameState] | None = None,
     npc_acquisition: Callable[..., GameState] | None = None,
@@ -817,6 +829,18 @@ def run_case001_npc_dialogue_atomic(
     state = repository.load_state(session_id)
 
     # 기존 #23 대화 검증은 유지하면서 DB 쓰기만 지연한다.
+    if presented_evidence_ids:
+        if (
+            expected_revision is None
+            or expected_character_id is None
+            or state.revision != expected_revision
+            or repository.load_selection(session_id) != (
+                expected_character_id,
+                expected_revision,
+            )
+        ):
+            raise ValueError("Game state changed")
+
     staged = _StagedSessionRepository(repository)
 
     store = NPCSessionStore(repository=staged)
@@ -828,6 +852,15 @@ def run_case001_npc_dialogue_atomic(
         flag_options["presentation_stage_rules"] = (
             presentation_stage_rules
         )
+
+    if presented_evidence_ids:
+        flag_options.update({
+            "presented_evidence_ids": presented_evidence_ids,
+            "expected_character_id": expected_character_id,
+        })
+
+        if contact_route_approved:
+            flag_options["contact_route_approved"] = True
 
     result = run_case001_npc_dialogue(
         question,
@@ -855,10 +888,25 @@ def run_case001_npc_dialogue_atomic(
             grounded=result.turn.reply.grounded,
             presented_evidence_id=presented_evidence_id,
             bindings=reviewed_dialogue_bindings,
+            **(
+                {"presented_evidence_ids": presented_evidence_ids}
+                if presented_evidence_ids else {}
+            ),
         )
 
     if npc_acquisition is not None:
         updated = npc_acquisition(updated, result.turn)
+
+    if presented_evidence_ids and contact_route_approved is True:
+        from crimescene.scenario.e30_contact import (
+            record_contact_request,
+        )
+
+        updated = record_contact_request(
+            updated,
+            active_character_id=result.turn.character_id,
+            presented_evidence_ids=presented_evidence_ids,
+        )
 
     if stage_events is not None:
         updated = stage_events(updated)

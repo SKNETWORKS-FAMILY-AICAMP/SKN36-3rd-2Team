@@ -122,7 +122,7 @@ const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api'
 const TIMEOUT_MS = 15_000
 
 /** 서버가 한 번에 받는 제시 증거 수. /chat에 evidenceIds가 dev 반영되면 2로 올린다(요청 몸체는 이미 준비됨) */
-export const SERVER_PRESENT_MAX = 1
+export const SERVER_PRESENT_MAX = 2
 
 const CHAT_TIMEOUT_MS =
   Number(import.meta.env.VITE_CHAT_TIMEOUT_MS) || 90_000
@@ -219,6 +219,13 @@ function gamePath(sessionId: string): string {
 }
 
 /** 서버 증거 사진 주소. 획득한 증거만 서버가 내려주고(아니면 404), 세션 쿠키로 확인한다 */
+export function endingImageUrl(
+  sessionId: string,
+  kind: 'card' | 'scene',
+): string {
+  return `${BASE.replace(/\/+$/, '')}${gamePath(sessionId)}/ending/${kind}`
+}
+
 export function evidencePhotoUrl(sessionId: string, evidenceId: string, thumbnail = false): string {
   return `${BASE}${gamePath(sessionId)}/evidence/${encodeURIComponent(evidenceId)}/photo${thumbnail ? '?thumbnail=true' : ''}`
 }
@@ -486,7 +493,7 @@ export const httpApi: GameApi = {
     evidenceIds: string[],
     question?: string,
   ): Promise<ChatReply> => withSessionChatLock(sessionId, async () => {
-    if (!evidenceIds.length || evidenceIds.length > SERVER_PRESENT_MAX) throw new Error('두 증거를 함께 제시하는 기능은 서버 준비 중입니다.')
+    if (!evidenceIds.length || evidenceIds.length > SERVER_PRESENT_MAX) throw new Error('증거는 한 번에 최대 2개까지 제시할 수 있습니다.')
     await ensureNpcSelected(sessionId, npcId)
     // question은 서버 필수라 비어 있으면 기본 질문. 1개는 기존 presentedEvidenceId, 2개는 evidenceIds(팀장 계약 11/28)
     const ask = question?.trim() || (evidenceIds.length > 1 ? '두 자료에 대해 설명해 주세요.' : '이 증거에 대해 설명해 주세요.')

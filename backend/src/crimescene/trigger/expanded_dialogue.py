@@ -1,4 +1,4 @@
-﻿
+
 """Issue #165 - reviewed NPC dialogue progression."""
 
 import hashlib
@@ -221,6 +221,7 @@ def apply_reviewed_dialogue(
     grounded: bool,
     presented_evidence_id: str | None,
     bindings: tuple[ReviewedDialogueBinding, ...],
+    presented_evidence_ids: tuple[str, ...] = (),
 ) -> GameState:
     """Apply reviewed progression after verified dialogue."""
 
@@ -248,6 +249,11 @@ def apply_reviewed_dialogue(
 
     cited = set(source_ids) & set(state.disclosed_cards)
     matched = set(trigger_ids)
+
+    current_presentations = set(presented_evidence_ids)
+
+    if presented_evidence_id is not None:
+        current_presentations.add(presented_evidence_id)
 
     current_stage = state.npc_stages.get(
         active_character_id, 1
@@ -287,7 +293,7 @@ def apply_reviewed_dialogue(
         if binding.trigger_type in {
             "evidence",
             "evidence_combo",
-        } and presented_evidence_id not in (
+        } and not current_presentations.intersection(
             binding.required_presentations
         ):
             continue

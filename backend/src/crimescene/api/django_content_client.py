@@ -394,6 +394,234 @@ class DjangoContentClient:
             and result == expected
         )
 
+    def get_e30_subject_approval(
+        self,
+        *,
+        case_id: str,
+        release_version: str,
+        release_checksum: str,
+        consent_review_version: str,
+        review_version: str,
+    ) -> bool:
+        """Query independent protected testimony approval."""
+
+        if case_id != "CASE-001":
+            return False
+
+        version_pattern = (
+            r"v(?:0|[1-9][0-9]*)[.]"
+            r"(?:0|[1-9][0-9]*)[.]"
+            r"(?:0|[1-9][0-9]*)"
+        )
+
+        versions = (
+            release_version,
+            consent_review_version,
+            review_version,
+        )
+
+        for version in versions:
+            if (
+                not isinstance(version, str)
+                or len(version) > 30
+                or not re.fullmatch(version_pattern, version)
+            ):
+                return False
+
+        if len(set(versions)) != 3:
+            return False
+
+        if (
+            not isinstance(release_checksum, str)
+            or not re.fullmatch(
+                r"sha256:[0-9a-f]{64}",
+                release_checksum,
+            )
+        ):
+            return False
+
+        path = (
+            f"api/content/internal/cases/{case_id}/releases/"
+            f"{release_version}/e30-consent-reviews/"
+            f"{consent_review_version}/subject-reviews/"
+            f"{review_version}/"
+        )
+
+        try:
+            response = self._client.get(path)
+
+            if (
+                response.status_code != 200
+                or len(response.content) > 4096
+            ):
+                return False
+
+            result = response.json()
+
+        except (httpx.RequestError, ValueError):
+            return False
+
+        expected = {
+            "scope": "E30_SUBJECT_REVIEW",
+            "case_id": case_id,
+            "release_version": release_version,
+            "release_checksum": release_checksum,
+            "consent_review_version": consent_review_version,
+            "review_version": review_version,
+            "approved": True,
+        }
+
+        return (
+            isinstance(result, dict)
+            and result.get("approved") is True
+            and result == expected
+        )
+
+    def get_e30_protected_content(
+        self,
+        *,
+        case_id: str,
+        release_version: str,
+        release_checksum: str,
+        consent_review_version: str,
+        review_version: str,
+    ) -> tuple[str, str] | None:
+        """Read protected testimony from the trusted content service."""
+
+        import hashlib
+        import json
+
+        if case_id != "CASE-001":
+            return None
+
+        pattern = (
+            r"v(?:0|[1-9][0-9]*)[.]"
+            r"(?:0|[1-9][0-9]*)[.]"
+            r"(?:0|[1-9][0-9]*)"
+        )
+
+        versions = (
+            release_version,
+            consent_review_version,
+            review_version,
+        )
+
+        for version in versions:
+            if (
+                not isinstance(version, str)
+                or len(version) > 30
+                or not re.fullmatch(pattern, version)
+            ):
+                return None
+
+        if len(set(versions)) != 3:
+            return None
+
+        if (
+            not isinstance(release_checksum, str)
+            or not re.fullmatch(
+                r"sha256:[0-9a-f]{64}",
+                release_checksum,
+            )
+        ):
+            return None
+
+        path = (
+            f"api/content/internal/cases/{case_id}/releases/"
+            f"{release_version}/e30-consent-reviews/"
+            f"{consent_review_version}/subject-reviews/"
+            f"{review_version}/content/"
+        )
+
+        try:
+            response = self._client.get(path)
+
+            if (
+                response.status_code != 200
+                or len(response.content) > 524288
+            ):
+                return None
+
+            result = response.json()
+
+        except (httpx.RequestError, ValueError):
+            return None
+
+        expected = {
+            "scope": "E30_SUBJECT_REVIEW",
+            "case_id": case_id,
+            "release_version": release_version,
+            "release_checksum": release_checksum,
+            "consent_review_version": consent_review_version,
+            "review_version": review_version,
+            "approved": True,
+        }
+
+        if (
+            not isinstance(result, dict)
+            or result.get("approved") is not True
+            or set(result) != {
+                *expected,
+                "scene",
+                "scene_sha256",
+            }
+        ):
+            return None
+
+        if any(result[key] != value for key, value in expected.items()):
+            return None
+
+        scene = result["scene"]
+
+        if (
+            not isinstance(scene, dict)
+            or set(scene) != {
+                "scene_id",
+                "chapter",
+                "title",
+                "scene_text",
+                "source_sha256",
+            }
+            or scene["scene_id"] != "SC-0405"
+            or scene["chapter"] != "CH04"
+        ):
+            return None
+
+        title = scene["title"]
+        body = scene["scene_text"]
+        source_hash = scene["source_sha256"]
+
+        if (
+            not isinstance(title, str)
+            or not title.strip()
+            or not isinstance(body, str)
+            or not body.strip()
+            or not isinstance(source_hash, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", source_hash)
+        ):
+            return None
+
+        try:
+            if len(body.encode("utf-8")) > 65536:
+                return None
+
+            digest = hashlib.sha256(
+                json.dumps(
+                    scene,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+
+        except (ValueError, UnicodeError):
+            return None
+
+        if digest != result["scene_sha256"]:
+            return None
+
+        return title, body
+
     def get_evidence_requirements(
         self,
         case_id: str,

@@ -324,3 +324,189 @@ class InternalE30ConsentReviewView(InternalContentReleaseView):
         response["Cache-Control"] = "private, no-store"
 
         return response
+
+
+
+class InternalE30SubjectReviewView(InternalE30ConsentReviewView):
+    """Authorize protected testimony independently of player consent."""
+
+    def get(
+        self,
+        request,
+        case_id,
+        version,
+        consent_review_version,
+        review_version,
+    ):
+        if (
+            case_id != "CASE-001"
+            or len({
+                version,
+                consent_review_version,
+                review_version,
+            }) != 3
+        ):
+            raise Http404
+
+        # Revalidate the existing consent review and source content.
+        consent = super().get(
+            request,
+            case_id,
+            version,
+            consent_review_version,
+        ).data
+
+        consent_review = get_object_or_404(
+            ContentRelease,
+            case__case_id=case_id,
+            case__status=Case.Status.PUBLISHED,
+            version=consent_review_version,
+        )
+
+        review = get_object_or_404(
+            ContentRelease,
+            case__case_id=case_id,
+            case__status=Case.Status.PUBLISHED,
+            version=review_version,
+        )
+
+        manifest = review.manifest
+
+        if not isinstance(manifest, dict):
+            raise Http404
+
+        for item in (consent_review, review):
+            if not isinstance(item.manifest, dict):
+                raise Http404
+
+            digest = e30_review_digest(item.manifest)
+
+            if item.checksum != f"sha256:{digest}":
+                raise Http404
+
+        for key in ("approved_by", "approval_ref"):
+            value = manifest.get(key)
+
+            if (
+                not isinstance(value, str)
+                or not value.strip()
+                or len(value) > 256
+            ):
+                raise Http404
+
+        expected = {
+            "scope": "E30_SUBJECT_REVIEW",
+            "case_id": case_id,
+            "content_version": "case001_1120",
+            "base_release_version": version,
+            "base_release_checksum": consent["release_checksum"],
+            "consent_review_version": consent_review_version,
+            "consent_review_checksum": consent_review.checksum,
+            "subject_approved": True,
+            "approved_by": manifest["approved_by"],
+            "approval_ref": manifest["approval_ref"],
+        }
+
+        if (
+            manifest.get("subject_approved") is not True
+            or manifest != expected
+        ):
+            raise Http404
+
+        response = Response({
+            "scope": "E30_SUBJECT_REVIEW",
+            "case_id": case_id,
+            "release_version": version,
+            "release_checksum": consent["release_checksum"],
+            "consent_review_version": consent_review_version,
+            "review_version": review_version,
+            "approved": True,
+        })
+
+        response["Cache-Control"] = "private, no-store"
+
+        return response
+
+
+
+class InternalE30ProtectedContentView(InternalE30SubjectReviewView):
+    """Return only independently approved protected testimony."""
+
+    def get(
+        self,
+        request,
+        case_id,
+        version,
+        consent_review_version,
+        review_version,
+    ):
+        from .models import Scene
+
+        approval = super().get(
+            request,
+            case_id,
+            version,
+            consent_review_version,
+            review_version,
+        ).data
+
+        consent_review = get_object_or_404(
+            ContentRelease,
+            case__case_id=case_id,
+            case__status=Case.Status.PUBLISHED,
+            version=consent_review_version,
+        )
+
+        manifest = consent_review.manifest
+
+        if (
+            not isinstance(manifest, dict)
+            or consent_review.checksum
+            != f"sha256:{e30_review_digest(manifest)}"
+        ):
+            raise Http404
+
+        scene = get_object_or_404(
+            Scene.objects.select_related("chapter"),
+            case=consent_review.case,
+            scene_id="SC-0405",
+        )
+
+        if (
+            not is_runtime_approved(scene)
+            or scene.visibility != "UNLOCKED_ONLY"
+            or scene.chapter.code != "CH04"
+            or scene.metadata.get("content_version")
+            != "case001_1120"
+        ):
+            raise Http404
+
+        payload = {
+            "scene_id": scene.scene_id,
+            "chapter": scene.chapter.code,
+            "title": scene.title,
+            "scene_text": scene.scene_text,
+            "source_sha256": scene.metadata.get("source_sha256"),
+        }
+
+        digest = e30_review_digest(payload)
+
+        if (
+            digest != manifest.get("scene_sha256")
+            or not isinstance(scene.title, str)
+            or not scene.title.strip()
+            or not isinstance(scene.scene_text, str)
+            or not scene.scene_text.strip()
+            or len(scene.scene_text.encode("utf-8")) > 65536
+        ):
+            raise Http404
+
+        response = Response({
+            **approval,
+            "scene": payload,
+            "scene_sha256": digest,
+        })
+
+        response["Cache-Control"] = "private, no-store"
+
+        return response

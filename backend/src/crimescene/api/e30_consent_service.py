@@ -1,5 +1,7 @@
 """Issue #192 - explicit player consent for protected E30 content."""
 
+import hashlib
+import json
 from collections.abc import Callable
 
 from fastapi import HTTPException
@@ -11,7 +13,11 @@ from crimescene.scenario.schemas.game_state import (
 )
 
 
-REQUIRED_EVIDENCE = frozenset({"E14", "E16", "E18"})
+from crimescene.scenario.e30_contact import (
+    CONTACT_REQUEST_FLAG,
+    REQUIRED_EVIDENCE,
+    meets_contact_requirements,
+)
 
 ApprovalCheck = Callable[[GameState], bool]
 
@@ -26,25 +32,9 @@ class E30ConsentRequest(BaseModel):
 def meets_e30_consent_prerequisites(state: GameState) -> bool:
     """Check server-owned progression state only."""
 
-    if (
-        state.case_id != "CASE-001"
-        or state.content_version != "case001_1120"
-        or state.phase != GamePhase.INVESTIGATION
-        or state.outcome not in (None, "ONGOING")
-        or state.current_chapter != "CH04"
-        or "CH04" not in state.unlocked_chapters
-    ):
-        return False
-
-    acquired = {
-        eid
-        for eid, evidence in state.evidence.items()
-        if evidence.stage in {"found", "resolved"}
-    }
-
     return (
-        REQUIRED_EVIDENCE.issubset(acquired)
-        and "E30" not in acquired
+        meets_contact_requirements(state)
+        and CONTACT_REQUEST_FLAG in state.flags
     )
 
 
@@ -68,11 +58,59 @@ def has_e30_approval(
         return False
 
 
+def build_e30_consent_review_key(
+    release_version: str,
+    release_checksum: str,
+    review_version: str,
+) -> str:
+    payload = json.dumps(
+        [
+            release_version,
+            release_checksum,
+            review_version,
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+    return hashlib.sha256(
+        payload.encode("utf-8")
+    ).hexdigest()
+
+
+def is_e30_consent_current(
+    state: GameState,
+    review_key: str | None = None,
+) -> bool:
+    return (
+        state.e30_player_consent is True
+        and state.e30_consent_review_key == review_key
+    )
+
+
+def bind_e30_subject_approval(
+    approval_check: ApprovalCheck | None,
+    review_key: str | None,
+) -> ApprovalCheck | None:
+    if not callable(approval_check):
+        return None
+
+    def check(state: GameState) -> bool:
+        if not is_e30_consent_current(state, review_key):
+            return False
+
+        return approval_check(state) is True
+
+    return check
+
+
 def e30_consent_available(
     state: GameState,
     approval_check: ApprovalCheck | None = None,
+    *,
+    review_key: str | None = None,
 ) -> bool:
-    if state.e30_player_consent:
+    if is_e30_consent_current(state, review_key):
         return False
 
     return has_e30_approval(state, approval_check)
@@ -84,6 +122,7 @@ def grant_e30_player_consent(
     expected_revision: int,
     consent: bool,
     approval_check: ApprovalCheck | None = None,
+    review_key: str | None = None,
 ) -> GameState:
     """Record player consent without granting evidence or story flags."""
 
@@ -111,11 +150,12 @@ def grant_e30_player_consent(
         )
 
     # Repeated requests with the current revision are idempotent.
-    if state.e30_player_consent:
+    if is_e30_consent_current(state, review_key):
         return state
 
     return GameState.model_validate({
         **state.model_dump(mode="python"),
         "e30_player_consent": True,
+        "e30_consent_review_key": review_key,
         "revision": state.revision + 1,
     })

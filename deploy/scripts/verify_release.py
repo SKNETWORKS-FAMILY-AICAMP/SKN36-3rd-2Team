@@ -48,7 +48,11 @@ def read_limited(path: Path, limit: int) -> bytes:
     return data
 
 
-def validate_path(name: str, component: str) -> None:
+def validate_path(
+    name: str,
+    component: str,
+    asset_policy: str = package_frontend.LEGACY_ASSET_POLICY,
+) -> None:
     require(isinstance(name, str), "Invalid path type")
 
     path = PurePosixPath(name)
@@ -72,7 +76,7 @@ def validate_path(name: str, component: str) -> None:
     else:
         require(
             not any(part.startswith(".") for part in path.parts)
-            and package_frontend.permitted(name),
+            and package_frontend.permitted(name, asset_policy),
             f"Forbidden frontend path: {name}",
         )
 
@@ -130,7 +134,10 @@ def verify_release(
     if component == "frontend":
         require(
             manifest["api_base_url"] == "/api"
-            and manifest["asset_policy"] == "restricted-staging-v1",
+            and manifest["asset_policy"] in {
+                package_frontend.LEGACY_ASSET_POLICY,
+                package_frontend.ASSET_POLICY,
+            },
             "Frontend policy mismatch",
         )
 
@@ -141,6 +148,9 @@ def verify_release(
             "assets/characters/C01_calm.webp",
             "assets/dither-KUMMWT3Y.png",
         }
+
+        if manifest["asset_policy"] == package_frontend.ASSET_POLICY:
+            required.update(package_frontend.ADDITIONAL_IMAGE_FILES)
 
         max_total = 100 * 1024**2
 
@@ -181,7 +191,7 @@ def verify_release(
     for record in records:
         name = record["path"]
 
-        validate_path(name, component)
+        validate_path(name, component, manifest.get("asset_policy", ""))
 
         require(
             name.casefold() not in normalized,
@@ -253,7 +263,7 @@ def verify_release(
         for info in infos:
             name = info.filename
 
-            validate_path(name, component)
+            validate_path(name, component, manifest.get("asset_policy", ""))
 
             require(
                 not info.is_dir()

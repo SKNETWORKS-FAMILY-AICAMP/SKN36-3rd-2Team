@@ -169,7 +169,7 @@ class MCPAgentOrchestrator:
         ):
             raise ValueError("Agent type does not match.")
 
-        if request.presented_evidence_id is not None:
+        if request.evidence_ids:
             raise MCPToolPermissionError(
                 "Evidence presentation is not permitted."
             )

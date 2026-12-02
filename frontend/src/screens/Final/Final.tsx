@@ -6,7 +6,7 @@ import {
   useReducedMotion,
 } from 'framer-motion'
 
-import { cardPath, defaultScene } from '../../data/endingScenes'
+import { defaultScene } from '../../data/endingScenes'
 import { endingKeyOf, recordEnding, saveEndingScene } from '../../data/endings'
 import { evidenceSlots } from '../../data/publicData'
 import CharacterPortrait from '../../components/CharacterPortrait'
@@ -21,6 +21,7 @@ import {
   useNoteStore,
 } from '../../store/noteStore'
 import { api } from '../../api/client'
+import { endingImageUrl } from '../../api/httpApi'
 import type { EvidenceDetail } from '../../api/types'
 import styles from './Final.module.css'
 
@@ -320,6 +321,7 @@ export default function Final() {
   // 서버 엔딩 이미지(심화·수사 실패만 있음). 못 받으면 빈 배열로 두고 기존 화면만 보여 준다
   const [endingImages, setEndingImages] = useState<string[]>([])
   const [imageIdx, setImageIdx] = useState(0)
+  const [failedCardUrl, setFailedCardUrl] = useState<string | null>(null)
 
   useEffect(() => {
     void ensure().catch((error: unknown) => {
@@ -338,6 +340,10 @@ export default function Final() {
 
   const sessionId =
     final?.sessionId ?? session?.sessionId ?? ''
+
+  const cardUrl = sessionId
+    ? endingImageUrl(sessionId, 'card')
+    : ''
 
   // 같은 세션은 엔딩 진행 위치를 복원합니다.
   useEffect(() => {
@@ -360,7 +366,7 @@ export default function Final() {
   useEffect(() => {
     if (!final || restoredSession !== sessionId || step < scenes.length) return
     const key = endingKeyOf(final.response)
-    const scene = defaultScene(key, final.suspectId || '관계자')
+    const scene = defaultScene(key, final.suspectId || '관계자', sessionId)
     saveEndingScene(key, [...(final.response.scene ?? []), ...scene])
     recordEnding(key)
   }, [final, restoredSession, sessionId, step, scenes])
@@ -545,7 +551,15 @@ export default function Final() {
             )}
           </figure>
         )}
-        <img style={{width: '100%', maxHeight: '42vh', objectFit: 'contain'}} src={import.meta.env.BASE_URL + cardPath(endingKeyOf(response))} alt={ending.title} />
+        {cardUrl && failedCardUrl !== cardUrl && (
+          <img
+            key={cardUrl}
+            style={{ width: '100%', maxHeight: '42vh', objectFit: 'contain' }}
+            src={cardUrl}
+            alt={ending.title}
+            onError={() => setFailedCardUrl(cardUrl)}
+          />
+        )}
         <h1 className="serif">{ending.title}</h1>
         <section><h2>놓친 단서</h2><p>{evidenceSlots(session?.evidenceTotal).filter(id => !session?.foundEvidence.includes(id)).join(' · ') || '모든 단서를 확보했습니다.'}</p></section>
 

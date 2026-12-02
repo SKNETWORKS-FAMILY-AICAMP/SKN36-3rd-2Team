@@ -1,0 +1,277 @@
+"""Issue #305 - pair presentation HTTP and transaction tests."""
+
+import sqlite3
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+import crimescene.agents.npc_agent as agent_module
+import crimescene.trigger.case001_dialogue as dialogue_module
+
+from crimescene.api.app import ChatRequest
+from crimescene.chat.npc_chat_runtime import NPCChatTurn
+from crimescene.chat.npc_rag_service import NPCRAGResources
+from crimescene.retriever.npc_output_guard import NPCGroundedReply
+from crimescene.retriever.npc_response_gate import FALLBACK_REPLY
+from crimescene.scenario.policy_evaluator import PolicyEvaluator
+from crimescene.scenario.schemas.game_state import GameState
+
+from test_expanded_ending_http import runtime, prepare
+
+
+@pytest.mark.parametrize(
+    "payload, expected",
+    [
+        ({"question": "Compare"}, ()),
+        (
+            {"question": "Compare", "presentedEvidenceId": "E01"},
+            ("E01",),
+        ),
+        (
+            {"question": "Compare", "evidenceIds": ["E01"]},
+            ("E01",),
+        ),
+        (
+            {"question": "Compare", "evidenceIds": ["E01", "E02"]},
+            ("E01", "E02"),
+        ),
+    ],
+)
+def test_valid_http_contract(payload, expected):
+    body = ChatRequest.model_validate(payload)
+
+    assert body.normalized_evidence_ids == expected
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"evidenceIds": []},
+        {"evidenceIds": ["E01", "E01"]},
+        {"evidenceIds": ["E01", "E99"]},
+        {"evidenceIds": ["E01", "E02", "E03"]},
+        {"evidenceIds": "E01"},
+        {
+            "presentedEvidenceId": "E01",
+            "evidenceIds": ["E02"],
+        },
+        {"note": "Unattached note"},
+        {
+            "evidenceIds": ["E01", "E02"],
+            "note": "x" * 200,
+        },
+    ],
+)
+def test_invalid_http_contract(fields):
+    with pytest.raises(ValidationError):
+        ChatRequest(
+            question="Compare",
+            **fields,
+        )
+
+
+def test_note_is_untrusted_dialogue_text():
+    body = ChatRequest(
+        question="Compare",
+        evidenceIds=["E01", "E02"],
+        note="Check these records",
+    )
+
+    assert body.dialogue_question == (
+        "Compare\\nNote: Check these records"
+    )
+
+
+@pytest.fixture
+def pair_runtime(runtime, monkeypatch):
+    app, client, repository, sid, rules = runtime
+
+    prepare(runtime)
+
+    resources = Mock(spec=NPCRAGResources)
+    resources.npc_cards = []
+    resources.evidence_rules = rules
+    resources.evaluator = PolicyEvaluator({})
+
+    app.state.dialogue_resources = resources
+    app.state.dialogue_policies = {}
+    app.state.dialogue_triggers = ()
+    app.state.dialogue_flag_config = None
+
+    recipients = {
+        "E01": frozenset({"C01"}),
+        "E02": frozenset({"C01"}),
+    }
+
+    # Replace only the approved recipient source for this fixture.
+    # Presentation and transaction authorization remain real.
+    monkeypatch.setattr(
+        agent_module,
+        "build_case001_recipients",
+        lambda **kwargs: recipients,
+    )
+
+    monkeypatch.setattr(
+        dialogue_module,
+        "build_case001_recipients",
+        lambda **kwargs: recipients,
+    )
+
+    calls = []
+
+    def fake_chat(question, *, state, session_store, **kwargs):
+        calls.append(question)
+
+        assert set(state.presented["C01"]) == {"E01", "E02"}
+
+        # Both presentations must still be uncommitted here.
+        assert repository.load_state(sid).presented == {} or (
+            len(repository.load_history(sid, "C01")) > 0
+        )
+
+        reply = NPCGroundedReply(
+            text=FALLBACK_REPLY,
+            source_ids=(),
+            grounded=False,
+        )
+
+        exchange = session_store.append_verified_exchange(
+            state,
+            "C01",
+            user_message=question,
+            reply=reply,
+        )
+
+        return NPCChatTurn(
+            character_id="C01",
+            reply=reply,
+            exchange=exchange,
+            display_text=FALLBACK_REPLY,
+        )
+
+    monkeypatch.setattr(
+        dialogue_module,
+        "run_npc_chat",
+        fake_chat,
+    )
+
+    return app, client, repository, sid, recipients, calls
+
+
+def submit(client, sid):
+    return client.post(
+        f"/api/games/{sid}/chat",
+        json={
+            "question": "Compare these records",
+            "evidenceIds": ["E01", "E02"],
+            "note": "Check their relationship",
+        },
+    )
+
+
+def test_pair_commits_one_dialogue(pair_runtime):
+    _, client, repository, sid, _, calls = pair_runtime
+
+    response = submit(client, sid)
+
+    assert response.status_code == 200, response.text
+
+    saved = repository.load_state(sid)
+
+    assert saved.presented["C01"] == ["E01", "E02"]
+    assert len(calls) == 1
+
+    assert "Check their relationship" in calls[0]
+
+    assert len(repository.load_history(sid, "C01")) == 1
+
+    events = response.json()["game"]["events"]
+
+    assert {
+        item["evidenceId"]
+        for item in events
+        if item["type"] == "EVIDENCE_PRESENTED"
+    } == {"E01", "E02"}
+
+    assert repository.load_selection(sid) == (
+        "C01",
+        saved.revision,
+    )
+
+
+def test_unauthorized_second_rolls_back(pair_runtime):
+    _, client, repository, sid, recipients, calls = pair_runtime
+
+    recipients["E02"] = frozenset({"C02"})
+
+    before = repository.load_state(sid)
+
+    response = submit(client, sid)
+
+    assert response.status_code == 403
+    assert repository.load_state(sid) == before
+    assert repository.load_history(sid, "C01") == ()
+    assert calls == []
+
+
+def test_uncollected_second_rolls_back(pair_runtime):
+    _, client, repository, sid, _, calls = pair_runtime
+
+    original = repository.load_state(sid)
+
+    updated = GameState.model_validate({
+        **original.model_dump(),
+        "evidence": {
+            eid: value
+            for eid, value in original.evidence.items()
+            if eid != "E02"
+        },
+        "revision": original.revision + 1,
+    })
+
+    repository.commit_state(
+        expected_state=original,
+        updated_state=updated,
+    )
+
+    before = repository.load_state(sid)
+
+    response = submit(client, sid)
+
+    assert response.status_code == 403
+    assert repository.load_state(sid) == before
+    assert repository.load_history(sid, "C01") == ()
+    assert calls == []
+
+
+def test_sqlite_failure_rolls_back_pair(pair_runtime, tmp_path):
+    app, client, repository, sid, _, calls = pair_runtime
+
+    before = repository.load_state(sid)
+
+    with sqlite3.connect(tmp_path / "ending.sqlite3") as db:
+        db.execute("""
+            CREATE TRIGGER fail_pair_exchange
+            BEFORE INSERT ON npc_exchanges
+            BEGIN
+                SELECT RAISE(ABORT, 'Injected pair failure');
+            END
+        """)
+
+    with TestClient(
+        app,
+        cookies=client.cookies,
+        raise_server_exceptions=False,
+    ) as failing_client:
+        response = submit(failing_client, sid)
+
+    assert response.status_code == 500
+    assert len(calls) == 1
+    assert repository.load_state(sid) == before
+    assert repository.load_history(sid, "C01") == ()
+    assert repository.load_selection(sid) == (
+        "C01",
+        before.revision,
+    )

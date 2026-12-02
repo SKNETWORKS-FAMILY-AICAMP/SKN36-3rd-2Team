@@ -11,6 +11,10 @@ from typing import Any
 
 from ollama import Client
 
+from crimescene.chat.llm_quota import (
+    QuotaError,
+    reserve_openai_call,
+)
 from crimescene.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -105,6 +109,14 @@ def _openai_generate(messages: list[dict[str, str]], *, json_mode: bool) -> str:
     }
     if json_mode:
         options["response_format"] = NPC_QUOTES_SCHEMA
+
+    try:
+        reserve_openai_call(messages)
+    except QuotaError:
+        raise LLMProviderError(
+            "AI service usage limit reached.",
+            status_code=503,
+        ) from None
 
     start = perf_counter()
     try:

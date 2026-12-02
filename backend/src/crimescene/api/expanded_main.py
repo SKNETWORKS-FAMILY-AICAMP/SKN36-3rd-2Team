@@ -131,6 +131,9 @@ RUNTIME_ATTRIBUTES = (
     "dialogue_flag_config",
     "django_content_client",
     "e30_approval_check",
+    "e30_consent_review_key",
+    "e30_subject_approval_check",
+    "e30_protected_content_loader",
     "approved_acquisition_routes",
     "e26_section_a_approved",
     "approved_investigation_actions",
@@ -259,6 +262,88 @@ async def expanded_lifespan(
 
             else:
                 print("E30 CONSENT REVIEW: NOT CONFIGURED")
+
+            from crimescene.api.e30_consent_service import (
+                build_e30_consent_review_key,
+                is_e30_consent_current,
+            )
+
+            review_key = None
+
+            if review_version:
+                review_key = build_e30_consent_review_key(
+                    RELEASE_VERSION,
+                    release_checksum,
+                    review_version,
+                )
+
+                app.state.e30_consent_review_key = review_key
+
+            subject_review_version = os.getenv(
+                "CRIMESCENE_E30_SUBJECT_REVIEW_VERSION",
+                "",
+            ).strip()
+
+            if subject_review_version:
+                if (
+                    not review_version
+                    or subject_review_version in {
+                        RELEASE_VERSION,
+                        review_version,
+                    }
+                ):
+                    raise ValueError(
+                        "Independent subject review version required"
+                    )
+
+                def check_e30_subject_approval(state):
+                    if (
+                        state.content_version != CONTENT_VERSION
+                        or review_key is None
+                        or not is_e30_consent_current(
+                            state, review_key
+                        )
+                    ):
+                        return False
+
+                    return django.get_e30_subject_approval(
+                        case_id=state.case_id,
+                        release_version=RELEASE_VERSION,
+                        release_checksum=release_checksum,
+                        consent_review_version=review_version,
+                        review_version=subject_review_version,
+                    )
+
+                app.state.e30_subject_approval_check = (
+                    check_e30_subject_approval
+                )
+
+                def load_e30_protected_content(state):
+                    if (
+                        state.content_version != CONTENT_VERSION
+                        or review_key is None
+                        or not is_e30_consent_current(
+                            state, review_key
+                        )
+                    ):
+                        return None
+
+                    return django.get_e30_protected_content(
+                        case_id=state.case_id,
+                        release_version=RELEASE_VERSION,
+                        release_checksum=release_checksum,
+                        consent_review_version=review_version,
+                        review_version=subject_review_version,
+                    )
+
+                app.state.e30_protected_content_loader = (
+                    load_e30_protected_content
+                )
+
+                print("E30 SUBJECT REVIEW: CONFIGURED")
+
+            else:
+                print("E30 SUBJECT REVIEW: NOT CONFIGURED")
 
             require_truth = os.getenv(
                 "CRIMESCENE_REQUIRE_EXPANDED_TRUTH",

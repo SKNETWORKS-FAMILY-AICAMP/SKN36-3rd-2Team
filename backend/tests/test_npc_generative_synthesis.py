@@ -362,3 +362,87 @@ def test_validator_provider_failure_is_fail_closed(plan, proposal):
     assert verify_synthesis(
         plan, candidate, generate=validator
     ) is None
+
+
+def test_malformed_synthesis_retries_once(plan, proposal):
+    provider = Mock(side_effect=[
+        "invalid JSON",
+        json.dumps(proposal, ensure_ascii=False),
+    ])
+
+    result = propose_synthesis(plan, generate=provider)
+
+    assert result is not None
+    assert result.canonical_reply.grounded
+    assert provider.call_count == 2
+
+
+def test_empty_synthesis_does_not_retry(plan):
+    provider = Mock(
+        return_value='{"segments":[]}'
+    )
+
+    assert propose_synthesis(
+        plan, generate=provider
+    ) is None
+
+    provider.assert_called_once()
+
+
+def test_repeated_invalid_synthesis_fails_closed(plan):
+    provider = Mock(return_value="invalid JSON")
+
+    assert propose_synthesis(
+        plan, generate=provider
+    ) is None
+
+    assert provider.call_count == 2
+
+
+def test_retry_does_not_include_rejected_output(plan, proposal):
+    provider = Mock(side_effect=[
+        "PRIVATE_UNVERIFIED_SENTINEL",
+        json.dumps(proposal, ensure_ascii=False),
+    ])
+
+    assert propose_synthesis(
+        plan, generate=provider
+    ) is not None
+
+    retry = provider.call_args_list[-1]
+
+    assert "PRIVATE_UNVERIFIED_SENTINEL" not in (
+        retry.kwargs["system_prompt"]
+        + retry.args[0]
+    )
+
+
+def test_validator_receives_full_authorized_source_context(
+    plan,
+    proposal,
+):
+    candidate = parse_synthesis_candidate(
+        json.dumps(proposal), plan
+    )
+
+    provider = Mock(
+        return_value='{"segments":["SUPPORTED"],"overall":"PASS"}'
+    )
+
+    assert verify_synthesis(
+        plan,
+        candidate,
+        generate=provider,
+    ) is not None
+
+    payload = json.loads(provider.call_args.args[0])
+
+    quotes = payload["segments"][0]["quotes"]
+
+    assert quotes[0]["source_context"] == [
+        plan.authorized_context.items[0].content
+    ]
+
+    assert quotes[1]["source_context"] == [
+        plan.authorized_context.items[1].content
+    ]

@@ -56,6 +56,14 @@ RELATIONSHIP_PATTERN = re.compile(
     r"|피해자와\s*어떤\s*관계였나요)"
 )
 
+OCCUPATION_RECALL_PATTERN = re.compile(
+    r"(?:(?:여기|이곳)에?\s*오시기\s*전(?:에는|에)?\s*"
+    r"|예전에는\s*|과거에는\s*)?"
+    r"(?:어떤|무슨)\s*일(?:을)?\s*"
+    r"(?:하셨어요|하셨나요|하셨습니까)"
+)
+
+
 NO_HISTORY_REPLY = (
     "아직 저와 나눈 대화가 없습니다."
 )
@@ -143,7 +151,10 @@ def build_memory_recall_reply(
     else:
         normalized = previous.rstrip("?.!~… \t\r\n")
 
-        if RELATIONSHIP_PATTERN.fullmatch(normalized):
+        if OCCUPATION_RECALL_PATTERN.fullmatch(normalized):
+            summary = "예전에 어떤 일을 했는지 물으셨습니다."
+
+        elif RELATIONSHIP_PATTERN.fullmatch(normalized):
             summary = "피해자와 어떤 관계였는지 물으셨습니다."
 
         else:

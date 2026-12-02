@@ -921,4 +921,18 @@ def run_case001_npc_dialogue_atomic(
     return replace(
         result,
         state=committed,
+        collected_evidence_ids=tuple(
+            sorted(
+                eid
+                for eid, item in committed.evidence.items()
+                if item.stage in {"found", "resolved"}
+                and eid not in state.evidence
+            )
+        ),
+        unlocked_npc_ids=tuple(
+            sorted(
+                set(committed.unlocked_characters)
+                - set(state.unlocked_characters)
+            )
+        ),
     )

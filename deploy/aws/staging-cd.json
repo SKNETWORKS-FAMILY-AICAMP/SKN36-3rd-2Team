@@ -1,0 +1,306 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "CASE-001 staging CD; existing EC2 and approval state unchanged",
+  "Parameters": {
+    "ExistingOIDC": {
+      "Type": "String",
+      "AllowedValues": [
+        "true",
+        "false"
+      ],
+      "Default": "false"
+    }
+  },
+  "Conditions": {
+    "CreateOIDC": {
+      "Fn::Equals": [
+        {
+          "Ref": "ExistingOIDC"
+        },
+        "false"
+      ]
+    }
+  },
+  "Resources": {
+    "OIDC": {
+      "Type": "AWS::IAM::OIDCProvider",
+      "Condition": "CreateOIDC",
+      "Properties": {
+        "Url": "https://token.actions.githubusercontent.com",
+        "ClientIdList": [
+          "sts.amazonaws.com"
+        ]
+      }
+    },
+    "Bucket": {
+      "Type": "AWS::S3::Bucket",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "BucketName": {
+          "Fn::Sub": "case001-staging-cd-${AWS::AccountId}"
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "IgnorePublicAcls": true,
+          "BlockPublicPolicy": true,
+          "RestrictPublicBuckets": true
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "VersioningConfiguration": {
+          "Status": "Enabled"
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "ExpireTransferOnly",
+              "Status": "Enabled",
+              "ExpirationInDays": 7,
+              "NoncurrentVersionExpiration": {
+                "NoncurrentDays": 7
+              },
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "BucketPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {
+        "Bucket": {
+          "Ref": "Bucket"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:*",
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:s3:::case001-staging-cd-${AWS::AccountId}"
+                },
+                {
+                  "Fn::Sub": "arn:aws:s3:::case001-staging-cd-${AWS::AccountId}/*"
+                }
+              ],
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "DeployRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "case001-staging-deploy-role",
+        "MaxSessionDuration": 7200,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Federated": {
+                  "Fn::If": [
+                    "CreateOIDC",
+                    {
+                      "Ref": "OIDC"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+                    }
+                  ]
+                }
+              },
+              "Action": "sts:AssumeRoleWithWebIdentity",
+              "Condition": {
+                "StringEquals": {
+                  "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                  "token.actions.githubusercontent.com:sub": [
+                    "repo:SKNETWORKS-FAMILY-AICAMP/SKN36-3rd-2Team:ref:refs/heads/dev",
+                    "repo:SKNETWORKS-FAMILY-AICAMP@169222902/SKN36-3rd-2Team@1444989671:ref:refs/heads/dev"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "FixedStagingDeploy",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:PutObject"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:s3:::case001-staging-cd-${AWS::AccountId}/releases/*"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "s3:x-amz-server-side-encryption": "AES256"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ssm:SendCommand"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:aws:ec2:ap-southeast-2:${AWS::AccountId}:instance/i-070fe042805a5093c"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:ssm:ap-southeast-2:${AWS::AccountId}:document/case001-staging-deploy-v1"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ssm:GetCommandInvocation"
+                  ],
+                  "Resource": "*"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "InstanceRead": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyName": "case001-cd-read",
+        "Roles": [
+          "case001-staging-ec2-role"
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": [
+                "s3:GetObject"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:s3:::case001-staging-cd-${AWS::AccountId}/releases/*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:s3:::case001-staging-cd-${AWS::AccountId}/bootstrap/*"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "Document": {
+      "Type": "AWS::SSM::Document",
+      "Properties": {
+        "Name": "case001-staging-deploy-v1",
+        "DocumentType": "Command",
+        "UpdateMethod": "NewVersion",
+        "Content": {
+          "schemaVersion": "2.2",
+          "description": "Fixed CASE-001 staging transaction; no shell parameter",
+          "parameters": {
+            "commit": {
+              "type": "String",
+              "allowedPattern": "^[0-9a-f]{40}$",
+              "interpolationType": "ENV_VAR"
+            },
+            "tree": {
+              "type": "String",
+              "allowedPattern": "^[0-9a-f]{40}$",
+              "interpolationType": "ENV_VAR"
+            },
+            "runId": {
+              "type": "String",
+              "allowedPattern": "^[1-9][0-9]{0,19}$",
+              "interpolationType": "ENV_VAR"
+            },
+            "attempt": {
+              "type": "String",
+              "allowedPattern": "^[1-9][0-9]{0,19}$",
+              "interpolationType": "ENV_VAR"
+            },
+            "backendHash": {
+              "type": "String",
+              "allowedPattern": "^[0-9a-f]{64}$",
+              "interpolationType": "ENV_VAR"
+            },
+            "frontendHash": {
+              "type": "String",
+              "allowedPattern": "^[0-9a-f]{64}$",
+              "interpolationType": "ENV_VAR"
+            }
+          },
+          "mainSteps": [
+            {
+              "action": "aws:runShellScript",
+              "name": "deploy",
+              "precondition": {
+                "StringEquals": [
+                  "platformType",
+                  "Linux"
+                ]
+              },
+              "inputs": {
+                "timeoutSeconds": "3300",
+                "runCommand": [
+                  "set -eu",
+                  "export PATH=/usr/local/bin:/usr/bin:/bin",
+                  {
+                    "Fn::Sub": "exec /opt/case001/bin/python3.13 -E -s /opt/case001/cd/deploy_staging.py --bucket case001-staging-cd-${AWS::AccountId} --commit \"$SSM_commit\" --tree \"$SSM_tree\" --run-id \"$SSM_runId\" --attempt \"$SSM_attempt\" --backend-hash \"$SSM_backendHash\" --frontend-hash \"$SSM_frontendHash\""
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "AccountId": {
+      "Value": {
+        "Ref": "AWS::AccountId"
+      }
+    },
+    "BucketName": {
+      "Value": {
+        "Ref": "Bucket"
+      }
+    }
+  }
+}

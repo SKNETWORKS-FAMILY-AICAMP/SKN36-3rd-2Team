@@ -27,6 +27,7 @@ FASTAPI = "case001-fastapi.service"
 DJANGO = "case001-django.service"
 
 HEALTH_URL = "http://127.0.0.1:8000/health/ready"
+DJANGO_HEALTH_URL = "http://127.0.0.1:18004/api/health/"
 
 
 def require(condition, message):
@@ -69,6 +70,13 @@ def check_health(timeout=120):
                         and json.loads(response.read(1024))
                         == {"status": "ready"}
                     ):
+                        with opener.open(DJANGO_HEALTH_URL, timeout=5) as django:
+                            require(
+                                django.status == 200
+                                and json.loads(django.read(1024))
+                                == {"status": "ok", "service": "django"},
+                                "Django health check failed",
+                            )
                         print("DJANGO SERVICE: ACTIVE")
                         print("FASTAPI SERVICE: ACTIVE")
                         print("BACKEND READINESS: PASS")

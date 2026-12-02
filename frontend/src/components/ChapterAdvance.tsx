@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { ApiHttpError } from '../api/httpApi'
 import { isExpandedSession } from '../api/types'
@@ -35,7 +35,21 @@ export default function ChapterAdvance() {
   const [message, setMessage] = useState<string | null>(null)
   const [titles, setTitles] = useState<Record<string, string>>({})
   const sessionId = session?.sessionId
+  const wrapRef = useRef<HTMLDivElement>(null)
 
+  // 열려 있을 때 바깥 클릭·Esc로 닫는다
+  useEffect(() => {
+    if (!open) return
+    const onPointer = (e: PointerEvent) => { if (!wrapRef.current?.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  
   useEffect(() => {
     if (!sessionId) return
     api.getChapterTitles(sessionId).then(setTitles, () => setTitles({}))
@@ -64,7 +78,7 @@ export default function ChapterAdvance() {
   }
 
   return (
-    <div className={styles.wrap} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}>
+    <div ref={wrapRef} className={styles.wrap}>
       <button type="button" aria-expanded={open} onClick={() => { setMessage(null); setOpen((o) => !o) }}>다음 챕터</button>
       {open && (
         <div className={styles.menu} role="dialog" aria-label="챕터 이동">

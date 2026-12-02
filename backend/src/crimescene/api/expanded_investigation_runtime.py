@@ -67,11 +67,15 @@ def configure_published_investigations(
     token,
     catalog_path,
     release_version,
+    verified_manifest=None,
 ):
-    manifest = load_release_manifest(
-        token,
-        release_version,
-    )
+    manifest = verified_manifest
+
+    if manifest is None:
+        manifest = load_release_manifest(
+            token,
+            release_version,
+        )
 
     if manifest["content_version"] != "case001_1120":
         raise ValueError("Invalid content version")

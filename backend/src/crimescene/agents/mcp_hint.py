@@ -133,8 +133,8 @@ class MCPHintAgent(HintAgent):
                 update={
                     "text": (
                         f"{baseline.text} "
-                        f"Currently collected evidence: "
-                        f"{progress['collected_count']}."
+                        f"현재 확보한 증거는 "
+                        f"{progress['collected_count']}????."
                     ),
                 }
             )
@@ -151,9 +151,9 @@ class MCPHintAgent(HintAgent):
             return baseline.model_copy(
                 update={
                     "text": (
-                        f"Review collected evidence: {sources}. "
-                        "Compare recorded people, times, "
-                        "and verifiable facts."
+                        f"확보한 증거 {sources}를 다시 확인해 보세요. "
+                        "기록에 등장하는 인물과 시간, "
+                        "확인 가능한 사실을 비교해 보세요."
                     ),
                     "source_ids": selected,
                 }
@@ -180,9 +180,9 @@ class MCPHintAgent(HintAgent):
         return baseline.model_copy(
             update={
                 "text": (
-                    f"Ask unlocked character {character_id} "
-                    f"about collected evidence {selected_id}. "
-                    "Compare the response with public records."
+                    f"현재 해금된 {character_id}에게 "
+                    f"확보한 증거 {selected_id}에 대해 질문해 보세요. "
+                    "답변과 공개된 기록을 비교해 보세요."
                 ),
                 "source_ids": (selected_id,),
                 "suggested_character_id": character_id,

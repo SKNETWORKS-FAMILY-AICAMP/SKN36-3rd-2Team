@@ -170,15 +170,16 @@ def expanded_runtime(
     @contextmanager
     def fake_resources(**kwargs):
         assert kwargs["release_version"] == RELEASE_VERSION
+        assert kwargs["include_manifest"] is True
 
         try:
-            yield SimpleNamespace(
+            yield (SimpleNamespace(
                 content_version="case001_1120",
                 evidence_rules=rules,
                 evaluator=SimpleNamespace(
                     snapshot_policies=lambda: {},
                 ),
-            )
+            ), manifest)
         finally:
             closed.append("resources")
 
@@ -201,10 +202,14 @@ def expanded_runtime(
         fake_django,
     )
 
+    def fake_investigations(**kwargs):
+        assert kwargs["verified_manifest"] is manifest
+        return manifest
+
     monkeypatch.setattr(
         module,
         "configure_published_investigations",
-        lambda **kwargs: manifest,
+        fake_investigations,
     )
 
     for name in (
@@ -460,3 +465,43 @@ def test_lifespan_rejects_invalid_truth(
             )
 
     assert_shutdown(env)
+
+
+
+def test_lifespan_missing_token_clears_runtime(expanded_runtime):
+    env = expanded_runtime
+    env.module.TOKEN_PATH.unlink()
+
+    env.app.state.case_truth = object()
+    env.app.state.expanded_truth_ready = True
+    env.app.state.fund_gap_puzzle_ready = True
+    env.app.state.expanded_runtime_ready = True
+
+    with pytest.raises(FileNotFoundError):
+        with TestClient(env.app):
+            pytest.fail("Runtime must not start without token")
+
+    assert env.app.state.expanded_runtime_ready is False
+    assert not hasattr(env.app.state, "case_truth")
+    assert not hasattr(env.app.state, "expanded_truth_ready")
+    assert not hasattr(env.app.state, "fund_gap_puzzle_ready")
+
+
+def test_lifespan_reentry_clears_stale_state(expanded_runtime):
+    env = expanded_runtime
+
+    with TestClient(env.app):
+        assert env.app.state.expanded_truth_ready is True
+
+    env.manifest.pop("approved_truth")
+
+    with TestClient(env.app):
+        assert env.app.state.expanded_runtime_ready is True
+        assert env.app.state.expanded_truth_ready is False
+        assert not hasattr(env.app.state, "case_truth")
+
+    assert env.app.state.expanded_runtime_ready is False
+    assert not hasattr(env.app.state, "case_truth")
+    assert sorted(env.closed) == [
+        "django", "django", "resources", "resources",
+    ]

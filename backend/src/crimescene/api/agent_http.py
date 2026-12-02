@@ -174,7 +174,7 @@ def create_agent_router(
         if state.revision != expected_revision:
             raise HTTPException(
                 status_code=409,
-                detail="Game revision does not match.",
+                detail="게임 상태가 변경되었습니다. 다시 시도해 주세요.",
             )
 
         if (
@@ -183,7 +183,7 @@ def create_agent_router(
         ):
             raise HTTPException(
                 status_code=409,
-                detail="Investigation phase is required.",
+                detail="조사 단계에서 이용할 수 있습니다.",
             )
 
         resources = getattr(
@@ -204,7 +204,7 @@ def create_agent_router(
         ):
             raise HTTPException(
                 status_code=503,
-                detail="Agent resources are unavailable.",
+                detail="분석 기능을 준비하고 있습니다.",
             )
 
         if not isinstance(
@@ -213,13 +213,13 @@ def create_agent_router(
         ):
             raise HTTPException(
                 status_code=503,
-                detail="Content service is unavailable.",
+                detail="조사 자료를 불러올 수 없습니다.",
             )
 
         if resources.content_version != state.content_version:
             raise HTTPException(
                 status_code=503,
-                detail="Agent content version mismatch.",
+                detail="현재 분석 자료를 이용할 수 없습니다.",
             )
 
         context = AgentContext.from_game_state(state)
@@ -301,43 +301,43 @@ def create_agent_router(
         except (AgentExecutionTimeout, MCPToolTimeoutError):
             raise HTTPException(
                 status_code=504,
-                detail="Agent execution timed out.",
+                detail="분석 요청 시간이 초과되었습니다. 다시 시도해 주세요.",
             ) from None
 
         except (MCPToolPermissionError, PermissionError):
             raise HTTPException(
                 status_code=403,
-                detail="Agent access is not permitted.",
+                detail="현재 이용할 수 없는 분석 요청입니다.",
             ) from None
 
         except MCPToolValidationError:
             raise HTTPException(
                 status_code=502,
-                detail="Invalid agent tool response.",
+                detail="분석 결과를 확인할 수 없습니다.",
             ) from None
 
         except MCPToolError:
             raise HTTPException(
                 status_code=503,
-                detail="Agent tool service is unavailable.",
+                detail="분석 도구를 일시적으로 이용할 수 없습니다.",
             ) from None
 
         except RuntimeError as exc:
             if str(exc) in STATE_CONFLICT_MESSAGES:
                 raise HTTPException(
                     status_code=409,
-                    detail="Game state changed during execution.",
+                    detail="분석 중 게임 상태가 변경되었습니다. 다시 시도해 주세요.",
                 ) from None
 
             raise HTTPException(
                 status_code=503,
-                detail="Agent service is unavailable.",
+                detail="분석 서비스를 일시적으로 이용할 수 없습니다.",
             ) from None
 
         except (TypeError, ValueError, OSError):
             raise HTTPException(
                 status_code=503,
-                detail="Agent service is unavailable.",
+                detail="분석 서비스를 일시적으로 이용할 수 없습니다.",
             ) from None
 
     @router.post(
@@ -366,7 +366,7 @@ def create_agent_router(
         if not isinstance(result, DeductionResult):
             raise HTTPException(
                 status_code=502,
-                detail="Invalid deduction result.",
+                detail="추론 결과를 확인할 수 없습니다.",
             )
 
         response.headers["Cache-Control"] = "no-store"
@@ -399,7 +399,7 @@ def create_agent_router(
         if not isinstance(result, HintResult):
             raise HTTPException(
                 status_code=502,
-                detail="Invalid hint result.",
+                detail="힌트 결과를 확인할 수 없습니다.",
             )
 
         response.headers["Cache-Control"] = "no-store"
@@ -439,7 +439,7 @@ def create_agent_router(
         ):
             raise HTTPException(
                 status_code=502,
-                detail="Invalid collaboration result.",
+                detail="통합 분석 결과를 확인할 수 없습니다.",
             )
 
         response.headers["Cache-Control"] = "no-store"

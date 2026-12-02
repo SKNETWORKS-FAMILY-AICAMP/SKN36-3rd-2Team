@@ -73,18 +73,29 @@ def is_relation_visible(
 ) -> bool:
     """현재 게임 상태에서 관계 공개 가능 여부를 검사한다."""
 
+    if not isinstance(edge, RelationshipSourceEdge):
+        return False
+
     # 1. 사건 ID 검증
     if edge.case_id != state.case_id:
         return False
 
     # Protected evidence relationships require a separate
     # publication path, not the generic relationship policy.
-    if (
-        state.content_version == "case001_1120"
-        and {edge.source_id, edge.target_id}
-        & {"E26", "E30"}
-    ):
-        return False
+    if state.content_version == "case001_1120":
+        protected_ids = {"E26", "E30"}
+
+        referenced_ids = (
+            {edge.source_id, edge.target_id}
+            | set(edge.required_evidence)
+            | {
+                value.rsplit(":", 1)[-1]
+                for value in edge.required_presentations
+            }
+        )
+
+        if protected_ids.intersection(referenced_ids):
+            return False
 
     # 2. 엔딩 전용 관계
     # 엔딩 조건이 정의되지 않은 경우 접근 차단

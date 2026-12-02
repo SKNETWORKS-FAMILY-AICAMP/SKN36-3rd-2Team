@@ -244,6 +244,10 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                 ),
             )
 
+            self._record_timeline_discoveries(
+                db, expected_state, updated_state
+            )
+
         return updated_state
 
     def __init__(
@@ -270,6 +274,86 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                 )
                 """
             )
+
+        with self._connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS timeline_discoveries (
+                    session_id TEXT NOT NULL,
+                    evidence_id TEXT NOT NULL,
+                    chapter TEXT NOT NULL,
+                    discovered_revision INTEGER NOT NULL,
+                    discovery_order INTEGER NOT NULL,
+                    PRIMARY KEY (session_id, evidence_id),
+                    UNIQUE (session_id, discovery_order),
+                    FOREIGN KEY (session_id)
+                        REFERENCES game_states(session_id)
+                        ON DELETE CASCADE
+                )
+            """)
+
+    def _record_timeline_discoveries(self, db, before, after):
+        if after.content_version != "case001_1120":
+            return
+
+        acquired = sorted(
+            eid for eid, item in after.evidence.items()
+            if item.stage in {"found", "resolved"}
+            and eid not in before.evidence
+            and eid not in {"E07", "E26", "E27", "E29", "E30"}
+        )
+
+        if not acquired:
+            return
+
+        order = db.execute(
+            """SELECT COALESCE(MAX(discovery_order), 0)
+               FROM timeline_discoveries
+               WHERE session_id = ?""",
+            (after.session_id,),
+        ).fetchone()[0]
+
+        for eid in acquired:
+            # Preserve the first discovery even after evidence reacquisition.
+            existing = db.execute(
+                '''SELECT 1
+                   FROM timeline_discoveries
+                   WHERE session_id = ? AND evidence_id = ?''',
+                (after.session_id, eid),
+            ).fetchone()
+
+            if existing is not None:
+                continue
+
+            order += 1
+
+            db.execute(
+                """INSERT INTO timeline_discoveries (
+                       session_id, evidence_id, chapter,
+                       discovered_revision, discovery_order
+                   ) VALUES (?, ?, ?, ?, ?)""",
+                (
+                    after.session_id,
+                    eid,
+                    after.current_chapter,
+                    after.revision,
+                    order,
+                ),
+            )
+
+    def load_timeline_discoveries(self, session_id):
+        self._validate_session_id(session_id)
+
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT evidence_id, chapter,
+                          discovered_revision, discovery_order
+                   FROM timeline_discoveries
+                   WHERE session_id = ?
+                   ORDER BY discovery_order""",
+                (session_id,),
+            ).fetchall()
+
+        return tuple(dict(row) for row in rows)
 
     def register_state(self, state: GameState) -> None:
         """NPC 선택 완료 후 초기 GameState를 등록한다. 재등록은 멱등 처리한다."""
@@ -673,6 +757,10 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                     committed_state.model_dump_json(),
                     expected_state.session_id,
                 ),
+            )
+
+            self._record_timeline_discoveries(
+                db, expected_state, committed_state
             )
 
             # 2. 검증된 NPC 대화 저장

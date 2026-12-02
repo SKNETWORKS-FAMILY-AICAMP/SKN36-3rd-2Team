@@ -193,7 +193,7 @@ def run_case001_npc_dialogue(
     if presented_evidence_ids:
         previous = set(state.presented.get(active_npc, []))
 
-        # Reuse the existing single-evidence RAG context.
+        # Preserve the primary ID for backward compatibility.
         # Prefer an evidence ID newly presented during this turn.
         context_evidence_id = next(
             (
@@ -218,6 +218,16 @@ def run_case001_npc_dialogue(
                 character_id=active_npc,
                 evidence_id=context_evidence_id,
                 presentation_created=event.presentation_created,
+                **(
+                    {
+                        "secondary_evidence_id": next(
+                            eid for eid in presented_evidence_ids
+                            if eid != context_evidence_id
+                        )
+                    }
+                    if len(presented_evidence_ids) == 2
+                    else {}
+                ),
             )
         )
 

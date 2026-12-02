@@ -66,7 +66,7 @@ From the reviewed branch checkout:
 bash deploy/scripts/bootstrap_cd.sh
 ```
 
-Requirements: Python 3, AWS CLI, zip support via Python; existing EC2 AWS CLI,
+Requirements: Python 3, AWS CLI, zip support via Python in CloudShell; EC2 curl/bash,
 flock, Python 3.13 and uv; SSM Agent supporting ENV_VAR (3.3.2746.0 or newer).
 The recorded agent 3.3.4793.0 meets this version requirement but must be verified
 on the actual instance. The documented current symlinks must already exist.
@@ -75,6 +75,13 @@ cannot use it. If SCP denies OIDC/IAM/CloudFormation, stop and report the denied
 operation; do not create access keys or bypass the project restrictions.
 If the named role/bucket/SSM document already exists outside this stack, inspect
 and import/reconcile it rather than deleting it.
+
+The bootstrap checks EC2's AWS CLI separately from CloudShell. It reuses an
+existing CLI (including a snap installation exposed in /usr/local/bin), or
+uses the official AWS CLI system installer when missing. It checks the instance
+role account before downloading tools. No access keys are configured. Retries
+preserve the stack's original ExistingOIDC parameter to avoid deleting its own
+OIDC provider. Polling includes installation time and prints remote errors.
 
 Set the printed account ID in GitHub Settings → Secrets and variables →
 Actions → Variables → AWS_ACCOUNT_ID. With authenticated GitHub CLI:

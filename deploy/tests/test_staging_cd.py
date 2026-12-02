@@ -5,6 +5,7 @@ from pathlib import Path
 import signal
 import sqlite3
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch, Mock
@@ -208,6 +209,23 @@ class InfrastructureTests(unittest.TestCase):
         self.assertNotIn('*', resources)
         self.assertNotIn('AWS-RunShellScript', resources)
         self.assertNotIn('iam:', str(statements))
+
+    def test_bootstrap_remote_command_generation(self):
+        script = (self.root / 'deploy/scripts/bootstrap_cd.sh').read_text()
+        generator = script.split('python3 - "$temporary/parameters.json" "$bucket" "$digest" <<\'PY\'\n')[1].split('\nPY\n')[0]
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / 'parameters.json'
+            subprocess.run([sys.executable, '-', str(output),
+                            'case001-staging-cd-671343804812', 'a' * 64],
+                           input=generator, text=True, check=True)
+            parameters = json.loads(output.read_text())
+            command = parameters['commands'][0]
+            self.assertLess(command.index('command -v aws'), command.index('aws s3api get-object'))
+            self.assertIn('"671343804812"', command)
+            self.assertEqual(parameters['executionTimeout'], ['900'])
+            if sys.platform != 'win32':
+                subprocess.run(['sh', '-n'], input=command, text=True, check=True)
+                subprocess.run(['bash', '-n', str(self.root / 'deploy/scripts/bootstrap_cd.sh')], check=True)
 
     def test_oidc_subjects_are_dev_only(self):
         trust = self.template['Resources']['DeployRole']['Properties']['AssumeRolePolicyDocument']

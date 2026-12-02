@@ -1,4 +1,4 @@
-"""Local integration chapter policy for CASE-001 v0.15.0."""
+"""Version-bound chapter policy for CASE-001."""
 
 import hashlib
 import json
@@ -14,6 +14,15 @@ MANIFEST_SHA256 = (
     "dfc2e83129875cf643d89b67d0f99398b"
     "5846324bf875f992f4663155d69f65b"
 )
+
+# Keep each release bound to its exact manifest checksum.
+RELEASE_MANIFEST_CHECKSUMS = MappingProxyType({
+    RELEASE: MANIFEST_SHA256,
+    "v0.16.0": (
+        "8a57521bad6b4f5c941cc0d3de156810"
+        "f8f6a20d1b1a80baa94164a5d9d8e969"
+    ),
+})
 
 BRANCH_REQUIREMENTS = frozenset({"E11", "E19", "E20"})
 
@@ -60,7 +69,11 @@ def configure_expanded_chapters(
 ):
     """Reject unverified release/chapter policy combinations."""
 
-    if release_version != RELEASE:
+    expected_checksum = RELEASE_MANIFEST_CHECKSUMS.get(
+        release_version
+    )
+
+    if expected_checksum is None:
         if manifest.get("approved_e26_inference") is True:
             raise PermissionError(
                 "Chapter policy unavailable for release"
@@ -87,7 +100,7 @@ def configure_expanded_chapters(
         ).encode("utf-8")
     ).hexdigest()
 
-    if checksum != MANIFEST_SHA256:
+    if checksum != expected_checksum:
         raise PermissionError("Chapter release checksum mismatch")
 
     approved = manifest.get("approved_evidence")

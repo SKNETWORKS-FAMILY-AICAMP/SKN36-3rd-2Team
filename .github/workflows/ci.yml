@@ -490,8 +490,12 @@ jobs:
           role-session-name: case001-${{ github.run_id }}
           role-duration-seconds: 7200
           unset-current-credentials: true
+      - name: Validate CloudFront deployment policy
+        run: uv run --no-project --python 3.13 python deploy/scripts/publish_cloudfront.py --check-only
       - name: Private S3 transfer and fixed SSM deployment
         run: uv run --no-project --python 3.13 python deploy/scripts/publish_staging.py
+      - name: Publish verified frontend to CloudFront
+        run: uv run --no-project --python 3.13 python deploy/scripts/publish_cloudfront.py
       - name: Deployment result
         if: always()
         env:

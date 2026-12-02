@@ -192,6 +192,77 @@
                 }
               ]
             }
+          },
+          {
+            "PolicyName": "CloudFrontFrontendDeploy",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:ListBucket",
+                    "s3:GetBucketPublicAccessBlock",
+                    "s3:GetBucketPolicyStatus"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:PutObject",
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/index.html"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/*.js"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/*.css"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/*.woff"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/*.woff2"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/dither-KUMMWT3Y.png"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/logo/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/album/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/characters/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/backgrounds/*"
+                    }
+                  ],
+                  "Condition": {
+                    "StringEquals": {
+                      "s3:x-amz-server-side-encryption": "AES256"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "cloudfront:GetDistribution",
+                    "cloudfront:CreateInvalidation",
+                    "cloudfront:GetInvalidation"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:cloudfront::${AWS::AccountId}:distribution/E3AKN9U5VIIZ47"
+                  }
+                }
+              ]
+            }
           }
         ]
       }

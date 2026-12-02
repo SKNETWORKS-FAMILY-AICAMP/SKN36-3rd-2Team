@@ -6,7 +6,16 @@ import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
-from crimescene.chat.llm_client import generate_npc_json
+from crimescene.chat.llm_client import (
+    LLMProviderError,
+    generate_npc_json,
+)
+from crimescene.chat.npc_fallback import (
+    FallbackReason,
+    fallback_display,
+    persona_fallback_enabled,
+    report_fallback,
+)
 from crimescene.chat.npc_input_security import protected_request
 from crimescene.chat.npc_relevance_guard import (
     RelevanceDecision,
@@ -23,7 +32,6 @@ from crimescene.chat.npc_semantic_router import (
     resolve_semantic_followup,
     build_semantic_social_reply,
     build_semantic_search_suffix,
-    natural_refusal,
 )
 from crimescene.chat.npc_memory_recall import (
     build_memory_recall_from_history,
@@ -47,7 +55,6 @@ from crimescene.chat.npc_history_context import (
     build_contextual_npc_reply_plan,
 )
 from crimescene.chat.npc_natural_reply import (
-    EXPANDED_NEUTRAL_OPENERS,
     LEGACY_HEADER,
     render_npc_speech,
 )
@@ -58,6 +65,7 @@ from crimescene.chat.npc_pilot_speech import (
 from crimescene.chat.npc_source_speech import (
     source_speech_enabled,
     render_source_speech,
+    render_persona_speech,
     name_requested,
     select_identity_quote,
 )
@@ -189,6 +197,10 @@ def run_npc_chat(
 
         if character_id not in state.unlocked_characters:
             raise PermissionError("NPC unavailable")
+
+        report_fallback(
+            character_id, FallbackReason.PROTECTED_REQUEST
+        )
 
         reply = NPCGroundedReply(
             text=FALLBACK_REPLY,
@@ -678,16 +690,28 @@ def run_npc_chat(
             selected_generate = replay_verified_quotes
 
         # 기존 RAG 원문 및 출처 검증 유지
-        reply = run_grounded_npc_response(
-            contextual_plan,
-            context,
-            generate=selected_generate,
-            **(
-                {"retry_empty_quotes": False}
-                if state.content_version == "case001_1120"
-                else {}
-            ),
-        )
+        try:
+            reply = run_grounded_npc_response(
+                contextual_plan,
+                context,
+                generate=selected_generate,
+                **(
+                    {"retry_empty_quotes": False}
+                    if state.content_version == "case001_1120"
+                    else {}
+                ),
+            )
+
+        except LLMProviderError:
+            report_fallback(
+                character_id, FallbackReason.PROVIDER_ERROR
+            )
+            raise
+
+        if not reply.grounded:
+            report_fallback(
+                character_id, FallbackReason.GROUNDING_REJECTED
+            )
 
     else:
         # 승인된 근거가 없으면 LLM을 호출하지 않음
@@ -700,6 +724,10 @@ def run_npc_chat(
             raise ValueError(
                 "차단된 NPC 응답 계획이 올바르지 않습니다."
             )
+
+        report_fallback(
+            character_id, FallbackReason.NO_AUTHORIZED_CONTEXT
+        )
 
         reply = NPCGroundedReply(
             text=FALLBACK_REPLY,
@@ -754,6 +782,10 @@ def run_npc_chat(
             }
 
         if not semantic_relevant:
+            report_fallback(
+                character_id, FallbackReason.RELEVANCE_REJECTED
+            )
+
             reply = NPCGroundedReply(
                 text=FALLBACK_REPLY,
                 source_ids=(),
@@ -794,6 +826,11 @@ def run_npc_chat(
             for previous in rag_result.history[-4:]
         )
     ):
+        report_fallback(
+            character_id,
+            FallbackReason.REPEATED_IRRELEVANT_REPLY,
+        )
+
         reply = NPCGroundedReply(
             text=FALLBACK_REPLY,
             source_ids=(),
@@ -859,6 +896,10 @@ def run_npc_chat(
     # A rejected display must never be recorded as a successful
     # disclosure or become an authorized conversation memory.
     if reply.grounded and display_text == FALLBACK_REPLY:
+        report_fallback(
+            character_id, FallbackReason.DISPLAY_REJECTED
+        )
+
         reply = NPCGroundedReply(
             text=FALLBACK_REPLY,
             source_ids=(),
@@ -867,11 +908,20 @@ def run_npc_chat(
         display_text = FALLBACK_REPLY
 
     if (
-        semantic_active
-        and not reply.grounded
+        not reply.grounded
         and reply.text == FALLBACK_REPLY
     ):
-        display_text = natural_refusal(character_id)
+        display_text = fallback_display(
+            character_id,
+            enabled=(
+                semantic_active
+                or (
+                    semantic_state_allowed(state)
+                    and not evidence_turn
+                    and persona_fallback_enabled()
+                )
+            ),
+        )
 
     # Natural speech never changes canonical evidence.
     source_speech = None
@@ -883,10 +933,12 @@ def run_npc_chat(
         and reply.grounded
         and display_text != FALLBACK_REPLY
     ):
-        source_speech = render_source_speech(
+        source_speech = render_persona_speech(
             reply.text,
             reply.source_ids,
             character_id,
+            context=context,
+            verified_display=display_text,
             include_name=(
                 semantic_route is SemanticRoute.IDENTITY
                 and name_requested(query)
@@ -894,16 +946,7 @@ def run_npc_chat(
         )
 
         if source_speech is not None:
-            # Preserve non-neutral emotional/repeated openers.
-            opener = display_text.splitlines()[0]
-
-            if (
-                not opener.startswith("“")
-                and opener != EXPANDED_NEUTRAL_OPENERS[character_id]
-            ):
-                display_text = opener + "\n" + source_speech
-            else:
-                display_text = source_speech
+            display_text = source_speech
 
     # Legacy pilot remains isolated behind its own flag.
     if (

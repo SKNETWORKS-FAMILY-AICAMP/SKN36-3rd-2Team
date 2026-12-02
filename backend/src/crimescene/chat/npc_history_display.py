@@ -5,7 +5,10 @@
 
 from collections.abc import Sequence
 
-from crimescene.chat.npc_natural_reply import LEGACY_HEADER, QUOTE_PATTERN
+from crimescene.chat.npc_verified_quotes import (
+    LEGACY_HEADER,
+    parse_canonical_quotes,
+)
 from crimescene.retriever.npc_response_gate import FALLBACK_REPLY
 
 
@@ -32,33 +35,12 @@ def _render_canonical_npc_message(
             return FALLBACK_REPLY
         return message
 
-    lines = message.splitlines()
-    if not 2 <= len(lines) <= 4 or lines[0] != LEGACY_HEADER:
+    quotes = parse_canonical_quotes(message, source_ids)
+
+    if quotes is None:
         return FALLBACK_REPLY
 
-    quotes: list[str] = []
-    observed_sources: list[str] = []
-
-    for line in lines[1:]:
-        match = QUOTE_PATTERN.fullmatch(line)
-        if match is None:
-            return FALLBACK_REPLY
-
-        quote = match.group("quote")
-        source_id = match.group("source_id")
-        if not 6 <= len(quote) <= 320:
-            return FALLBACK_REPLY
-
-        quotes.append(quote)
-        if source_id not in observed_sources:
-            observed_sources.append(source_id)
-
-    if tuple(observed_sources) != tuple(source_ids):
-        return FALLBACK_REPLY
-
-    # 메타데이터 없는 NPC 대사만 전송합니다. 내용은 재작성하지 않습니다.
-    return "\n".join(quotes)
-
+    return "\n".join(item.quote for item in quotes)
 
 
 def is_valid_stored_display(

@@ -508,7 +508,14 @@ def test_full_npc_conversation_lifecycle(
     assert prepare_mock.call_count == 3
 
     if semantic == "true":
-        assert route_provider.call_count == 3
+        # Identity questions now use deterministic fast-path routing.
+        route_provider.assert_called_once()
+
+        classified_question = json.loads(
+            route_provider.call_args.args[0]
+        )["question"]
+
+        assert classified_question == FOLLOW_UP
         assert relevance_provider.call_count == 3
     else:
         route_provider.assert_not_called()

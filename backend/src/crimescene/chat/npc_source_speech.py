@@ -6,9 +6,8 @@ import re
 from types import MappingProxyType
 
 from crimescene.chat.expanded_personas import NAMES
-from crimescene.chat.npc_natural_reply import (
-    LEGACY_HEADER,
-    QUOTE_PATTERN,
+from crimescene.chat.npc_verified_quotes import (
+    parse_canonical_quotes,
 )
 
 # Curated candidates derived from previously authorized quotes.
@@ -87,6 +86,7 @@ def render_source_speech(
     character_id: str,
     *,
     include_name: bool = False,
+    allow_mixed: bool = False,
 ) -> str | None:
     """Render only exact, server-owned source mappings."""
 
@@ -99,43 +99,41 @@ def render_source_speech(
     ):
         return None
 
-    lines = message.splitlines()
+    if type(allow_mixed) is not bool:
+        return None
 
-    if (
-        not 2 <= len(lines) <= 4
-        or lines[0] != LEGACY_HEADER
-    ):
+    quotes = parse_canonical_quotes(message, source_ids)
+
+    if quotes is None:
         return None
 
     rendered = []
-    observed_sources = []
     identity_present = False
+    mapped = 0
 
-    for line in lines[1:]:
-        match = QUOTE_PATTERN.fullmatch(line)
+    for item in quotes:
+        key = (
+            character_id,
+            item.source_id,
+            item.quote,
+        )
 
-        if match is None:
-            return None
-
-        source = match.group("source_id")
-        quote = match.group("quote")
-
-        key = (character_id, source, quote)
         speech = SPEECH_VARIANTS.get(key)
 
-        # Never omit unsupported quotes.
         if speech is None:
-            return None
+            if not allow_mixed:
+                return None
+
+            rendered.append(f"“{item.quote}”")
+            continue
 
         rendered.append(speech)
-
-        if source not in observed_sources:
-            observed_sources.append(source)
+        mapped += 1
 
         if key in IDENTITY_KEYS:
             identity_present = True
 
-    if tuple(observed_sources) != tuple(source_ids):
+    if mapped == 0:
         return None
 
     body = " ".join(rendered)
@@ -158,8 +156,10 @@ def source_speech_candidates(
             source_ids,
             character_id,
             include_name=include_name,
+            allow_mixed=allow_mixed,
         )
         for include_name in (False, True)
+        for allow_mixed in (False, True)
     }
 
     return frozenset(
@@ -215,3 +215,108 @@ def select_identity_quote(
             item[1],
         ),
     )
+
+
+def render_persona_speech(
+    message: str,
+    source_ids,
+    character_id: str,
+    *,
+    context,
+    verified_display: str,
+    include_name: bool = False,
+) -> str | None:
+    """Render persona speech without granting new knowledge."""
+
+    from crimescene.chat.npc_natural_reply import (
+        EXPANDED_NEUTRAL_OPENERS,
+    )
+    from crimescene.chat.npc_history_display import (
+        is_valid_stored_display,
+    )
+    from crimescene.retriever.authorized_multisource_context import (
+        AuthorizedMultisourceContext,
+    )
+
+    if not isinstance(context, AuthorizedMultisourceContext):
+        return None
+
+    if character_id not in NAMES:
+        return None
+
+    if type(include_name) is not bool:
+        return None
+
+    quotes = parse_canonical_quotes(message, source_ids)
+
+    if quotes is None:
+        return None
+
+    if not is_valid_stored_display(
+        message,
+        source_ids,
+        character_id,
+        verified_display,
+    ):
+        return None
+
+    for item in quotes:
+        matching = [
+            candidate
+            for candidate in context.items
+            if candidate.source_id == item.source_id
+            and item.quote in candidate.content
+        ]
+
+        if not matching:
+            return None
+
+        key = (
+            character_id,
+            item.source_id,
+            item.quote,
+        )
+
+        if key in SPEECH_VARIANTS:
+            # First-person transformation requires own NPC knowledge.
+            if not re.fullmatch(
+                rf"K-{character_id}-[0-9]{{2}}",
+                item.source_id,
+            ):
+                return None
+
+            if not all(
+                candidate.kind == "chunk"
+                and candidate.truth_status in {
+                    "character_claim",
+                    "known_to_character",
+                }
+                for candidate in matching
+            ):
+                return None
+
+    speech = render_source_speech(
+        message,
+        source_ids,
+        character_id,
+        include_name=include_name,
+        allow_mixed=True,
+    )
+
+    if speech is None:
+        return None
+
+    opener = verified_display.splitlines()[0]
+
+    if (
+        not opener.startswith("“")
+        and opener != EXPANDED_NEUTRAL_OPENERS[character_id]
+    ):
+        speech = opener + "\n" + speech
+
+    if not is_valid_stored_display(
+        message, source_ids, character_id, speech
+    ):
+        return None
+
+    return speech

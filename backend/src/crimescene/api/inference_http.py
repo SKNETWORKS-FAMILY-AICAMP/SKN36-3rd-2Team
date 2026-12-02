@@ -172,27 +172,54 @@ def create_inference_router(
                 )
             )
 
-        # Display-only guidance, not an approved completion rule.
+        # Display-only guidance must never unlock content.
+        chapter = state.current_chapter
+
+        guidance = {
+            "CH00": (
+                "수사 시작",
+                "프롤로그를 완료했습니다. 다음 챕터로 이동하여 수사를 시작하세요.",
+            ),
+            "CH01": (
+                "CH01 초기 수사",
+                "공개된 장소와 인물을 조사하고 확보한 자료를 비교하세요.",
+            ),
+            "CH02": (
+                "CH02 수사 진행",
+                "현재 공개된 장소와 인물을 조사하고 관련 자료를 비교하세요.",
+            ),
+            "CH03": (
+                "CH03 수사 진행",
+                "현재 확보한 기록과 진술을 비교하고 추가 단서를 조사하세요.",
+            ),
+        }
+
+        has_chapter_rules = any(
+            rule.chapter == (
+                "CH01" if chapter == "CH00" else chapter
+            )
+            for rule in rules
+        )
+
         if (
             state.case_id == "CASE-001"
             and state.content_version == "case001_1120"
             and state.phase == GamePhase.INVESTIGATION
-            and state.current_chapter == "CH01"
-            and any(rule.chapter == "CH01" for rule in rules)
-            and not any(item.chapter == "CH01" for item in items)
+            and state.outcome in (None, "ONGOING")
+            and chapter in guidance
+            and chapter in state.unlocked_chapters
+            and has_chapter_rules
+            and not any(item.chapter == chapter for item in items)
         ):
+            title, description = guidance[chapter]
+
             items.append(
                 ObjectiveItem(
-                    objectiveId="GUIDANCE_CH01_INITIAL",
+                    objectiveId=f"GUIDANCE_{chapter}_INITIAL",
                     status="ACTIVE",
-                    chapter="CH01",
-                    title="CH01 초기 수사",
-                    description=(
-                        "공개된 장소와 "
-                        "인물을 조사하고 "
-                        "확보한 자료를 "
-                        "비교하세요."
-                    ),
+                    chapter=chapter,
+                    title=title,
+                    description=description,
                 )
             )
 

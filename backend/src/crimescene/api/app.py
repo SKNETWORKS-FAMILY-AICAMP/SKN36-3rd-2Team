@@ -1771,6 +1771,18 @@ def create_app(
                         "evidenceId": eid,
                     })
 
+        for evidence_id in result.collected_evidence_ids:
+            events.append({
+                "type": "EVIDENCE_COLLECTED",
+                "evidenceId": evidence_id,
+            })
+
+        for npc_id in result.unlocked_npc_ids:
+            events.append({
+                "type": "NPC_UNLOCKED",
+                "characterId": npc_id,
+            })
+
         if result.disclosed_card_ids:
             events.append({"type": "KNOWLEDGE_UPDATED"})
 
@@ -2226,6 +2238,137 @@ def create_app(
                         score=rule.score,
                     )
                 )
+
+        # B-06 expanded evidence availability
+        if state.content_version == "case001_1120":
+            from crimescene.scenario.acquisition_policy import (
+                AcquisitionPolicy,
+            )
+            from crimescene.scenario.evidence_collection import (
+                collect_evidence,
+            )
+            from crimescene.scenario.policy_evaluator import (
+                PolicyEvaluator,
+            )
+
+            approved_routes = getattr(
+                request.app.state,
+                "approved_acquisition_routes",
+                None,
+            )
+
+            if (
+                resources is None
+                or not isinstance(rules, Mapping)
+                or not isinstance(approved_routes, Mapping)
+                or not approved_routes
+            ):
+                if not protected_items:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="증거 수집 엔진이 준비되지 않았습니다.",
+                        headers={"Cache-Control": "private, no-store"},
+                    )
+
+                items = protected_items
+
+            else:
+                items = []
+
+                for evidence_id, policy in sorted(approved_routes.items()):
+                    # Keep protected acquisition routes separate.
+                    if evidence_id in {"E26", "E27", "E29", "E30"}:
+                        continue
+
+                    if (
+                        not isinstance(policy, AcquisitionPolicy)
+                        or policy.evidence_id != evidence_id
+                    ):
+                        raise HTTPException(
+                            status_code=503,
+                            detail="증거 수집 정책을 확인할 수 없습니다.",
+                        )
+
+                    rule = rules.get(evidence_id)
+
+                    if (
+                        rule is None
+                        or rule.holder != active_npc
+                        or evidence_id in state.evidence
+                    ):
+                        continue
+
+                    try:
+                        # Preview only. Never persist the returned state.
+                        candidate = collect_evidence(
+                            state=state,
+                            evidence_id=evidence_id,
+                            evidence_rules=rules,
+                            acquisition_policy_ids={},
+                            evaluator=PolicyEvaluator({}),
+                            active_character_id=active_npc,
+                            approved_routes={evidence_id: policy},
+                        )
+
+                    except PermissionError:
+                        continue
+
+                    except (TypeError, ValueError):
+                        raise HTTPException(
+                            status_code=503,
+                            detail="증거 수집 상태를 확인할 수 없습니다.",
+                        ) from None
+
+                    if candidate.created:
+                        client = getattr(
+                            request.app.state,
+                            "django_content_client",
+                            None,
+                        )
+
+                        if not isinstance(client, DjangoContentClient):
+                            raise HTTPException(
+                                status_code=503,
+                                detail="증거 공개 조건 검증 서비스를 사용할 수 없습니다.",
+                                headers={"Cache-Control": "private, no-store"},
+                            )
+
+                        try:
+                            requirements = client.get_evidence_requirements(
+                                state.case_id,
+                                evidence_id,
+                            )
+                        except (ContentServiceError, ValueError):
+                            raise HTTPException(
+                                status_code=503,
+                                detail="증거 공개 조건을 확인할 수 없습니다.",
+                                headers={"Cache-Control": "private, no-store"},
+                            ) from None
+
+                        if any(
+                            prerequisite not in state.evidence
+                            or state.evidence[prerequisite].stage
+                            not in {"found", "resolved"}
+                            for prerequisite in requirements.prerequisites
+                        ):
+                            continue
+
+                        items.append(
+                            EvidenceAvailableItemResponse(
+                                evidenceId=evidence_id,
+                                name=rule.name,
+                                score=rule.score,
+                            )
+                        )
+
+                items.extend(protected_items)
+
+            result = EvidenceAvailableResponse(items=items)
+
+            return JSONResponse(
+                content=result.model_dump(mode="json"),
+                headers={"Cache-Control": "private, no-store"},
+            )
 
         if resources is None or not policy_ids or evaluator is None:
             if protected_items:

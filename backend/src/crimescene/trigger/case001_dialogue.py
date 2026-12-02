@@ -32,6 +32,8 @@ class Case001DialogueResult:
     presentation_created: bool
     trigger_ids: tuple[str, ...]
     disclosed_card_ids: tuple[str, ...]
+    collected_evidence_ids: tuple[str, ...] = ()
+    unlocked_npc_ids: tuple[str, ...] = ()
 
 
 def build_case001_recipients(

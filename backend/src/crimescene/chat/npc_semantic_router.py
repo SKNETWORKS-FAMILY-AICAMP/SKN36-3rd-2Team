@@ -588,7 +588,9 @@ def natural_refusal(character_id: str) -> str:
 
 # Strict full-sentence patterns for generic elaboration only.
 GENERIC_ELABORATION_PATTERN = re.compile(
-    r"(?:그\s*(?:얘기|이야기)(?:를)?\s*"
+    r"(?:방금\s*하신\s*말씀을\s*"
+    r"(?:조금|좀)?\s*더\s*자세히\s*설명해\s*주세요|"
+    r"그\s*(?:얘기|이야기)(?:를)?\s*"
     r"(?:좀만|조금|좀)?\s*더\s*"
     r"(?:해\s*봐요|해\s*주세요|말해\s*주세요|설명해\s*주세요)"
     r"|좀\s*더\s*자세히\s*설명해\s*주세요"

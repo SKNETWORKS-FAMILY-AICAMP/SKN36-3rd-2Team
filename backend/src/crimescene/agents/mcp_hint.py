@@ -134,7 +134,7 @@ class MCPHintAgent(HintAgent):
                     "text": (
                         f"{baseline.text} "
                         f"현재 확보한 증거는 "
-                        f"{progress['collected_count']}????."
+                        f"{progress['collected_count']}개입니다."
                     ),
                 }
             )

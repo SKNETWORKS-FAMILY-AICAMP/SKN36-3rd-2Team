@@ -2,6 +2,7 @@
 """Issue #23 - NPC RAG, Ollama, 출력 검증 및 세션 저장 통합."""
 
 import json
+import logging
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
@@ -556,6 +557,13 @@ def run_npc_chat(
             evidence_just_presented=evidence_turn,
         )
 
+    if generative_active:
+        logging.getLogger(__name__).warning(
+            "NPC_GENERATIVE_CONTEXT allowed=%s sources=%d",
+            plan.can_call_llm,
+            len(plan.source_ids),
+        )
+
     if plan.can_call_llm:
         context = plan.authorized_context
 
@@ -694,6 +702,12 @@ def run_npc_chat(
                 != character_id
             ):
                 raise RuntimeError("NPC state changed")
+
+            logging.getLogger(__name__).warning(
+                "NPC_GENERATIVE_RESULT candidate=%s verified=%s",
+                candidate is not None,
+                verified is not None,
+            )
 
             if verified is not None:
                 reply = verified.canonical_reply

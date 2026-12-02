@@ -172,3 +172,41 @@ def test_future_latest_exchange_does_not_restore_older_turn():
         history,
         current_revision=2,
     ) is None
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "제가 처음에 어떤 질문을 드렸는지 기억하세요?",
+        "제가 처음에 어떤 질문을 했는지 기억하시나요?",
+        "제가 맨 처음에 어떤 질문을 여쭤봤는지 기억하십니까?",
+    ],
+)
+def test_first_occupation_recall(question):
+    history = [
+        NPCExchange(
+            user_message="여기 오시기 전에는 어떤 일을 하셨어요?",
+            npc_message="previous verified answer",
+            source_ids=("K-C01-01",),
+            state_revision=2,
+        ),
+        NPCExchange(
+            user_message="그날 어디에 계셨나요?",
+            npc_message="previous verified answer",
+            source_ids=("K-C01-07",),
+            state_revision=3,
+        ),
+    ]
+
+    result = build_memory_recall_from_history(
+        "C01",
+        question,
+        history,
+        current_revision=4,
+    )
+
+    assert is_memory_recall_question(question)
+    assert "첫 대화 기록" in result
+    assert "예전에 어떤 일을 했는지" in result
+    assert "K-C01" not in result
+    assert "previous verified answer" not in result

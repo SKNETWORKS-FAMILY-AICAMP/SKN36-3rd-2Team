@@ -288,3 +288,33 @@ def test_chat_discovery_rolls_back(
     assert repo.load_state(sid) == before
     assert repo.load_history(sid, "C01") == ()
     assert repo.load_timeline_discoveries(sid) == ()
+
+
+def test_reacquisition_preserves_first_discovery(timeline_runtime):
+    _, _, repo, sid, _ = timeline_runtime
+
+    first = acquire(timeline_runtime, "E12")
+    original = repo.load_timeline_discoveries(sid)
+
+    reset = GameState.model_validate({
+        **first.model_dump(),
+        "evidence": {},
+        "score": 0,
+        "revision": first.revision + 1,
+    })
+
+    repo.commit_state(
+        expected_state=first,
+        updated_state=reset,
+    )
+
+    latest = acquire(timeline_runtime, "E12", "E13")
+
+    records = repo.load_timeline_discoveries(sid)
+
+    assert len(records) == 2
+    assert records[0] == original[0]
+    assert records[0]["discovered_revision"] == first.revision
+    assert records[1]["evidence_id"] == "E13"
+    assert records[1]["discovery_order"] == 2
+    assert records[1]["discovered_revision"] == latest.revision

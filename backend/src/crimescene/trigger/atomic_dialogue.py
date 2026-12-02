@@ -313,6 +313,17 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
         ).fetchone()[0]
 
         for eid in acquired:
+            # Preserve the first discovery even after evidence reacquisition.
+            existing = db.execute(
+                '''SELECT 1
+                   FROM timeline_discoveries
+                   WHERE session_id = ? AND evidence_id = ?''',
+                (after.session_id, eid),
+            ).fetchone()
+
+            if existing is not None:
+                continue
+
             order += 1
 
             db.execute(

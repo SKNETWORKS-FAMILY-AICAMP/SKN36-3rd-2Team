@@ -24,6 +24,7 @@ from crimescene.api.ending_image_service import (
     EndingImagesResponse,
     build_ending_images_response,
     resolve_ending_image,
+    resolve_ending_webp,
 )
 from mcp.server import MCPServer
 from neo4j.exceptions import Neo4jError, ServiceUnavailable, SessionExpired
@@ -72,6 +73,7 @@ from crimescene.scenario.case_truth import CaseTruth
 from crimescene.scenario.chapter_progress import (
     ChapterUnlockRule,
     advance_chapter_atomic,
+    chapter_blocked_detail,
     can_revisit_investigation_chapter,
     next_chapter_choices,
 )
@@ -943,7 +945,7 @@ def create_app(
         except PermissionError:
             raise HTTPException(
                 status_code=409,
-                detail="챕터 진행 조건이 충족되지 않았습니다.",
+                detail=chapter_blocked_detail(state, rule),
             ) from None
 
         except ValueError:
@@ -2529,6 +2531,44 @@ def create_app(
         return FileResponse(
             path=path,
             media_type="image/png",
+            headers=dict(IMAGE_HEADERS),
+        )
+
+    @app.get(
+        "/api/games/{session_id}/ending/card",
+        response_class=FileResponse,
+    )
+    def get_ending_card(
+        session_id: str,
+        request: Request,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> FileResponse:
+        state = load_owned_ending_image_state(
+            session_id, request, case001_owner
+        )
+
+        return FileResponse(
+            path=resolve_ending_webp(state, "card"),
+            media_type="image/webp",
+            headers=dict(IMAGE_HEADERS),
+        )
+
+    @app.get(
+        "/api/games/{session_id}/ending/scene",
+        response_class=FileResponse,
+    )
+    def get_ending_scene_image(
+        session_id: str,
+        request: Request,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> FileResponse:
+        state = load_owned_ending_image_state(
+            session_id, request, case001_owner
+        )
+
+        return FileResponse(
+            path=resolve_ending_webp(state, "scene"),
+            media_type="image/webp",
             headers=dict(IMAGE_HEADERS),
         )
 

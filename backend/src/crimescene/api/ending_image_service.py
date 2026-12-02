@@ -27,6 +27,19 @@ ENDING_IMAGES = MappingProxyType({
 })
 
 
+ENDING_WEBP_CARDS = MappingProxyType({
+    "NO_EVIDENCE": "card_unproven.webp",
+    "UNSOLVED": "card_escaped.webp",
+    "ESTIMATED": "card_estimated.webp",
+    "FULL": "card_full.webp",
+    "DEEP": "card_deep.webp",
+})
+
+ENDING_WEBP_SCENES = MappingProxyType({
+    "NO_EVIDENCE": "unproven.webp",
+})
+
+
 class EndingImageItem(BaseModel):
     index: int
     url: str
@@ -145,3 +158,47 @@ def build_ending_images_response(
         endingCode=state.ending_code,
         images=images,
     )
+
+
+def resolve_ending_webp(
+    state: GameState,
+    kind: str,
+) -> Path:
+    """Resolve a protected WebP from verified server ending state."""
+
+    # Reuse existing case, version, phase and ending validation.
+    get_ending_image_names(state)
+
+    mappings = {
+        "card": ENDING_WEBP_CARDS,
+        "scene": ENDING_WEBP_SCENES,
+    }
+
+    mapping = mappings.get(kind)
+
+    if mapping is None:
+        raise image_unavailable()
+
+    name = mapping.get(state.ending_code)
+
+    if name is None:
+        raise image_unavailable()
+
+    try:
+        directory = get_image_directory()
+        candidate = directory / name
+        resolved = candidate.resolve(strict=True)
+
+        if (
+            not resolved.is_relative_to(directory)
+            or resolved != candidate
+            or not resolved.is_file()
+            or resolved.stat().st_size <= 0
+            or resolved.stat().st_size > 10 * 1024**2
+        ):
+            raise image_unavailable()
+
+        return resolved
+
+    except (OSError, RuntimeError, ValueError):
+        raise image_unavailable() from None

@@ -10,6 +10,46 @@ import zipfile
 
 from pathlib import Path
 
+LEGACY_ASSET_POLICY = "restricted-staging-v1"
+ASSET_POLICY = "restricted-staging-v2"
+
+ADDITIONAL_IMAGE_FILES = frozenset({
+    "assets/evidence/d01.webp",
+    "assets/evidence/d03.webp",
+    "assets/evidence/d04.webp",
+    "assets/evidence/d05.webp",
+    "assets/evidence/d06.webp",
+    "assets/evidence/d08.webp",
+    "assets/evidence/p1.webp",
+    "assets/evidence/p2.webp",
+    "assets/evidence/p3.webp",
+    "assets/evidence/t_d01.webp",
+    "assets/evidence/t_d03.webp",
+    "assets/evidence/t_d04.webp",
+    "assets/evidence/t_d05.webp",
+    "assets/evidence/t_d06.webp",
+    "assets/evidence/t_d08.webp",
+    "assets/evidence/t_p1.webp",
+    "assets/evidence/t_p2.webp",
+    "assets/evidence/t_p3.webp",
+    "assets/group/group2016.webp",
+    "assets/scene/victim_stairs.webp",
+    "assets/zoom/admin_box.webp",
+    "assets/zoom/album_cabinet.webp",
+    "assets/zoom/corridor_glass.webp",
+    "assets/zoom/council_box.webp",
+    "assets/zoom/counsel_cabinet.webp",
+    "assets/zoom/desk_ledger.webp",
+    "assets/zoom/exit_sign.webp",
+    "assets/zoom/lobby_poster.webp",
+    "assets/zoom/office_drawer.webp",
+    "assets/zoom/office_pc.webp",
+    "assets/zoom/records_shelf.webp",
+    "assets/zoom/security_monitor.webp",
+    "assets/zoom/stairs_rail.webp",
+    "assets/zoom/stairs_sign.webp",
+})
+
 IMAGE_DIRS = {
     "logo",
     "album",
@@ -43,7 +83,16 @@ def git(repo: Path, *args: str) -> str:
     ).strip()
 
 
-def permitted(name: str) -> bool:
+def permitted(
+    name: str,
+    policy: str = ASSET_POLICY,
+) -> bool:
+    if policy not in {LEGACY_ASSET_POLICY, ASSET_POLICY}:
+        return False
+
+    if policy == ASSET_POLICY and name in ADDITIONAL_IMAGE_FILES:
+        return True
+
     if name == "index.html":
         return True
 
@@ -145,6 +194,8 @@ def package(repo: Path, output: Path) -> None:
         "assets/dither-KUMMWT3Y.png",
     }
 
+    required.update(ADDITIONAL_IMAGE_FILES)
+
     if not required.issubset(names):
         raise RuntimeError(
             f"Required resources missing: {required - names}"
@@ -201,7 +252,7 @@ def package(repo: Path, output: Path) -> None:
             "base_commit": commit,
             "source_tree": tree,
             "api_base_url": "/api",
-            "asset_policy": "restricted-staging-v1",
+            "asset_policy": ASSET_POLICY,
             "archive": archive.name,
             "archive_size": archive.stat().st_size,
             "archive_sha256": sha256(archive.read_bytes()),

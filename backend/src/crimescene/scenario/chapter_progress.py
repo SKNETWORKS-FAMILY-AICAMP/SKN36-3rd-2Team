@@ -141,6 +141,50 @@ def can_revisit_investigation_chapter(
     )
 
 
+def chapter_blocked_detail(
+    state: GameState,
+    rule: ChapterUnlockRule,
+) -> str:
+    """Return spoiler-free guidance without changing unlock rules."""
+
+    default = "챕터 진행 조건이 충족되지 않았습니다."
+
+    if state.content_version != "case001_1120":
+        return default
+
+    collected = {
+        evidence_id
+        for evidence_id, evidence in state.evidence.items()
+        if evidence.stage in VALID_EVIDENCE_STAGES
+    }
+
+    missing = rule.required_evidence - collected
+
+    if missing:
+        return (
+            f"다음 챕터 진행에 필요한 "
+            f"단서가 {len(missing)}개 남았습니다. "
+            "공개된 장소와 인물을 조사하세요."
+        )
+
+    if not rule.required_flags.issubset(state.flags):
+        return (
+            "공개된 자료를 비교하고 "
+            "관련 인물을 추가 조사하세요."
+        )
+
+    for presentation in rule.required_presentations:
+        npc_id, evidence_id = presentation.split(":", 1)
+
+        if (
+            evidence_id not in collected
+            or evidence_id not in state.presented.get(npc_id, [])
+        ):
+            return "확보한 증거를 관련 인물에게 제시하세요."
+
+    return default
+
+
 def advance_chapter(
     state: GameState,
     *,

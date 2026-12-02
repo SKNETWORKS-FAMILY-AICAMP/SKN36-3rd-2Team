@@ -15,7 +15,10 @@ from crimescene.scenario.investigation_progress import (
     objective_status,
     submit_inference,
 )
-from crimescene.scenario.schemas.game_state import GameState
+from crimescene.scenario.schemas.game_state import (
+    GamePhase,
+    GameState,
+)
 from crimescene.trigger.atomic_dialogue import SQLiteCase001Repository
 
 
@@ -166,6 +169,30 @@ def create_inference_router(
                     chapter=rule.chapter,
                     title=title,
                     description=description,
+                )
+            )
+
+        # Display-only guidance, not an approved completion rule.
+        if (
+            state.case_id == "CASE-001"
+            and state.content_version == "case001_1120"
+            and state.phase == GamePhase.INVESTIGATION
+            and state.current_chapter == "CH01"
+            and any(rule.chapter == "CH01" for rule in rules)
+            and not any(item.chapter == "CH01" for item in items)
+        ):
+            items.append(
+                ObjectiveItem(
+                    objectiveId="GUIDANCE_CH01_INITIAL",
+                    status="ACTIVE",
+                    chapter="CH01",
+                    title="CH01 초기 수사",
+                    description=(
+                        "공개된 장소와 "
+                        "인물을 조사하고 "
+                        "확보한 자료를 "
+                        "비교하세요."
+                    ),
                 )
             )
 

@@ -219,6 +219,13 @@ function gamePath(sessionId: string): string {
 }
 
 /** 서버 증거 사진 주소. 획득한 증거만 서버가 내려주고(아니면 404), 세션 쿠키로 확인한다 */
+export function endingImageUrl(
+  sessionId: string,
+  kind: 'card' | 'scene',
+): string {
+  return `${BASE.replace(/\/+$/, '')}${gamePath(sessionId)}/ending/${kind}`
+}
+
 export function evidencePhotoUrl(sessionId: string, evidenceId: string, thumbnail = false): string {
   return `${BASE}${gamePath(sessionId)}/evidence/${encodeURIComponent(evidenceId)}/photo${thumbnail ? '?thumbnail=true' : ''}`
 }

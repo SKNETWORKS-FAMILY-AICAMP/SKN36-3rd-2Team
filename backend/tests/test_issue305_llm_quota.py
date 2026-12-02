@@ -1,0 +1,126 @@
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from crimescene.chat.llm_quota import (
+    QuotaError,
+    reserve_openai_call,
+)
+
+
+MESSAGES = [
+    {"role": "system", "content": "System"},
+    {"role": "user", "content": "Question"},
+]
+
+
+@pytest.fixture
+def quota_db(tmp_path, monkeypatch):
+    path = tmp_path / "quota.sqlite3"
+
+    monkeypatch.setenv("CRIMESCENE_OPENAI_QUOTA_DB", str(path))
+    monkeypatch.setenv("CRIMESCENE_OPENAI_DAILY_CALLS", "3")
+    monkeypatch.setenv("CRIMESCENE_OPENAI_TOTAL_CALLS", "5")
+    monkeypatch.setenv("CRIMESCENE_OPENAI_MAX_INPUT_BYTES", "1024")
+
+    return path
+
+
+def count(path):
+    with sqlite3.connect(path) as conn:
+        return conn.execute(
+            "SELECT COALESCE(SUM(calls), 0) FROM daily_usage"
+        ).fetchone()[0]
+
+
+def test_daily_limit(quota_db):
+    for _ in range(3):
+        reserve_openai_call(MESSAGES)
+
+    with pytest.raises(QuotaError):
+        reserve_openai_call(MESSAGES)
+
+    assert count(quota_db) == 3
+
+
+def test_total_limit(quota_db):
+    reserve_openai_call(MESSAGES)
+
+    with sqlite3.connect(quota_db) as conn:
+        conn.execute(
+            "INSERT INTO daily_usage VALUES (?, ?)",
+            ("2000-01-01", 4),
+        )
+
+    with pytest.raises(QuotaError):
+        reserve_openai_call(MESSAGES)
+
+    assert count(quota_db) == 5
+
+
+def test_input_limit(quota_db):
+    with pytest.raises(QuotaError):
+        reserve_openai_call([
+            {"role": "user", "content": "a" * 2048},
+        ])
+
+    assert not quota_db.exists()
+
+
+def test_concurrent_limit(quota_db):
+    def reserve(_):
+        try:
+            reserve_openai_call(MESSAGES)
+            return True
+        except QuotaError:
+            return False
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        results = list(pool.map(reserve, range(20)))
+
+    assert sum(results) == 3
+    assert count(quota_db) == 3
+
+
+def test_invalid_configuration(quota_db, monkeypatch):
+    monkeypatch.setenv("CRIMESCENE_OPENAI_DAILY_CALLS", "invalid")
+
+    with pytest.raises(QuotaError):
+        reserve_openai_call(MESSAGES)
+
+
+def test_missing_configuration(quota_db, monkeypatch):
+    monkeypatch.delenv("CRIMESCENE_OPENAI_TOTAL_CALLS")
+
+    with pytest.raises(QuotaError):
+        reserve_openai_call(MESSAGES)
+
+
+def test_unavailable_database(quota_db, monkeypatch):
+    monkeypatch.setenv(
+        "CRIMESCENE_OPENAI_QUOTA_DB",
+        str(quota_db.parent / "missing" / "quota.sqlite3"),
+    )
+
+    with pytest.raises(QuotaError):
+        reserve_openai_call(MESSAGES)
+
+
+def test_persisted_usage(quota_db):
+    reserve_openai_call(MESSAGES)
+    reserve_openai_call(MESSAGES)
+
+    assert count(quota_db) == 2
+
+
+def test_unconfigured_development(monkeypatch):
+    for key in (
+        "CRIMESCENE_OPENAI_QUOTA_DB",
+        "CRIMESCENE_OPENAI_DAILY_CALLS",
+        "CRIMESCENE_OPENAI_TOTAL_CALLS",
+        "CRIMESCENE_OPENAI_MAX_INPUT_BYTES",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    reserve_openai_call(MESSAGES)

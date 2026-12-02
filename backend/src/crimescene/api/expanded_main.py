@@ -149,7 +149,7 @@ RUNTIME_ATTRIBUTES = (
 
 
 @asynccontextmanager
-async def expanded_lifespan(
+async def _load_expanded_lifespan(
     app: FastAPI,
 ) -> AsyncIterator[None]:
     """Load and verify all published runtime components."""
@@ -178,7 +178,8 @@ async def expanded_lifespan(
             dataset_root=DATASET_ROOT,
             token=token,
             release_version=RELEASE_VERSION,
-        ) as resources,
+            include_manifest=True,
+        ) as (resources, verified_manifest),
         DjangoContentClient(
             base_url=BASE_URL,
             token=token,
@@ -204,6 +205,7 @@ async def expanded_lifespan(
                 token=token,
                 catalog_path=CATALOG_PATH,
                 release_version=RELEASE_VERSION,
+                verified_manifest=verified_manifest,
             )
 
             configure_published_npc_acquisitions(
@@ -379,9 +381,26 @@ async def expanded_lifespan(
         finally:
             app.state.expanded_runtime_ready = False
 
-            for name in RUNTIME_ATTRIBUTES:
-                if hasattr(app.state, name):
-                    delattr(app.state, name)
+
+def _clear_runtime_state(app: FastAPI) -> None:
+    app.state.expanded_runtime_ready = False
+
+    for name in RUNTIME_ATTRIBUTES:
+        if hasattr(app.state, name):
+            delattr(app.state, name)
+
+
+@asynccontextmanager
+async def expanded_lifespan(
+    app: FastAPI,
+) -> AsyncIterator[None]:
+    _clear_runtime_state(app)
+
+    try:
+        async with _load_expanded_lifespan(app):
+            yield
+    finally:
+        _clear_runtime_state(app)
 
 
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)

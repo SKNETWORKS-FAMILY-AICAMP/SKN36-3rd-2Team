@@ -94,6 +94,7 @@ def load_expanded_release_resources(
     dataset_root,
     token,
     release_version,
+    include_manifest=False,
 ):
     manifest = load_release_manifest(
         token,
@@ -280,4 +281,7 @@ def load_expanded_release_resources(
         print("UNPUBLISHED DOCUMENTS:", len(documents) - len(published_ids))
         print("RELEASE RUNTIME READY")
 
-        yield published_resources
+        if include_manifest:
+            yield published_resources, manifest
+        else:
+            yield published_resources

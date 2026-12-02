@@ -1,6 +1,7 @@
-﻿"""Public NPC identities for case001_1120."""
+"""Public NPC identities for case001_1120."""
 
 from crimescene.chat.npc_persona import NPCPersona
+from crimescene.chat.npc_social_style import SOCIAL_STYLES
 
 NAMES = {
     "C01": "\uc724\ud0dc\uc2dd",
@@ -22,8 +23,9 @@ def build_expanded_personas():
             character_id=npc_id,
             name=name,
             voice=(
-                "Speak naturally in Korean. "
-                "Use only verified character knowledge."
+                SOCIAL_STYLES[npc_id].speaking_style
+                + " 현재 승인된 인물 지식만 사용한다."
+                + " 자신의 진술과 다른 인물의 진술을 구분한다."
             ),
         )
         for npc_id, name in NAMES.items()

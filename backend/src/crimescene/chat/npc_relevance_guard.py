@@ -307,7 +307,11 @@ def judge_reply_relevance(
         LLMProviderError,
         ValueError,
         AttributeError,
-    ):
+    ) as exc:
+        logger.warning(
+            "NPC_RELEVANCE_FAILURE kind=%s",
+            type(exc).__name__,
+        )
         decision = RelevanceDecision.REJECT
 
     logger.info(

@@ -1,6 +1,5 @@
 """Issue #25 - 검증된 NPC 진술의 안전한 화면 출력."""
 
-import re
 from types import MappingProxyType
 
 from crimescene.chat.npc_emotional_state import (
@@ -18,11 +17,13 @@ from crimescene.retriever.authorized_multisource_context import (
 from crimescene.retriever.npc_output_guard import NPCGroundedReply
 from crimescene.retriever.npc_response_gate import FALLBACK_REPLY
 
-LEGACY_HEADER = "제가 확인한 자료에는 이렇게 나와 있어요."
+from crimescene.chat.npc_verified_quotes import (
+    LEGACY_HEADER as LEGACY_HEADER,
+    QUOTE_PATTERN as QUOTE_PATTERN,
+    parse_canonical_quotes,
+)
 
-QUOTE_PATTERN = re.compile(r"“(?P<quote>.+)” \(근거: (?P<source_id>[^)\r\n]+)\)")
 
-# 사건 사실을 추가하지 않는 표현만 사용합니다.
 NPC_OPENERS = {
     "C01": "",
     "C02": "",
@@ -142,49 +143,31 @@ def render_npc_speech(
     if not reply.grounded:
         return FALLBACK_REPLY
 
-    lines = reply.text.splitlines()
+    quotes = parse_canonical_quotes(
+        reply.text,
+        reply.source_ids,
+    )
 
-    # 검증된 기존 출력 형식만 변환합니다.
-    if not 2 <= len(lines) <= 4:
+    if quotes is None:
         return FALLBACK_REPLY
 
-    if lines[0] != LEGACY_HEADER:
-        return FALLBACK_REPLY
-
-    authorized: dict[str, list[str]] = {}
+    authorized = {}
 
     for item in context.items:
-        authorized.setdefault(item.source_id, []).append(item.content)
+        authorized.setdefault(
+            item.source_id, []
+        ).append(item.content)
 
-    verified_quotes: list[str] = []
-    observed_source_ids: list[str] = []
+    verified_quotes = []
 
-    for line in lines[1:]:
-        match = QUOTE_PATTERN.fullmatch(line)
-
-        if match is None:
+    for item in quotes:
+        if not any(
+            item.quote in content
+            for content in authorized.get(item.source_id, [])
+        ):
             return FALLBACK_REPLY
 
-        quote = match.group("quote")
-        source_id = match.group("source_id")
-
-        if not 6 <= len(quote) <= 320:
-            return FALLBACK_REPLY
-
-        contents = authorized.get(source_id, [])
-
-        # 현재 승인된 원문과 다시 비교합니다.
-        if not any(quote in content for content in contents):
-            return FALLBACK_REPLY
-
-        verified_quotes.append(quote)
-
-        if source_id not in observed_source_ids:
-            observed_source_ids.append(source_id)
-
-    # 응답에 포함된 출처와 실제 인용 출처가 일치해야 합니다.
-    if tuple(observed_source_ids) != reply.source_ids:
-        return FALLBACK_REPLY
+        verified_quotes.append(item.quote)
 
     if evidence_opener is not None:
         opener = evidence_opener

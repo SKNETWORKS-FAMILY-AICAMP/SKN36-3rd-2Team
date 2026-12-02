@@ -1,7 +1,6 @@
 """Issue #23 - 접근 권한을 유지하는 NPC 대화 컨텍스트."""
 
 import json
-import re
 from collections.abc import Sequence
 from dataclasses import replace
 
@@ -21,9 +20,12 @@ MAX_HISTORY_TURNS = 4
 MAX_HISTORY_QUESTION_CHARS = 400
 MAX_HISTORY_REPLY_CHARS = 1500
 
-REPLY_HEADER = "제가 확인한 자료에는 이렇게 나와 있어요."
+from crimescene.chat.npc_verified_quotes import (
+    LEGACY_HEADER as REPLY_HEADER,
+    QUOTE_PATTERN as QUOTE_LINE,
+    parse_canonical_quotes,
+)
 
-QUOTE_LINE = re.compile(r"“(?P<quote>.+)” \(근거: (?P<source_id>[^)]+)\)")
 
 HISTORY_RULES = """
 [이전 대화 사용 규칙]
@@ -52,47 +54,27 @@ def _revalidate_previous_reply(
     if len(exchange.npc_message) > MAX_HISTORY_REPLY_CHARS:
         return None
 
-    lines = exchange.npc_message.splitlines()
+    quotes = parse_canonical_quotes(
+        exchange.npc_message,
+        exchange.source_ids,
+    )
 
-    if not 2 <= len(lines) <= 4:
+    if quotes is None:
         return None
 
-    if lines[0] != REPLY_HEADER:
-        return None
-
-    source_contents: dict[str, list[str]] = {}
+    source_contents = {}
 
     for item in context.items:
         source_contents.setdefault(
-            item.source_id,
-            [],
+            item.source_id, []
         ).append(item.content)
 
-    observed_source_ids: list[str] = []
-
-    for line in lines[1:]:
-        match = QUOTE_LINE.fullmatch(line)
-
-        if match is None:
+    for item in quotes:
+        if not any(
+            item.quote in content
+            for content in source_contents.get(item.source_id, [])
+        ):
             return None
-
-        quote = match.group("quote")
-        source_id = match.group("source_id")
-
-        if not 6 <= len(quote) <= 320:
-            return None
-
-        contents = source_contents.get(source_id, [])
-
-        # 현재 승인된 원문에서 다시 확인되는 인용만 허용한다.
-        if not any(quote in content for content in contents):
-            return None
-
-        if source_id not in observed_source_ids:
-            observed_source_ids.append(source_id)
-
-    if tuple(observed_source_ids) != exchange.source_ids:
-        return None
 
     return exchange.npc_message
 

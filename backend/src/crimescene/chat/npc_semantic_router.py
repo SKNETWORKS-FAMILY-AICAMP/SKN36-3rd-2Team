@@ -433,6 +433,20 @@ def classify_semantic_route(
             )
             return route
 
+    if fast_path_enabled() and history_question_allowed(question):
+        from crimescene.chat.npc_dialogue_intent import (
+            NPCDialogueIntent,
+            classify_npc_dialogue_intent,
+        )
+
+        if classify_npc_dialogue_intent(question) is NPCDialogueIntent.IDENTITY:
+            logger.info("NPC_INVESTIGATION_FAST_PATH=IDENTITY")
+            return SemanticRoute.IDENTITY
+
+        if VICTIM_RELATION_ANCHOR.fullmatch(question):
+            logger.info("NPC_INVESTIGATION_FAST_PATH=RELATIONSHIP")
+            return SemanticRoute.RELATIONSHIP
+
     payload = json.dumps(
         {
             "question": question,
@@ -451,7 +465,11 @@ def classify_semantic_route(
 
         route = SemanticRoute(raw.strip())
 
-    except (LLMProviderError, ValueError, AttributeError):
+    except (LLMProviderError, ValueError, AttributeError) as exc:
+        logger.warning(
+            "NPC_SEMANTIC_FAILURE kind=%s",
+            type(exc).__name__,
+        )
         # 분류 실패를 사건 정보 공개의 근거로 사용하지 않는다.
         return SemanticRoute.BLOCKED
 

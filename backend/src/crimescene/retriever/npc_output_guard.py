@@ -5,6 +5,11 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from crimescene.chat.npc_verified_quotes import (
+    is_renderable_quote,
+    is_renderable_source_id,
+)
+
 from crimescene.retriever.authorized_multisource_context import (
     AuthorizedMultisourceContext,
 )
@@ -136,6 +141,12 @@ def _is_plan_bound_to_context(
     if not context.items:
         return False
 
+    if (
+        plan.authorized_context is not None
+        and plan.authorized_context != context
+    ):
+        return False
+
     if len(plan.messages) != 2:
         return False
 
@@ -154,7 +165,10 @@ def _is_plan_bound_to_context(
         return False
 
     try:
-        payload = json.loads(user_message["content"])
+        payload = json.loads(
+            user_message["content"],
+            object_pairs_hook=_reject_duplicate_json_keys,
+        )
     except (ValueError, TypeError, RecursionError):
         return False
 
@@ -177,24 +191,11 @@ def _is_plan_bound_to_context(
 
 
 def _is_renderable_quote(quote: str) -> bool:
-    """Keep the existing single-line canonical quote contract."""
-
-    return (
-        quote.splitlines() == [quote]
-        and "(근거:" not in quote
-        and "제가 확인한 자료에는 이렇게 나와 있어요." not in quote
-    )
+    return is_renderable_quote(quote)
 
 
 def _is_renderable_source_id(source_id: str) -> bool:
-    """Reject identifiers that break canonical source delimiters."""
-
-    return (
-        bool(source_id)
-        and source_id.splitlines() == [source_id]
-        and ")" not in source_id
-        and "(근거:" not in source_id
-    )
+    return is_renderable_source_id(source_id)
 
 
 def _verify_quotes(

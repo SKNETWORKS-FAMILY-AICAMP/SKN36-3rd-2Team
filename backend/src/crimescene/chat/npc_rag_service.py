@@ -263,6 +263,7 @@ def prepare_npc_chat_rag(
     # Only the search query is expanded.
     # The original player question remains the LLM input.
     search_question = question
+    vector_query = None
 
     if (
         use_memory_context
@@ -279,12 +280,18 @@ def prepare_npc_chat_rag(
             current_revision=state.revision,
         )
 
-        try:
-            search_question = _validate_query(expanded_question)
-        except ValueError:
-            search_question = question
+        # Memory expands retrieval only, not graph scope.
+        if expanded_question.endswith(" " + question):
+            anchor = expanded_question[:-(len(question) + 1)]
 
-    vector_query = None
+            candidate = f"{question} {anchor}"
+
+            if (
+                1 <= len(anchor) <= 200
+                and len(candidate) <= 4000
+                and not any(ord(c) < 32 for c in anchor)
+            ):
+                vector_query = candidate
 
     if semantic_vector_suffix:
         if (
@@ -303,7 +310,10 @@ def prepare_npc_chat_rag(
         # 원래 질문과 접근 정책은 유지하고
         # 벡터 검색에만 문맥을 추가한다.
         search_question = question
-        vector_query = f"{question} {semantic_vector_suffix}"
+        candidate = f"{question} {semantic_vector_suffix}"
+
+        if len(candidate) <= 4000:
+            vector_query = candidate
 
     if evidence_dialogue is not None:
         expanded = build_evidence_search_query(

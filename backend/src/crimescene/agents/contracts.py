@@ -5,7 +5,7 @@ Python 3.13 / Pydantic 2.14
 """
 
 from enum import StrEnum
-from typing import Protocol, Self
+from typing import Annotated, Protocol, Self
 
 from pydantic import (
     BaseModel,
@@ -41,6 +41,20 @@ class AgentRequest(BaseModel):
         pattern=r"^E(?:0[1-9]|[12][0-9]|30)$",
     )
 
+    presented_evidence_ids: tuple[
+        Annotated[
+            str,
+            Field(pattern=r"^E(?:0[1-9]|[12][0-9]|30)$"),
+        ],
+        ...
+    ] = Field(default=(), max_length=2)
+
+    @property
+    def evidence_ids(self) -> tuple[str, ...]:
+        if self.presented_evidence_id is not None:
+            return (self.presented_evidence_id,)
+        return self.presented_evidence_ids
+
     @field_validator("message")
     @classmethod
     def validate_message(cls, value: str) -> str:
@@ -53,11 +67,24 @@ class AgentRequest(BaseModel):
     def validate_evidence(self) -> Self:
         if (
             self.agent_type != AgentType.NPC
-            and self.presented_evidence_id is not None
+            and self.evidence_ids
         ):
             raise ValueError(
                 "증거 제시는 NPC Agent에서만 허용됩니다."
             )
+        if (
+            self.presented_evidence_id is not None
+            and self.presented_evidence_ids
+        ):
+            raise ValueError("Ambiguous evidence presentation")
+
+        ids = self.presented_evidence_ids
+
+        if ids and (
+            len(ids) != 2 or len(set(ids)) != 2
+        ):
+            raise ValueError("Two distinct evidence IDs required")
+
         return self
 
 

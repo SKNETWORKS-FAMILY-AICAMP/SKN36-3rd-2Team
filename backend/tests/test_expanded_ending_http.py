@@ -693,6 +693,44 @@ def test_real_private_ending_image_delivery(
     assert repository.load_state(sid) == before
 
 
+def prepare_e30_contact(runtime, *, contact=True):
+    """Prepare an isolated consent API fixture."""
+
+    from crimescene.scenario.e30_contact import (
+        CONTACT_REQUEST_FLAG,
+        REQUIRED_INFERENCE,
+    )
+
+    prepare(runtime)
+
+    _, _, repository, sid, _ = runtime
+    before = repository.load_state(sid)
+
+    flags = set(before.flags)
+    flags.add(REQUIRED_INFERENCE)
+
+    if contact:
+        flags.add(CONTACT_REQUEST_FLAG)
+
+    updated = GameState.model_validate({
+        **before.model_dump(),
+        "unlocked_characters": sorted(
+            set(before.unlocked_characters) | {"C08"}
+        ),
+        "presented": {
+            **before.presented,
+            "C08": ["E14", "E18"],
+        },
+        "flags": sorted(flags),
+        "revision": before.revision + 1,
+    })
+
+    repository.commit_state(
+        expected_state=before,
+        updated_state=updated,
+    )
+
+
 # Issue #192 - E30 player consent
 
 # Issue #210 - Verify both consent endpoints.
@@ -708,7 +746,7 @@ def consent_path(request):
 def test_e30_consent_unapproved_by_default(runtime, consent_path):
     app, client, repository, sid, _ = runtime
 
-    prepare(runtime)
+    prepare_e30_contact(runtime)
 
     before = repository.load_state(sid)
 
@@ -733,7 +771,7 @@ def test_e30_consent_unapproved_by_default(runtime, consent_path):
 def test_e30_consent_records_player_choice_only(runtime, consent_path):
     app, client, repository, sid, _ = runtime
 
-    prepare(runtime)
+    prepare_e30_contact(runtime)
 
     # Synthetic approval provider for isolated integration testing.
     app.state.e30_approval_check = lambda state: True
@@ -826,7 +864,7 @@ def test_e30_consent_requires_explicit_boolean(
 ):
     app, client, repository, sid, _ = runtime
 
-    prepare(runtime)
+    prepare_e30_contact(runtime)
 
     app.state.e30_approval_check = lambda state: True
 
@@ -847,7 +885,7 @@ def test_e30_consent_requires_explicit_boolean(
 def test_e30_consent_rejects_stale_revision(runtime, consent_path):
     app, client, repository, sid, _ = runtime
 
-    prepare(runtime)
+    prepare_e30_contact(runtime)
 
     app.state.e30_approval_check = lambda state: True
 
@@ -868,7 +906,7 @@ def test_e30_consent_rejects_stale_revision(runtime, consent_path):
 def test_e30_consent_rejects_other_session(runtime, consent_path):
     app, _, repository, sid, _ = runtime
 
-    prepare(runtime)
+    prepare_e30_contact(runtime)
 
     app.state.e30_approval_check = lambda state: True
 
@@ -893,7 +931,7 @@ def test_e30_consent_rejects_other_session(runtime, consent_path):
 def test_e30_consent_approval_failure_is_fail_closed(runtime, consent_path):
     app, client, repository, sid, _ = runtime
 
-    prepare(runtime)
+    prepare_e30_contact(runtime)
 
     def unavailable(state):
         raise RuntimeError("Synthetic approval service failure")
@@ -954,7 +992,7 @@ def test_e30_consent_cross_endpoint_idempotency(
 ):
     app, client, repository, sid, _ = runtime
 
-    prepare(runtime)
+    prepare_e30_contact(runtime)
     app.state.e30_approval_check = lambda state: True
 
     before = repository.load_state(sid)
@@ -1008,3 +1046,351 @@ def test_e30_consent_cross_endpoint_idempotency(
     assert after.document_grants == before.document_grants
     assert after.queued_story_events == before.queued_story_events
     assert "E30" not in after.evidence
+
+
+
+def test_e30_separate_presentations_cannot_grant_consent(
+    runtime,
+    consent_path,
+):
+    app, client, repository, sid, _ = runtime
+
+    prepare_e30_contact(runtime, contact=False)
+
+    app.state.e30_approval_check = lambda _: True
+
+    before = repository.load_state(sid)
+
+    response = client.get(f"/api/games/{sid}")
+
+    assert response.status_code == 200
+    assert response.json()["e30ConsentAvailable"] is False
+
+    response = client.post(
+        f"/api/games/{sid}/{consent_path}",
+        json={
+            "expectedRevision": before.revision,
+            "consent": True,
+        },
+    )
+
+    assert response.status_code == 409
+    assert repository.load_state(sid) == before
+
+
+def prepare_issue305_protected_http(runtime):
+    app, client, repository, sid, rules = runtime
+
+    prepare_e30_contact(runtime)
+
+    rules["E30"] = rules["E30"].model_copy(
+        update={"holder": "C08", "score": 3}
+    )
+
+    app.state.e30_approval_check = lambda state: True
+
+    before = repository.load_state(sid)
+
+    response = client.post(
+        f"/api/games/{sid}/consent",
+        json={
+            "expectedRevision": before.revision,
+            "consent": True,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+
+    with repository._connect() as db:
+        db.execute(
+            """
+            UPDATE npc_sessions
+            SET active_character_id = ?
+            WHERE session_id = ?
+            """,
+            ("C08", sid),
+        )
+
+    return repository.load_state(sid)
+
+
+def test_issue305_protected_http_lifecycle(runtime):
+    app, client, repository, sid, rules = runtime
+
+    before = prepare_issue305_protected_http(runtime)
+
+    base = f"/api/games/{sid}/evidence"
+
+    assert client.get(f"{base}/E30").status_code == 404
+
+    assert client.post(
+        f"{base}/E30/collect"
+    ).status_code == 422
+
+    assert repository.load_state(sid) == before
+
+    app.state.e30_subject_approval_check = lambda state: True
+
+    calls = []
+
+    def load_content(state):
+        calls.append(state.revision)
+        return "Synthetic title", "SYNTHETIC PRIVATE TESTIMONY"
+
+    app.state.e30_protected_content_loader = load_content
+
+    response = client.get(f"{base}/available")
+
+    assert response.status_code == 200, response.text
+
+    assert "E30" in {
+        item["evidenceId"]
+        for item in response.json()["items"]
+    }
+
+    assert repository.load_state(sid) == before
+
+    assert client.get(f"{base}/E30").status_code == 404
+    assert calls == []
+
+    response = client.post(f"{base}/E30/collect")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["created"] is True
+
+    acquired = repository.load_state(sid)
+
+    assert acquired.revision == before.revision + 1
+    assert acquired.score == before.score + 3
+    assert acquired.evidence["E30"].stage == "found"
+    assert "consent_and_safety_verified" in acquired.flags
+
+    response = client.get(f"{base}/E30")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["body"] == "SYNTHETIC PRIVATE TESTIMONY"
+    assert response.headers["cache-control"] == "private, no-store"
+
+    response = client.post(f"{base}/E30/collect")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["created"] is False
+    assert repository.load_state(sid) == acquired
+
+    app.state.e30_subject_approval_check = lambda state: False
+
+    response = client.get(f"{base}/E30")
+
+    assert response.status_code == 404
+    assert "SYNTHETIC PRIVATE TESTIMONY" not in response.text
+    assert len(calls) == 1
+
+
+def test_issue305_protected_npc_selection_race(runtime):
+    app, client, repository, sid, _ = runtime
+
+    before = prepare_issue305_protected_http(runtime)
+
+    def approve_with_selection_change(state):
+        with repository._connect() as db:
+            db.execute(
+                """
+                UPDATE npc_sessions
+                SET active_character_id = ?
+                WHERE session_id = ?
+                """,
+                ("C01", sid),
+            )
+
+        return True
+
+    app.state.e30_subject_approval_check = (
+        approve_with_selection_change
+    )
+
+    response = client.post(
+        f"/api/games/{sid}/evidence/E30/collect"
+    )
+
+    assert response.status_code == 409, response.text
+
+    after = repository.load_state(sid)
+
+    assert after == before
+    assert "E30" not in after.evidence
+    assert "consent_and_safety_verified" not in after.flags
+
+
+def test_issue305_story_event_rollback(runtime):
+    app, client, repository, sid, _ = runtime
+
+    before = prepare_issue305_protected_http(runtime)
+
+    app.state.e30_subject_approval_check = lambda state: True
+
+    # Invalid story event configuration must prevent persistence.
+    app.state.story_event_bindings = object()
+    app.state.story_event_conditions = {}
+
+    response = client.post(
+        f"/api/games/{sid}/evidence/E30/collect"
+    )
+
+    assert response.status_code == 503, response.text
+    assert repository.load_state(sid) == before
+
+
+def test_issue305_protected_content_loader_failure(runtime):
+    app, client, repository, sid, _ = runtime
+
+    prepare_issue305_protected_http(runtime)
+
+    app.state.e30_subject_approval_check = lambda state: True
+
+    base = f"/api/games/{sid}/evidence/E30"
+
+    response = client.post(f"{base}/collect")
+    assert response.status_code == 200, response.text
+
+    before = repository.load_state(sid)
+
+    def unavailable(state):
+        raise RuntimeError("Synthetic content service failure")
+
+    for loader in (
+        None,
+        unavailable,
+        lambda state: None,
+        lambda state: ("", ""),
+        lambda state: ("Invalid", 123),
+    ):
+        app.state.e30_protected_content_loader = loader
+
+        response = client.get(base)
+
+        assert response.status_code == 404
+        assert repository.load_state(sid) == before
+
+
+def test_issue305_protected_cross_session_access(runtime):
+    app, client, repository, sid, _ = runtime
+
+    prepare_issue305_protected_http(runtime)
+
+    app.state.e30_subject_approval_check = lambda state: True
+
+    app.state.e30_protected_content_loader = (
+        lambda state: ("Synthetic", "PRIVATE TESTIMONY")
+    )
+
+    base = f"/api/games/{sid}/evidence/E30"
+
+    response = client.post(f"{base}/collect")
+    assert response.status_code == 200, response.text
+
+    before = repository.load_state(sid)
+
+    with TestClient(app) as unauthorized:
+        response = unauthorized.get(base)
+
+        assert response.status_code == 404
+        assert "PRIVATE TESTIMONY" not in response.text
+
+        response = unauthorized.post(f"{base}/collect")
+
+        assert response.status_code == 404
+
+    assert repository.load_state(sid) == before
+
+
+def test_issue305_consent_review_rotation(runtime):
+    app, client, repository, sid, _ = runtime
+
+    app.state.e30_consent_review_key = "a" * 64
+
+    before = prepare_issue305_protected_http(runtime)
+
+    assert before.e30_player_consent is True
+    assert before.e30_consent_review_key == "a" * 64
+
+    app.state.e30_subject_approval_check = lambda state: True
+
+    app.state.e30_protected_content_loader = (
+        lambda state: ("Synthetic", "PRIVATE TESTIMONY")
+    )
+
+    base = f"/api/games/{sid}"
+
+    # Rotate the approved consent version.
+    app.state.e30_consent_review_key = "b" * 64
+
+    response = client.get(base)
+
+    assert response.status_code == 200
+    assert response.json()["e30ConsentGranted"] is False
+    assert response.json()["e30ConsentAvailable"] is True
+
+    response = client.post(
+        f"{base}/evidence/E30/collect"
+    )
+
+    assert response.status_code == 403, response.text
+    assert repository.load_state(sid) == before
+
+    # Record fresh consent for the current review.
+    response = client.post(
+        f"{base}/consent",
+        json={
+            "expectedRevision": before.revision,
+            "consent": True,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+
+    renewed = repository.load_state(sid)
+
+    assert renewed.e30_consent_review_key == "b" * 64
+    assert renewed.revision == before.revision + 1
+    assert renewed.score == before.score
+    assert renewed.evidence == before.evidence
+
+    response = client.post(
+        f"{base}/evidence/E30/collect"
+    )
+
+    assert response.status_code == 200, response.text
+
+    response = client.get(f"{base}/evidence/E30")
+
+    assert response.status_code == 200
+
+    acquired = repository.load_state(sid)
+
+    # Old consent cannot disclose newly approved content.
+    app.state.e30_consent_review_key = "c" * 64
+
+    response = client.get(f"{base}/evidence/E30")
+
+    assert response.status_code == 404
+    assert "PRIVATE TESTIMONY" not in response.text
+    assert repository.load_state(sid) == acquired
+
+
+def test_issue305_legacy_unbound_consent_denied(runtime):
+    app, client, repository, sid, _ = runtime
+
+    before = prepare_issue305_protected_http(runtime)
+
+    assert before.e30_player_consent is True
+    assert before.e30_consent_review_key is None
+
+    app.state.e30_consent_review_key = "a" * 64
+    app.state.e30_subject_approval_check = lambda state: True
+
+    response = client.post(
+        f"/api/games/{sid}/evidence/E30/collect"
+    )
+
+    assert response.status_code == 403, response.text
+    assert repository.load_state(sid) == before

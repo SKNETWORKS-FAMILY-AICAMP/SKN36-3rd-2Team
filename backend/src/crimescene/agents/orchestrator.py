@@ -120,9 +120,16 @@ class AgentOrchestrator:
         ):
             raise PermissionError("유효하지 않은 증거 수집 상태입니다.")
 
-        evidence_id = request.presented_evidence_id
+        if (
+            request.presented_evidence_ids
+            and state.content_version != "case001_1120"
+        ):
+            raise PermissionError("Pair presentation unavailable")
 
-        if evidence_id is not None and evidence_id not in state.evidence:
+        if any(
+            eid not in state.evidence
+            for eid in request.evidence_ids
+        ):
             raise PermissionError("수집하지 않은 증거입니다.")
 
         # 5. 등록된 Agent만 실행

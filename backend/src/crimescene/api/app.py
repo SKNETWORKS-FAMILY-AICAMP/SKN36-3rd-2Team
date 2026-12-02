@@ -8,12 +8,23 @@ import secrets
 from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
+from crimescene.scenario.e30_acquisition import (
+    acquire_protected_testimony,
+)
+
+from crimescene.api.e30_protected_runtime import (
+    can_read_protected_testimony,
+)
+
 from crimescene.api.e30_consent_service import (
+    bind_e30_subject_approval,
+    is_e30_consent_current,
     E30ConsentRequest,
     e30_consent_available,
     grant_e30_player_consent,
@@ -28,7 +39,13 @@ from crimescene.api.ending_image_service import (
 )
 from mcp.server import MCPServer
 from neo4j.exceptions import Neo4jError, ServiceUnavailable, SessionExpired
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from crimescene.agents.contracts import (
     AgentContext,
@@ -203,6 +220,59 @@ class ChatRequest(BaseModel):
         default=None,
         pattern=r"^E(?:0[1-9]|[12][0-9]|30)$",
     )
+
+    evidenceIds: list[
+        Annotated[
+            str,
+            Field(pattern=r"^E(?:0[1-9]|[12][0-9]|30)$"),
+        ]
+    ] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=2,
+    )
+
+    note: str | None = Field(
+        default=None,
+        max_length=MAX_PLAYER_QUESTION_LENGTH,
+    )
+
+    @property
+    def normalized_evidence_ids(self) -> tuple[str, ...]:
+        if self.presentedEvidenceId is not None:
+            return (self.presentedEvidenceId,)
+
+        return tuple(self.evidenceIds or ())
+
+    @property
+    def dialogue_question(self) -> str:
+        note = (self.note or "").strip()
+
+        if not note:
+            return self.question
+
+        return f"{self.question}\\nNote: {note}"
+
+    @model_validator(mode="after")
+    def validate_presentation(self):
+        if (
+            self.presentedEvidenceId is not None
+            and self.evidenceIds is not None
+        ):
+            raise ValueError("Ambiguous evidence presentation")
+
+        ids = self.normalized_evidence_ids
+
+        if len(ids) != len(set(ids)):
+            raise ValueError("Duplicate evidence IDs")
+
+        if (self.note or "").strip() and not ids:
+            raise ValueError("Evidence required for note")
+
+        if len(self.dialogue_question) > MAX_PLAYER_QUESTION_LENGTH:
+            raise ValueError("Question and note too long")
+
+        return self
 
     @field_validator("question")
     @classmethod
@@ -729,9 +799,8 @@ def create_app(
             unlockedChapters=list(state.unlocked_chapters),
             e30ConsentAvailable=e30_consent_available(
                 state,
-                getattr(app.state, "e30_approval_check", None),
-            ),
-            e30ConsentGranted=state.e30_player_consent,
+                getattr(app.state, "e30_approval_check", None), review_key=getattr(app.state, "e30_consent_review_key", None)),
+            e30ConsentGranted=is_e30_consent_current(state, getattr(app.state, "e30_consent_review_key", None)),
         )
 
     # ========================================================
@@ -1478,26 +1547,36 @@ def create_app(
                 detail="NPC 선택 상태가 올바르지 않습니다.",
             )
 
+        evidence_ids = body.normalized_evidence_ids
+
+        if (
+            state.content_version != "case001_1120"
+            and len(evidence_ids) > 1
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Pair presentation unavailable for this version",
+            )
+
         if (
             state.content_version == "case001_v7_1"
-            and body.presentedEvidenceId is not None
-            and int(body.presentedEvidenceId[1:]) > 10
+            and any(int(eid[1:]) > 10 for eid in evidence_ids)
         ):
             raise HTTPException(
                 status_code=422,
                 detail="Invalid evidence ID for this version",
             )
 
-        if (
-            body.presentedEvidenceId is not None
-            and body.presentedEvidenceId not in state.evidence
+        if any(
+            eid not in state.evidence
+            or state.evidence[eid].stage not in {"found", "resolved"}
+            for eid in evidence_ids
         ):
             raise HTTPException(
                 status_code=403,
-                detail="수집하지 않은 증거입니다.",
+                detail="Evidence not collected",
             )
 
-        # 서버의 실제 RAG 리소스가 연결되지 않았다면 실행하지 않습니다.
         live_resources = getattr(
             request.app.state, "dialogue_resources", dialogue_resources
         )
@@ -1525,10 +1604,32 @@ def create_app(
         )
         agent_request = AgentRequest(
             agent_type=AgentType.NPC,
-            message=body.question,
-            presented_evidence_id=body.presentedEvidenceId,
+            message=body.dialogue_question,
+            presented_evidence_id=(
+                evidence_ids[0]
+                if len(evidence_ids) == 1
+                else None
+            ),
+            **(
+                {"presented_evidence_ids": evidence_ids}
+                if len(evidence_ids) == 2
+                else {}
+            ),
         )
+        contact_options = {}
+
+        if len(evidence_ids) == 2:
+            approval = getattr(
+                request.app.state,
+                "e30_approval_check",
+                None,
+            )
+
+            if callable(approval):
+                contact_options["e30_contact_approval"] = approval
+
         npc_agent = NPCAgent(
+            **contact_options,
             repository=repository,
             resources=live_resources,
             policies=live_policies,
@@ -1652,12 +1753,23 @@ def create_app(
         ]
 
         if result.presentation_created:
-            events.append(
-                {
-                    "type": "EVIDENCE_PRESENTED",
-                    "evidenceId": body.presentedEvidenceId,
-                }
+            previously_presented = set(
+                state.presented.get(result.turn.character_id, [])
             )
+
+            currently_presented = set(
+                result.state.presented.get(result.turn.character_id, [])
+            )
+
+            for eid in evidence_ids:
+                if (
+                    eid in currently_presented
+                    and eid not in previously_presented
+                ):
+                    events.append({
+                        "type": "EVIDENCE_PRESENTED",
+                        "evidenceId": eid,
+                    })
 
         if result.disclosed_card_ids:
             events.append({"type": "KNOWLEDGE_UPDATED"})
@@ -1708,8 +1820,7 @@ def create_app(
                 request.app.state,
                 "e30_approval_check",
                 None,
-            ),
-        )
+            ), review_key=getattr(app.state, "e30_consent_review_key", None))
 
         if updated != state:
             try:
@@ -1750,6 +1861,105 @@ def create_app(
         ):
             raise HTTPException(
                 status_code=409, detail="조사 단계에서만 증거를 수집할 수 있습니다."
+            )
+
+        # Protected acquisition must bypass the generic collection engine.
+        if evidence_id == "E30":
+            headers = {"Cache-Control": "private, no-store"}
+
+            subject_approval = bind_e30_subject_approval(getattr(
+                request.app.state,
+                "e30_subject_approval_check",
+                None,
+            ), getattr(app.state, "e30_consent_review_key", None))
+
+            if (
+                state.content_version != "case001_1120"
+                or not callable(subject_approval)
+            ):
+                raise HTTPException(
+                    422,
+                    "Invalid evidence ID",
+                    headers=headers,
+                )
+
+            selection = repository.load_selection(session_id)
+
+            if selection is None or selection[1] != state.revision:
+                raise HTTPException(
+                    409,
+                    "Game state changed",
+                    headers=headers,
+                )
+
+            if selection[0] != "C08":
+                raise HTTPException(
+                    403,
+                    "Evidence unavailable",
+                    headers=headers,
+                )
+
+            try:
+                result = acquire_protected_testimony(
+                    state,
+                    expected_revision=state.revision,
+                    evidence_rules=get_evidence_rules(request),
+                    subject_approval_check=subject_approval,
+                )
+
+                updated = state
+
+                if result.created:
+                    # Stage approved story events before atomic persistence.
+                    staged = stage_game_story_events(result.state)
+
+                    updated = repository.commit_state(
+                        expected_state=state,
+                        updated_state=staged,
+                        expected_active_character_id="C08",
+                    )
+
+            except ContentServiceError:
+                raise HTTPException(
+                    503,
+                    "Story event unavailable",
+                    headers=headers,
+                ) from None
+
+            except PermissionError:
+                raise HTTPException(
+                    403,
+                    "Evidence unavailable",
+                    headers=headers,
+                ) from None
+
+            except ValueError:
+                raise HTTPException(
+                    409,
+                    "Game state changed",
+                    headers=headers,
+                ) from None
+
+            events = []
+
+            if result.created:
+                events.append({
+                    "type": "EVIDENCE_COLLECTED",
+                    "evidenceId": evidence_id,
+                })
+
+            response = EvidenceCollectResponse(
+                evidenceId=evidence_id,
+                created=result.created,
+                collectedCount=result.progress.collected_count,
+                totalCount=result.progress.total_count,
+                newlyUnlockedCharacters=[],
+                game=game_response(updated, events=events),
+            )
+
+            return JSONResponse(
+                content=response.model_dump(mode="json"),
+                headers=headers,
             )
 
         # Only server-registered acquisition routes are accepted.
@@ -1979,13 +2189,64 @@ def create_app(
         resources = getattr(request.app.state, "dialogue_resources", dialogue_resources)
         policy_ids = getattr(request.app.state, "acquisition_policy_ids", None)
         evaluator = getattr(request.app.state, "acquisition_evaluator", None)
+        protected_items = []
+
+        subject_approval = bind_e30_subject_approval(getattr(
+            request.app.state,
+            "e30_subject_approval_check",
+            None,
+        ), getattr(app.state, "e30_consent_review_key", None))
+
+        rules = getattr(resources, "evidence_rules", None)
+
+        if (
+            state.content_version == "case001_1120"
+            and active_npc == "C08"
+            and "E30" not in state.evidence
+            and isinstance(rules, Mapping)
+            and callable(subject_approval)
+        ):
+            try:
+                candidate = acquire_protected_testimony(
+                    state,
+                    expected_revision=state.revision,
+                    evidence_rules=rules,
+                    subject_approval_check=subject_approval,
+                )
+            except (PermissionError, ValueError, TypeError):
+                candidate = None
+
+            if candidate is not None and candidate.created:
+                rule = rules["E30"]
+
+                protected_items.append(
+                    EvidenceAvailableItemResponse(
+                        evidenceId="E30",
+                        name=rule.name,
+                        score=rule.score,
+                    )
+                )
+
         if resources is None or not policy_ids or evaluator is None:
+            if protected_items:
+                result = EvidenceAvailableResponse(
+                    items=protected_items,
+                )
+
+                return JSONResponse(
+                    content=result.model_dump(mode="json"),
+                    headers={"Cache-Control": "private, no-store"},
+                )
+
             raise HTTPException(
                 status_code=503, detail="증거 수집 엔진이 준비되지 않았습니다."
             )
 
         items = []
         for evidence_id, policy_id in sorted(policy_ids.items()):
+            if evidence_id == "E30":
+                continue
+
             rule = resources.evidence_rules.get(evidence_id)
             if (
                 rule is None
@@ -2002,7 +2263,14 @@ def create_app(
                     evidenceId=evidence_id, name=rule.name, score=rule.score
                 )
             )
-        return EvidenceAvailableResponse(items=items)
+        items.extend(protected_items)
+
+        result = EvidenceAvailableResponse(items=items)
+
+        return JSONResponse(
+            content=result.model_dump(mode="json"),
+            headers={"Cache-Control": "private, no-store"},
+        )
 
     @app.get(
         "/api/games/{session_id}/evidence/{evidence_id}",
@@ -2018,7 +2286,11 @@ def create_app(
         evidence_state = state.evidence.get(evidence_id)
         # 404 for unrevealed items: do not expose their existence or metadata.
         if evidence_state is None or evidence_state.stage not in {"found", "resolved"}:
-            raise HTTPException(status_code=404, detail="증거를 찾을 수 없습니다.")
+            raise HTTPException(
+                status_code=404,
+                detail="??? ?? ? ????.",
+                headers={"Cache-Control": "private, no-store"},
+            )
         rule = get_evidence_rules(request).get(evidence_id)
         if rule is None:
             raise HTTPException(
@@ -2030,7 +2302,75 @@ def create_app(
             dialogue_resources,
         )
 
-        if evidence_id == "E30" or (
+        if evidence_id == "E30":
+            headers = {"Cache-Control": "private, no-store"}
+
+            approval = bind_e30_subject_approval(getattr(
+                request.app.state,
+                "e30_subject_approval_check",
+                None,
+            ), getattr(app.state, "e30_consent_review_key", None))
+
+            loader = getattr(
+                request.app.state,
+                "e30_protected_content_loader",
+                None,
+            )
+
+            if (
+                not can_read_protected_testimony(state, approval)
+                or not callable(loader)
+            ):
+                raise HTTPException(
+                    404,
+                    "Evidence unavailable",
+                    headers=headers,
+                )
+
+            try:
+                content = loader(state)
+            except Exception:
+                content = None
+
+            if (
+                not isinstance(content, tuple)
+                or len(content) != 2
+                or any(
+                    not isinstance(value, str) or not value.strip()
+                    for value in content
+                )
+            ):
+                raise HTTPException(
+                    404,
+                    "Evidence unavailable",
+                    headers=headers,
+                )
+
+            title, body = content
+
+            result = EvidenceDetailResponse(
+                id=evidence_id,
+                title=rule.name,
+                body=body,
+                holderId=rule.holder,
+                acquiredBy=None,
+                confirmedRelations=[],
+                documents=[
+                    EvidenceDocumentResponse(
+                        id="SC-0405",
+                        label="?? ??",
+                        title=title,
+                        body=body,
+                    )
+                ],
+            )
+
+            return JSONResponse(
+                content=result.model_dump(mode="json"),
+                headers=headers,
+            )
+
+        if (
             evidence_id == "E26"
             and getattr(
                 request.app.state,

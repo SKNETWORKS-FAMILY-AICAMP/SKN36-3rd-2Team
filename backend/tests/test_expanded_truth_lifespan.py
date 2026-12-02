@@ -34,7 +34,7 @@ from test_expanded_ending_http import (
 )
 
 
-RELEASE_VERSION = "v9.9.9"
+RELEASE_VERSION = "v0.15.0"
 
 
 @pytest.fixture

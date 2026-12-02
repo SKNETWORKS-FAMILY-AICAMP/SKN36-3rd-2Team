@@ -15,6 +15,11 @@ from crimescene.chat.npc_session import MAX_MESSAGE_LENGTH
 from crimescene.scenario.loaders.unlock_graph_loader import (
     Case001UnlockRules,
 )
+from crimescene.scenario.e30_contact import (
+    approve_contact_route,
+    contact_pair_recipients,
+    is_contact_pair,
+)
 from crimescene.scenario.schemas.access_policy import AccessPolicy
 from crimescene.scenario.schemas.game_state import GameState
 from crimescene.trigger.atomic_dialogue import (
@@ -65,6 +70,7 @@ class NPCAgent:
         npc_acquisition: Callable[..., GameState] | None = None,
         reviewed_dialogue_bindings: tuple[ReviewedDialogueBinding, ...] = (),
         presentation_stage_rules: tuple[PresentationStageRule, ...] = (),
+        e30_contact_approval: Callable[[GameState], bool] | None = None,
     ) -> None:
         if not isinstance(repository, SQLiteCase001Repository):
             raise TypeError("SQLiteCase001Repository가 필요합니다.")
@@ -95,6 +101,7 @@ class NPCAgent:
         self._npc_acquisition = npc_acquisition
         self._reviewed_dialogue_bindings = reviewed_dialogue_bindings
         self._presentation_stage_rules = presentation_stage_rules
+        self._e30_contact_approval = e30_contact_approval
 
     @property
     def agent_type(self) -> AgentType:
@@ -125,7 +132,81 @@ class NPCAgent:
         question = request.message
         evidence_id = request.presented_evidence_id
 
-        if evidence_id is not None:
+        pair_ids = request.presented_evidence_ids
+        pair_options = {}
+
+        if pair_ids:
+            if context.content_version != "case001_1120":
+                raise PermissionError("Pair presentation unavailable")
+
+            recipients = build_case001_recipients(
+                policies=self._policies,
+                npc_cards=self._resources.npc_cards,
+                evidence_rules=self._resources.evidence_rules,
+            )
+
+            contact_route_approved = False
+
+            if is_contact_pair(active_npc, pair_ids):
+                state = self._repository.load_state(
+                    context.session_id
+                )
+
+                if state.revision != context.revision:
+                    raise ValueError("Game state changed")
+
+                contact_route_approved = approve_contact_route(
+                    state,
+                    character_id=active_npc,
+                    evidence_ids=pair_ids,
+                    approval_check=self._e30_contact_approval,
+                )
+
+                recipients = contact_pair_recipients(
+                    state,
+                    character_id=active_npc,
+                    evidence_ids=pair_ids,
+                    recipients=recipients,
+                    approved=contact_route_approved,
+                )
+
+            for eid in pair_ids:
+                if (
+                    eid not in context.collected_evidence_ids
+                    or eid in {"E26", "E30"}
+                    or active_npc not in recipients.get(eid, ())
+                ):
+                    raise PermissionError("Evidence pair denied")
+
+            try:
+                for eid in pair_ids:
+                    question, verified_id = resolve_evidence_reaction(
+                        question,
+                        eid,
+                        active_npc=active_npc,
+                        rules=self._resources.evidence_rules,
+                        authorized_recipients=recipients,
+                        max_length=MAX_MESSAGE_LENGTH,
+                    )
+
+                    if verified_id != eid:
+                        raise PermissionError("Evidence pair denied")
+
+            except ValueError as exc:
+                raise NPCEvidenceReactionError(
+                    "Invalid evidence pair"
+                ) from exc
+
+            pair_options = {
+                "presented_evidence_ids": pair_ids,
+                "expected_revision": context.revision,
+                "expected_character_id": active_npc,
+            }
+
+            if contact_route_approved:
+                pair_options["contact_route_approved"] = True
+
+        elif evidence_id is not None:
             if evidence_id not in context.collected_evidence_ids:
                 raise PermissionError("수집하지 않은 증거입니다.")
 
@@ -180,6 +261,7 @@ class NPCAgent:
             presented_evidence_id=evidence_id,
             flag_config=self._flag_config,
             **stage_options,
+            **pair_options,
         )
 
         if not isinstance(dialogue, Case001DialogueResult):

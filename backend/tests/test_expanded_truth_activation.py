@@ -17,7 +17,7 @@ from test_expanded_case_truth_loader import (
 )
 
 
-RELEASE = "v9.9.9"
+RELEASE = "v0.15.0"
 
 
 @pytest.fixture
@@ -180,3 +180,72 @@ def test_previous_truth_not_reused(activation):
 
     assert activate(activation) is False
     assert not hasattr(app.state, "case_truth")
+
+
+
+@pytest.mark.parametrize(
+    "version, policy, accepted",
+    [
+        ("v0.15.0", "legacy_three_axes", True),
+        ("v0.16.0", "legacy_three_axes", False),
+        ("v0.16.0", "four_axes_v2", True),
+        ("v9.9.9", "four_axes_v2", True),
+    ],
+)
+def test_versioned_proof_policy(
+    activation,
+    synthetic_truth,
+    tmp_path,
+    version,
+    policy,
+    accepted,
+):
+    from copy import deepcopy
+
+    app, manifest, _ = activation
+
+    payload = deepcopy(synthetic_truth)
+    payload["proof_policy"] = policy
+
+    if policy == "four_axes_v2":
+        evidence_ids = {
+            eid
+            for axis in payload["proof_axes"]
+            for option in axis["evidence_options"]
+            for eid in option
+        }
+
+        payload["proof_sources"] = {
+            eid: {
+                "holder": "TEST_HOLDER",
+                "acquisition_route": f"TEST_ROUTE_{eid}",
+                "source_type": "TEST_DOCUMENT",
+            }
+            for eid in evidence_ids
+        }
+
+    path, digest = write_truth(tmp_path, payload)
+
+    manifest["approved_truth"]["release_version"] = version
+    manifest["approved_truth"]["sha256"] = digest
+
+    def activate_version():
+        return configure_expanded_truth(
+            app=app,
+            manifest=manifest,
+            release_version=version,
+            truth_path=path,
+            required=True,
+        )
+
+    if accepted:
+        assert activate_version() is True
+        assert app.state.case_truth.proof_policy == policy
+    else:
+        with pytest.raises(
+            PermissionError,
+            match="Four-axis proof policy required",
+        ):
+            activate_version()
+
+        assert not hasattr(app.state, "case_truth")

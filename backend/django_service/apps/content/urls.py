@@ -91,3 +91,33 @@ urlpatterns += [
         name="internal-e30-consent-review",
     ),
 ]
+
+
+
+from .release_views import InternalE30SubjectReviewView
+
+urlpatterns += [
+    path(
+        "internal/cases/<str:case_id>/releases/"
+        "<str:version>/e30-consent-reviews/"
+        "<str:consent_review_version>/subject-reviews/"
+        "<str:review_version>/",
+        InternalE30SubjectReviewView.as_view(),
+        name="internal-e30-subject-review",
+    ),
+]
+
+
+
+from .release_views import InternalE30ProtectedContentView
+
+urlpatterns += [
+    path(
+        "internal/cases/<str:case_id>/releases/"
+        "<str:version>/e30-consent-reviews/"
+        "<str:consent_review_version>/subject-reviews/"
+        "<str:review_version>/content/",
+        InternalE30ProtectedContentView.as_view(),
+        name="internal-e30-protected-content",
+    ),
+]

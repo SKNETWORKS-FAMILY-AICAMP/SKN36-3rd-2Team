@@ -68,6 +68,18 @@ def load_approved_expanded_truth(
         expected_sha256=approval["sha256"],
     )
 
+    version_parts = tuple(
+        map(int, release_version[1:].split("."))
+    )
+
+    if (
+        version_parts >= (0, 16, 0)
+        and truth.proof_policy != "four_axes_v2"
+    ):
+        raise PermissionError(
+            "Four-axis proof policy required"
+        )
+
     approved_evidence = manifest.get("approved_evidence")
 
     if (

@@ -93,6 +93,11 @@ class GameState(BaseModel):
     # Explicit player consent; not subject consent or safety approval.
     e30_player_consent: bool = False
 
+    e30_consent_review_key: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{64}$",
+    )
+
     # Server-owned event queue. Defaults preserve legacy SQLite saves.
     queued_story_events: list[str] = Field(
         default_factory=list,

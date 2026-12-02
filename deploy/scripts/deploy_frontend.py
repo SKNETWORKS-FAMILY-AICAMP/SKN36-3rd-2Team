@@ -73,17 +73,31 @@ def check_index(expected):
 
 
 def check_release(files):
+    served = 0
+    blocked = 0
+
     for name, data in sorted(files.items()):
         route = "/" if name == "index.html" else "/" + name
+
+        if name.startswith(("assets/evidence/", "assets/ending/")):
+            status, _ = request(route)
+            require(
+                status == 404,
+                f"Protected asset exposed: {name}, HTTP {status}",
+            )
+            blocked += 1
+            continue
 
         status, body = request(route, len(data))
 
         require(
             status == 200 and sha256(body) == sha256(data),
-            f"HTTP integrity failure: {name}",
+            f"HTTP integrity failure: {name}, HTTP {status}",
         )
+        served += 1
 
-    print(f"STATIC HTTP INTEGRITY: {len(files)}/{len(files)} PASS")
+    print(f"STATIC HTTP INTEGRITY: {served}/{served} PASS", flush=True)
+    print(f"PROTECTED ASSET BLOCKING: {blocked}/{blocked} PASS", flush=True)
 
     restricted = (
         "/assets/ending/card_full.webp",

@@ -88,8 +88,11 @@ def activate(btarget, ftarget, previous_b, previous_f, files, backup, protected)
         backend.atomic_link(btarget)
         frontend.atomic_switch(ftarget)
         backend.start_services()
+        print('VERIFYING STATIC RELEASE', flush=True)
         frontend.check_release(files)
+        print('VERIFYING HTTPS ACCESS CONTROL', flush=True)
         check_https()
+        print('VERIFYING PROTECTED STATE', flush=True)
         require(fingerprint() == protected, 'Protected state changed')
     except BaseException as original:
         # SIGTERM must not interrupt recovery a second time.

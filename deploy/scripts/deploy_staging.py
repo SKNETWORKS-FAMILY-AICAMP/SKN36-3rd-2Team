@@ -9,7 +9,6 @@ import signal
 import sqlite3
 import stat
 import tempfile
-import time
 import uuid
 import urllib.error
 import urllib.request
@@ -75,6 +74,12 @@ def write_state(data):
     print('DEPLOYMENT STATUS:', data['status'], flush=True)
 
 
+def check_previous_state(old, run_id):
+    require(old.get('status') not in ('ACTIVATING', 'ROLLBACK_FAILED'),
+            'Unresolved deployment: inspect status.json before retry')
+    require(int(run_id) >= old.get('last_successful_run', 0), 'Stale workflow run')
+
+
 def activate(btarget, ftarget, previous_b, previous_f, files, backup, protected):
     """Any partial stop/switch/start failure enters paired rollback."""
     try:
@@ -110,9 +115,7 @@ def transaction(packages, commit, tree, run_id, attempt):
     backend.secure_directory(STATE, 0)  # root:root 0750; backups below are 0700
     status_path = STATE / 'status.json'
     old = json.loads(status_path.read_text()) if status_path.exists() else {}
-    require(old.get('status') not in ('ACTIVATING', 'ROLLBACK_FAILED'),
-            'Unresolved deployment: inspect status.json before retry')
-    require(int(run_id) >= old.get('last_successful_run', 0), 'Stale workflow run')
+    check_previous_state(old, run_id)
     manifests, contents = {}, {}
     for component, (archive, manifest, digest) in packages.items():
         manifests[component], contents[component] = verify_release(

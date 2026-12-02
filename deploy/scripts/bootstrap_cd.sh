@@ -61,4 +61,3 @@ echo "Bootstrap SSM command: $command"
 aws ssm wait command-executed --command-id "$command" --instance-id "$instance"
 aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" --query '{Status:Status,Code:ResponseCode}'
 echo "Set GitHub repository variable AWS_ACCOUNT_ID=$account; review bootstrap output before triggering dev CI."
-

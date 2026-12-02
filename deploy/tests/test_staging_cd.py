@@ -95,6 +95,30 @@ class TransactionTests(unittest.TestCase):
 
 
 class DatabaseTests(unittest.TestCase):
+    def test_unresolved_deployment_blocks_retry(self):
+        for status in ('ACTIVATING', 'ROLLBACK_FAILED'):
+            with self.assertRaisesRegex(RuntimeError, 'Unresolved'):
+                deploy.check_previous_state({'status': status}, '100')
+
+    def test_stale_run_blocked_but_same_run_retry_allowed(self):
+        state = {'status': 'SUCCEEDED', 'last_successful_run': 100}
+        with self.assertRaisesRegex(RuntimeError, 'Stale'):
+            deploy.check_previous_state(state, '99')
+        deploy.check_previous_state(state, '100')
+
+    def test_django_response_required_in_addition_to_fastapi(self):
+        fastapi = Mock(status=200)
+        fastapi.read.return_value = b'{"status":"ready"}'
+        django = Mock(status=200)
+        django.read.return_value = b'{"status":"ok","service":"django"}'
+        from contextlib import nullcontext
+        opener = Mock()
+        opener.open.side_effect = [nullcontext(fastapi), nullcontext(django)]
+        with patch.object(backend.urllib.request, 'build_opener', return_value=opener), \
+                patch.object(backend, 'service_active', return_value=True):
+            backend.check_health()
+        self.assertEqual(opener.open.call_args.args[0], backend.DJANGO_HEALTH_URL)
+
     def test_sqlite_backup_includes_wal_and_keeps_original(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -219,4 +243,3 @@ class InfrastructureTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-

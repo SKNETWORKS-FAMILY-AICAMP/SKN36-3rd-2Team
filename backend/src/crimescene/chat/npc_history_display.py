@@ -48,8 +48,24 @@ def is_valid_stored_display(
     source_ids: Sequence[str],
     character_id: str,
     display_text: str,
+    *,
+    binding=None,
 ) -> bool:
-    """Allow only canonical content and server-owned NPC openers."""
+    """Validate legacy displays or signed generated dialogue."""
+
+    from crimescene.chat.npc_generative_storage import (
+        is_signed_display,
+        read_signed_display,
+    )
+
+    if is_signed_display(display_text):
+        return read_signed_display(
+            message,
+            source_ids,
+            character_id,
+            display_text,
+            binding=binding,
+        ) is not None
 
     from crimescene.chat.npc_emotional_state import (
         EMOTION_OPENERS,
@@ -157,8 +173,23 @@ def render_stored_npc_message(
     *,
     character_id: str | None = None,
     stored_display: str | None = None,
+    binding=None,
 ) -> str:
     """Restore the actual displayed reply when safely persisted."""
+
+    from crimescene.chat.npc_generative_storage import (
+        is_signed_display,
+        read_signed_display,
+    )
+
+    if is_signed_display(stored_display):
+        return read_signed_display(
+            message,
+            source_ids,
+            character_id,
+            stored_display,
+            binding=binding,
+        ) or FALLBACK_REPLY
 
     if stored_display is None:
         return _render_canonical_npc_message(

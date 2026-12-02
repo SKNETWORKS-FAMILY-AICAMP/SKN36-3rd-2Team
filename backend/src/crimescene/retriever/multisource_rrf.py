@@ -21,6 +21,7 @@ SearchMethod = Literal[
     "dense",
     "bm25",
     "graph",
+    "catalog",
 ]
 
 DEFAULT_RRF_K = 60

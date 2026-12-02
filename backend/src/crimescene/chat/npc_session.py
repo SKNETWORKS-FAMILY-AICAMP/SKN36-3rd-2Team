@@ -472,6 +472,11 @@ class NPCSessionStore:
                     source_ids,
                     character_id,
                     display_text,
+                    binding=(
+                        state.session_id,
+                        state.revision,
+                        question,
+                    ),
                 )
             ):
                 raise ValueError("검증되지 않은 화면 응답입니다.")

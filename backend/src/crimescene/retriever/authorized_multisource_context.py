@@ -79,7 +79,10 @@ def _validate_candidates(
             raise ValueError("중복된 검색 출처입니다.")
 
         if item.kind == "chunk":
-            if not set(item.methods) <= {"dense", "bm25"}:
+            if (
+                item.methods != ("catalog",)
+                and not set(item.methods) <= {"dense", "bm25"}
+            ):
                 raise ValueError("문서 청크의 검색 출처가 올바르지 않습니다.")
         elif item.methods != ("graph",):
             raise ValueError("Graph 검색 출처가 올바르지 않습니다.")

@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   backend:
@@ -193,6 +193,7 @@ jobs:
       - backend
       - django
       - frontend
+      - deployment-tests
 
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -421,3 +422,80 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
+
+
+  deployment-tests:
+    name: Deployment safety tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s deploy/tests -v
+
+  deploy:
+    name: Deploy AWS staging
+    needs: [backend, django, frontend, deployment-tests, package]
+    if: >-
+      github.repository == 'SKNETWORKS-FAMILY-AICAMP/SKN36-3rd-2Team' &&
+      github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: case001-aws-staging
+      cancel-in-progress: false
+    env:
+      VITE_API_BASE_URL: /api
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      AWS_REGION: ap-southeast-2
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate fixed account configuration
+        shell: bash
+        run: '[[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo "Set AWS_ACCOUNT_ID repository variable after AWS bootstrap"; exit 1; }'
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: '0.12.2'
+          enable-cache: false
+      - run: uv python install 3.13
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - name: Build verified source without public artifacts
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npm run spoiler
+          npm audit --omit=dev --audit-level=high
+      - name: Package exact workflow commit
+        run: |
+          uv run --no-project --python 3.13 python deploy/scripts/package_backend.py --repo "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/case001-cd/backend"
+          uv run --no-project --python 3.13 python deploy/scripts/package_frontend.py --repo "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/case001-cd/frontend"
+      - name: Authenticate with GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/case001-staging-deploy-role
+          aws-region: ap-southeast-2
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: case001-${{ github.run_id }}
+          role-duration-seconds: 7200
+          unset-current-credentials: true
+      - name: Private S3 transfer and fixed SSM deployment
+        run: uv run --no-project --python 3.13 python deploy/scripts/publish_staging.py
+      - name: Deployment result
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          echo "CD job result: $RESULT" >> "$GITHUB_STEP_SUMMARY"
+          echo 'Cancellation/timeout does not prove remote rollback. Check the recorded SSM command and /var/lib/case001/deploy/status.json before retrying.' >> "$GITHUB_STEP_SUMMARY"

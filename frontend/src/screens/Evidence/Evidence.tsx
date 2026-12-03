@@ -125,7 +125,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                     {has && d && evidencePhoto(session?.sessionId, id) ? (
                       <EvidenceThumb key={id} src={evidencePhoto(session?.sessionId, id)!.thumb} />
                     ) : has ? <FileText size={28} /> : <Lock size={24} />}
-                    <span className={styles.name}>{has ? (d?.title ?? session?.evidenceNames?.[id] ?? (failed[id] ? id : '불러오는 중…')) : '잠김 · 인물과 대화해 단서 찾기'}</span>
+                    <span className={styles.name}>{has ? (d?.title ?? session?.evidenceNames?.[id] ?? (failed[id] ? id : '불러오는 중…')) : '잠김 · 조사하거나 대화해 단서 찾기'}</span>
                   </button>
                 </li>
               )

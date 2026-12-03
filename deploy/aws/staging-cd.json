@@ -242,6 +242,108 @@
                     },
                     {
                       "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/backgrounds/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/d01.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/d03.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/d04.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/d05.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/d06.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/d08.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/p1.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/p2.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/p3.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/t_d01.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/t_d03.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/t_d04.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/t_d05.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/t_d06.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/t_d08.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/t_p1.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/t_p2.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence/t_p3.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/group/group2016.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/scene/victim_stairs.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/admin_box.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/album_cabinet.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/corridor_glass.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/council_box.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/counsel_cabinet.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/desk_ledger.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/exit_sign.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/lobby_poster.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/office_drawer.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/office_pc.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/records_shelf.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/security_monitor.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/stairs_rail.webp"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/zoom/stairs_sign.webp"
                     }
                   ],
                   "Condition": {

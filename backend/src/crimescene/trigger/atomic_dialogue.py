@@ -997,7 +997,21 @@ def run_case001_npc_dialogue_atomic(
         )
 
     if npc_acquisition is not None:
+        from crimescene.scenario.evidence_collection import (
+            annotate_dialogue_acquisition,
+        )
+
+        previously_collected = frozenset(updated.evidence)
+
         updated = npc_acquisition(updated, result.turn)
+
+        # 승인된 NPC 획득 처리에서 새로 생성된 증거만 기록한다.
+        updated = annotate_dialogue_acquisition(
+            updated,
+            previously_collected=previously_collected,
+            character_id=result.turn.character_id,
+            presented_evidence_ids=presented_evidence_ids,
+        )
 
     if presented_evidence_ids and contact_route_approved is True:
         from crimescene.scenario.e30_contact import (

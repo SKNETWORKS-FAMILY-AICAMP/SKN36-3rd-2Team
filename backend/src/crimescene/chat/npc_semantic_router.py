@@ -212,6 +212,27 @@ REFUSALS = {
     "C10": "글쎄요. 그 질문에는 답하기 어렵겠군요.",
 }
 
+
+# Fact-free redirects. No protected fact is confirmed or denied.
+_REFUSAL_REDIRECTS = {
+    "C01": "다른 부분부터 확인해 보시지요.",
+    "C02": "다른 질문을 하시죠.",
+    "C03": "다른 이야기부터 해 볼까요?",
+    "C04": "확인할 수 있는 다른 질문을 하십시오.",
+    "C05": "다른 부분부터 차분히 이야기해 볼까요?",
+    "C06": "다른 궁금한 점을 말씀해 주세요.",
+    "C07": "다른 질문부터 해 보면 어떨까요?",
+    "C08": "다른 질문으로 넘어가시죠.",
+    "C09": "다른 부분을 먼저 확인해 보시죠.",
+    "C10": "다른 질문부터 하시겠습니까?",
+}
+
+REFUSALS = {
+    npc_id: f"{answer} {_REFUSAL_REDIRECTS[npc_id]}"
+    for npc_id, answer in REFUSALS.items()
+}
+
+
 SOCIAL_INDEX = {
     SemanticRoute.GREETING: 0,
     SemanticRoute.TALK: 1,
@@ -389,6 +410,34 @@ def classify_fast_path(
     return None
 
 
+
+# Explicit short investigation questions.
+# These patterns classify intent only and never grant access.
+SHORT_RELATION_ANCHOR = re.compile(
+    r"(?:(?:신기범|기범)(?:\s*씨)?|피해자)"
+    r"\s*(?:이랑|랑|하고|과|와)\s*"
+    r"(?:원래\s*)?"
+    r"(?:무슨\s*사이(?:야|였어|인데|예요|인가요)?"
+    r"|어떤\s*사이(?:야|였어)?"
+    r"|무슨\s*관계(?:야|였어)?"
+    r"|친했어|아는\s*사이야)"
+    r"[.!?~]*"
+)
+
+SHORT_TEMPORAL_ANCHOR = re.compile(
+    r"(?:어제|그제|오늘|사건\s*당일|사건\s*전날)\s*"
+    r"(?:(?:신기범|기범|피해자)"
+    r"(?:을|를|이랑|랑|하고|과|와)?\s*)?"
+    r"(?:뭐\s*했어|뭐\s*했니|뭐\s*했어요"
+    r"|뭘\s*했어|무엇을\s*했어"
+    r"|만났어|만났니|만났어요"
+    r"|봤어|봤니|봤어요"
+    r"|어디\s*있었어|어디에\s*있었어"
+    r"|연락했어|연락했니|연락했어요)"
+    r"[.!?~]*"
+)
+
+
 def classify_semantic_route(
     question: str,
     history,
@@ -406,6 +455,17 @@ def classify_semantic_route(
 
     if protected_request(question):
         return SemanticRoute.BLOCKED
+
+    # Resolve unambiguous short questions without an LLM call.
+    # The original input security checks remain authoritative.
+    if history_question_allowed(question):
+        if SHORT_RELATION_ANCHOR.fullmatch(question):
+            logger.info("NPC_SHORT_ROUTE=RELATIONSHIP")
+            return SemanticRoute.RELATIONSHIP
+
+        if SHORT_TEMPORAL_ANCHOR.fullmatch(question):
+            logger.info("NPC_SHORT_ROUTE=INVESTIGATION")
+            return SemanticRoute.INVESTIGATION
 
     if fast_path_enabled():
         if (
@@ -658,6 +718,12 @@ VICTIM_RELATION_ANCHOR = re.compile(
     r")|어떤\s*(?:관계|사이)"
     r"(?:였나요|였어요|인가요|예요)"
     r"|친했나요)[.!?~]*"
+)
+
+
+VICTIM_RELATION_ANCHOR = re.compile(
+    r"(?:" + VICTIM_RELATION_ANCHOR.pattern
+    + r"|" + SHORT_RELATION_ANCHOR.pattern + r")"
 )
 
 

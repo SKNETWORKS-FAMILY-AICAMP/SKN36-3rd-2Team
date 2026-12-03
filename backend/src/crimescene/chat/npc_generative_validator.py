@@ -30,6 +30,8 @@ from crimescene.retriever.npc_output_guard import (
 )
 from crimescene.retriever.npc_response_gate import NPCReplyPlan
 
+from crimescene.chat.npc_temporal_grounding import clock_claims_supported
+
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +115,28 @@ overall은 반드시 "REJECT"이다.
 
 다른 필드, 설명, Markdown은 출력하지 마세요.
 """.strip()
+
+
+# ISSUE330_TEMPORAL_VALIDATION
+VALIDATION_PROMPT += """
+
+추가 시간 및 사실 검증 규칙:
+
+- 플레이어 질문의 반말, 존댓말, 축약형은 동일한 의미로 판단합니다.
+- 어제, 오늘, 그제 등의 상대 날짜는 승인된 게임 내 기준 시점이
+  근거에서 명확하게 확인되는 경우에만 특정 날짜로 해석합니다.
+- 시스템 실행 날짜나 실제 현재 날짜를 게임 내 날짜로 사용하지 않습니다.
+- 기준 시점이 확인되지 않으면 임의의 날짜를 확정하지 않습니다.
+- 사건 이후 작성된 기록을 사건 이전에 발생한 행동으로 바꾸지 않습니다.
+- 서명, 문서 작성, 수정, 열람 시각을 인물의 이동 시각으로 해석하지 않습니다.
+- 승인된 인용문이 뒷받침하지 않는 시간, 장소, 이동, 만남,
+  연락 및 행동은 SUPPORTED로 판정하지 않습니다.
+- 플레이어의 질문 자체는 사건 사실을 입증하는 근거가 아닙니다.
+- 이전 대화만으로 현재 승인 출처에 없는 사건 사실을 허용하지 않습니다.
+- 추측, 의심, 가능성을 표현하더라도 출처에 없는 사실은 허용하지 않습니다.
+- 상대 날짜의 해석이나 사실 관계가 불명확하면 기존 검증 실패 형식을 사용합니다.
+"""
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +242,21 @@ def _build_validation_payload(
                     for item in matching_items
                 )),
             })
+
+        # 승인된 인용 출처에 없는 명시적 시각을
+        # 의미 검증 LLM 호출 전에 차단한다.
+        clock_sources = tuple(
+            content
+            for item in quotes
+            for content in item["source_context"]
+        )
+
+        if not clock_claims_supported(
+            segment.text,
+            clock_sources,
+        ):
+            logger.warning("NPC_TEMPORAL_GROUNDING_REJECTED")
+            return None
 
         segments.append({
             "text": segment.text,

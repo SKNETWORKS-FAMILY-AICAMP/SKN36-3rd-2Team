@@ -8,7 +8,11 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from package_frontend import LEGACY_ASSET_POLICY, permitted
+from package_frontend import (
+    ADDITIONAL_IMAGE_FILES,
+    ASSET_POLICY,
+    permitted,
+)
 from verify_release import verify_release
 
 DISTRIBUTION = "E3AKN9U5VIIZ47"
@@ -49,7 +53,7 @@ def public_asset(name):
     return (
         all(part not in ("", ".", "..") for part in name.split("/"))
         and "\\" not in name
-        and permitted(name, LEGACY_ASSET_POLICY)
+        and permitted(name, ASSET_POLICY)
     )
 
 
@@ -225,7 +229,17 @@ def main():
 
     require(metadata["source_tree"] == tree, "Source tree mismatch")
 
+    require(
+        metadata.get("asset_policy") == ASSET_POLICY,
+        "Unexpected frontend asset policy",
+    )
+
     public = select_files(files)
+
+    require(
+        ADDITIONAL_IMAGE_FILES.issubset(public),
+        "Required approved frontend images missing",
+    )
     print("PUBLIC FILES:", len(public))
     print("EXCLUDED FROM PUBLIC:", len(files) - len(public))
 

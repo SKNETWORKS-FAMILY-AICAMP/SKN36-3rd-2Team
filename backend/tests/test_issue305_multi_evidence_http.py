@@ -307,6 +307,9 @@ def test_unrelated_pair_comparison_without_presentation(
     assert response.status_code == 200, response.text
     assert repository.load_state(sid).presented == {}
     assert len(calls) == 1
+    assert "각각 설명해 주세요" in calls[0]
+    assert "한쪽만 설명할 수 있으면" in calls[0]
+    assert "Test E01" in calls[0] and "Test E02" in calls[0]
     assert len(repository.load_history(sid, "C01")) == 1
 
     assert not any(

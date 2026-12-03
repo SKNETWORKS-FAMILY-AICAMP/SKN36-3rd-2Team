@@ -1,7 +1,8 @@
 """Issue #23 - NPC 세션과 접근 제어 Hybrid RAG 검색 연결."""
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import json
 
 from neo4j import Driver
 from qdrant_client import QdrantClient
@@ -9,6 +10,8 @@ from qdrant_client import QdrantClient
 from crimescene.chat.npc_context_query import (
     build_evidence_search_query,
 )
+from crimescene.chat.npc_question_normalization import normalize_npc_question
+from crimescene.chat.npc_temporal_grounding import temporal_question_context
 from crimescene.chat.npc_evidence_dialogue import (
     EvidenceDialogueContext,
 )
@@ -86,6 +89,7 @@ class NPCRAGResources:
     published_holder_ids: tuple[str, ...] = ()
     content_version: str = "case001_v7_1"
     collection_name: str | None = None
+    ch01_reference_date: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,6 +218,9 @@ def prepare_npc_chat_rag(
 
     if resources.content_version != state.content_version:
         raise PermissionError("RAG content version mismatch")
+
+    if state.content_version == "case001_1120":
+        question = normalize_npc_question(question)
 
     if type(include_authorized_catalog) is not bool:
         raise TypeError("Invalid catalog scan option")
@@ -473,6 +480,16 @@ def prepare_npc_chat_rag(
         state,
         character_id,
     )
+
+    if state.content_version == "case001_1120" and state.current_chapter == "CH01":
+        temporal = temporal_question_context(question, resources.ch01_reference_date)
+        if temporal and reply_plan.can_call_llm:
+            system, user = reply_plan.messages
+            payload = json.loads(user["content"])
+            payload["game_time"] = temporal
+            reply_plan = replace(reply_plan, messages=(system, {
+                **user, "content": json.dumps(payload, ensure_ascii=False),
+            }))
 
     return NPCChatRAGResult(
         character_id=character_id,

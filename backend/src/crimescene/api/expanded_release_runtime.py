@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 import httpx
+from crimescene.chat.npc_temporal_grounding import approved_ch01_date
 
 from crimescene.api.django_content_client import DjangoContentClient
 from crimescene.api.staging_release_approval import (
@@ -266,6 +267,7 @@ def load_expanded_release_resources(
 
         published_resources = replace(
             resources,
+            ch01_reference_date=approved_ch01_date(manifest),
             documents=tuple(updated),
             npc_cards=published_cards,
             published_holder_ids=tuple(

@@ -1010,7 +1010,10 @@ def run_case001_npc_dialogue_atomic(
             updated,
             previously_collected=previously_collected,
             character_id=result.turn.character_id,
-            presented_evidence_ids=presented_evidence_ids,
+            presented_evidence_ids=(
+                presented_evidence_ids
+                or ((presented_evidence_id,) if presented_evidence_id else ())
+            ),
         )
 
     if presented_evidence_ids and contact_route_approved is True:

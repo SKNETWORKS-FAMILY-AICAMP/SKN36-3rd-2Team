@@ -90,11 +90,9 @@ def is_valid_stored_display(
         return True
 
     if message == FALLBACK_REPLY and not source_ids:
-        from crimescene.chat.npc_semantic_router import (
-            natural_refusal,
-        )
+        from crimescene.chat.npc_fallback import contextual_refusals
 
-        return display_text == natural_refusal(character_id)
+        return display_text in contextual_refusals(character_id)
 
     plain = _render_canonical_npc_message(
         message,

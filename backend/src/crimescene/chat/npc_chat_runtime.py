@@ -222,18 +222,22 @@ def run_npc_chat(
         ):
             raise RuntimeError("NPC state changed")
 
+        display_text = fallback_display(
+            character_id, enabled=persona_fallback_enabled(), question=query,
+        )
         exchange = session_store.append_verified_exchange(
             state,
             character_id,
             user_message=query,
             reply=reply,
+            display_text=display_text,
         )
 
         return NPCChatTurn(
             character_id=character_id,
             reply=reply,
             exchange=exchange,
-            display_text=FALLBACK_REPLY,
+            display_text=display_text,
         )
 
     # ==================================================
@@ -746,6 +750,7 @@ def run_npc_chat(
                 display_text = fallback_display(
                     character_id,
                     enabled=True,
+                    question=query,
                 )
 
                 exchange = session_store.append_verified_exchange(

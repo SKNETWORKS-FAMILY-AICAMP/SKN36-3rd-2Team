@@ -229,6 +229,16 @@ class NPCAgent:
                             max_length=MAX_MESSAGE_LENGTH,
                         )
 
+                    # 일반 비교는 제시 트리거를 만들지 않는다. 비교 의도만 명확히 한다.
+                    comparison = (
+                        " 두 자료에서 질문과 관련해 확인되는 내용을 각각 설명해 주세요."
+                        " 두 자료 사이의 관계는 확인되는 경우에만 말해 주세요."
+                        " 한쪽만 설명할 수 있으면 그 부분만 답해 주세요."
+                    )
+                    if len(question) + len(comparison) > MAX_MESSAGE_LENGTH:
+                        raise ValueError("Comparison question too long")
+                    question += comparison
+
                     evidence_id = None
 
             except ValueError as exc:

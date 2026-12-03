@@ -499,7 +499,18 @@ export const httpApi: GameApi = {
     const ask = question?.trim() || (evidenceIds.length > 1 ? '두 자료에 대해 설명해 주세요.' : '이 증거에 대해 설명해 주세요.')
     const response = await request<BackendChatReply>(
       `${gamePath(sessionId)}/chat`,
-      post(evidenceIds.length > 1 ? { question: ask, evidenceIds } : { question: ask, presentedEvidenceId: evidenceIds[0] }),
+      post(
+        evidenceIds.length > 1
+          ? {
+              question: ask,
+              evidenceIds,
+              allowUnrelatedEvidence: true,
+            }
+          : {
+              question: ask,
+              presentedEvidenceId: evidenceIds[0],
+            },
+      ),
       CHAT_TIMEOUT_MS,
     )
     return {

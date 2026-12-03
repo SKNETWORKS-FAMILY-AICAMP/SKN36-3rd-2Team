@@ -41,6 +41,8 @@ class AgentRequest(BaseModel):
         pattern=r"^E(?:0[1-9]|[12][0-9]|30)$",
     )
 
+    allow_unrelated_evidence: bool = False
+
     presented_evidence_ids: tuple[
         Annotated[
             str,

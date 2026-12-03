@@ -170,41 +170,71 @@ class NPCAgent:
                     approved=contact_route_approved,
                 )
 
+            # Preserve acquisition and protected-evidence checks.
             for eid in pair_ids:
                 if (
                     eid not in context.collected_evidence_ids
+                    or eid not in self._resources.evidence_rules
                     or eid in {"E26", "E30"}
-                    or active_npc not in recipients.get(eid, ())
                 ):
                     raise PermissionError("Evidence pair denied")
 
-            try:
-                for eid in pair_ids:
-                    question, verified_id = resolve_evidence_reaction(
-                        question,
-                        eid,
-                        active_npc=active_npc,
-                        rules=self._resources.evidence_rules,
-                        authorized_recipients=recipients,
-                        max_length=MAX_MESSAGE_LENGTH,
-                    )
+            authorized_pair = all(
+                active_npc in recipients.get(eid, ())
+                for eid in pair_ids
+            )
 
-                    if verified_id != eid:
+            pair_options = {
+                "expected_revision": context.revision,
+                "expected_character_id": active_npc,
+            }
+
+            try:
+                if authorized_pair:
+                    # Preserve the existing atomic presentation contract.
+                    for eid in pair_ids:
+                        question, verified_id = resolve_evidence_reaction(
+                            question,
+                            eid,
+                            active_npc=active_npc,
+                            rules=self._resources.evidence_rules,
+                            authorized_recipients=recipients,
+                            max_length=MAX_MESSAGE_LENGTH,
+                        )
+
+                        if verified_id != eid:
+                            raise PermissionError("Evidence pair denied")
+
+                    pair_options["presented_evidence_ids"] = pair_ids
+
+                    if contact_route_approved:
+                        pair_options["contact_route_approved"] = True
+
+                else:
+                    # Ordinary comparison never grants presentation rights.
+                    if (
+                        not request.allow_unrelated_evidence
+                        or is_contact_pair(active_npc, pair_ids)
+                        or self._flag_config is not None
+                    ):
                         raise PermissionError("Evidence pair denied")
+
+                    for eid in pair_ids:
+                        question, _ = resolve_evidence_reaction(
+                            question,
+                            eid,
+                            active_npc=active_npc,
+                            rules=self._resources.evidence_rules,
+                            authorized_recipients={},
+                            max_length=MAX_MESSAGE_LENGTH,
+                        )
+
+                    evidence_id = None
 
             except ValueError as exc:
                 raise NPCEvidenceReactionError(
                     "Invalid evidence pair"
                 ) from exc
-
-            pair_options = {
-                "presented_evidence_ids": pair_ids,
-                "expected_revision": context.revision,
-                "expected_character_id": active_npc,
-            }
-
-            if contact_route_approved:
-                pair_options["contact_route_approved"] = True
 
         elif evidence_id is not None:
             if evidence_id not in context.collected_evidence_ids:

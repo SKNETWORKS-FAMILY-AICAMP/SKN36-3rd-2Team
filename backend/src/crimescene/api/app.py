@@ -115,7 +115,9 @@ from crimescene.scenario.schemas.game_state import (
 )
 from crimescene.trigger.atomic_dialogue import SQLiteCase001Repository
 from crimescene.trigger.npc_trigger import NPCTriggerRule
-
+from crimescene.scenario.evidence_disclosure import (
+    redact_uncollected_evidence_references,
+)
 # ============================================================
 # Constants
 # ============================================================
@@ -237,6 +239,11 @@ class ChatRequest(BaseModel):
         max_length=MAX_PLAYER_QUESTION_LENGTH,
     )
 
+    allowUnrelatedEvidence: bool = Field(
+        default=False,
+        strict=True,
+    )
+
     @property
     def normalized_evidence_ids(self) -> tuple[str, ...]:
         if self.presentedEvidenceId is not None:
@@ -262,6 +269,9 @@ class ChatRequest(BaseModel):
             raise ValueError("Ambiguous evidence presentation")
 
         ids = self.normalized_evidence_ids
+
+        if self.allowUnrelatedEvidence and len(ids) != 2:
+            raise ValueError("Comparison requires two evidence IDs")
 
         if len(ids) != len(set(ids)):
             raise ValueError("Duplicate evidence IDs")
@@ -1610,6 +1620,7 @@ def create_app(
         agent_request = AgentRequest(
             agent_type=AgentType.NPC,
             message=body.dialogue_question,
+            allow_unrelated_evidence=body.allowUnrelatedEvidence,
             presented_evidence_id=(
                 evidence_ids[0]
                 if len(evidence_ids) == 1
@@ -2576,13 +2587,26 @@ def create_app(
                 approved = authorized.get(document.doc_id)
                 if approved is None:
                     continue
+                title = approved.title
+                body = approved.content
+
+                # 보호 증거는 기존 독립적인 승인·공개 계약을 유지합니다.
+                if evidence_id not in {"E26", "E30"}:
+                    title = redact_uncollected_evidence_references(
+                        title,
+                        collected,
+                    )
+                    body = redact_uncollected_evidence_references(
+                        body,
+                        collected,
+                    )
 
                 documents.append(
                     EvidenceDocumentResponse(
                         id=approved.doc_id,
                         label=f"문서 {len(documents) + 1}",
-                        title=approved.title,
-                        body=approved.content,
+                        title=title,
+                        body=body,
                     )
                 )
 

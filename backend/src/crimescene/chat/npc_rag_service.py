@@ -180,6 +180,8 @@ def prepare_npc_chat_rag(
     semantic_vector_suffix: str = "",
     evidence_dialogue: EvidenceDialogueContext | None = None,
     include_authorized_catalog: bool = False,
+    smalltalk_only: bool = False,
+    smalltalk_source_ids: tuple[str, ...] = (),
 ) -> NPCChatRAGResult:
     """현재 NPC에 한정된 Hybrid RAG 응답 계획을 생성한다.
 
@@ -232,6 +234,19 @@ def prepare_npc_chat_rag(
             question,
             resources.ch01_reference_date,
         )
+
+    if type(smalltalk_only) is not bool:
+        raise TypeError("Invalid Smalltalk mode")
+
+    if smalltalk_source_ids and not smalltalk_only:
+        raise PermissionError("Smalltalk source scope mismatch")
+
+    if smalltalk_only and (
+        state.content_version != "case001_1120"
+        or evidence_dialogue is not None
+        or not include_authorized_catalog
+    ):
+        raise PermissionError("Invalid Smalltalk context")
 
     if type(include_authorized_catalog) is not bool:
         raise TypeError("Invalid catalog scan option")
@@ -465,6 +480,23 @@ def prepare_npc_chat_rag(
 
     reply_plan = prepare_npc_reply(
         question,
+        **(
+            {"smalltalk_only": True}
+            if smalltalk_only else {}
+        ),
+        **(
+            {"smalltalk_source_ids": smalltalk_source_ids}
+            if smalltalk_source_ids else {}
+        ),
+        **(
+            {"comparison_context": evidence_dialogue}
+            if (
+                include_authorized_catalog
+                and evidence_dialogue is not None
+                and evidence_dialogue.comparison_only
+            )
+            else {}
+        ),
         **({"published_holder_ids": resources.published_holder_ids} if resources.published_holder_ids else {}),
         candidates=candidates,
         graph_context=graph_context,

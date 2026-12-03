@@ -9,6 +9,15 @@ _RELATION = re.compile(
     r"(?:무슨|어떤)\s*(?:사이|관계)"
     r"(?:야|였어|예요|인가요|였나요|였어요|입니까)?[?!.~]*"
 )
+RELATION_QUESTION = "신기범과 어떤 관계였나요?"
+
+_WHO_MEETING = re.compile(
+    r"(?P<day>어제|그제|오늘|사건 당일|사건 전날)\s*"
+    r"누구(?:를|와|하고|랑)?\s*"
+    r"(?:만났어|만났어요|만났나요|만나셨나요|"
+    r"만났습니까)[?!.~]*"
+)
+
 _TEMPORAL = re.compile(
     r"(?P<day>어제|그제|오늘|사건\s*당일|사건\s*전날)\s*"
     r"(?:(?P<person>신기범(?:\s*씨)?|기범|피해자)(?:을|를)?\s*)?"
@@ -25,7 +34,13 @@ def normalize_npc_question(question: str) -> str:
         return question
     text = " ".join(question.split())
     if _RELATION.fullmatch(text):
-        return "신기범과 어떤 관계였나요?"
+        return RELATION_QUESTION
+
+    meeting = _WHO_MEETING.fullmatch(text)
+
+    if meeting is not None:
+        return f"{meeting['day']} 누구를 만났나요?"
+
     match = _TEMPORAL.fullmatch(text)
     if match is None:
         return question

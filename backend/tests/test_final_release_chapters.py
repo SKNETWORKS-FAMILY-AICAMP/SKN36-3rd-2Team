@@ -1,4 +1,4 @@
-﻿import hashlib
+import hashlib
 import json
 from types import SimpleNamespace
 
@@ -44,7 +44,9 @@ def app():
     )
 
 
-@pytest.mark.parametrize("version", ["v0.15.0", "v0.16.0"])
+@pytest.mark.parametrize(
+    "version", ["v0.15.0", "v0.16.0", "v0.17.0"]
+)
 def test_version_bound_chapter_policy(
     monkeypatch, manifest, version
 ):
@@ -96,8 +98,24 @@ def test_unknown_release_denied(manifest):
         runtime.configure_expanded_chapters(
             app=app(),
             manifest=manifest,
+            release_version="v0.18.0",
+        )
+
+
+def test_registered_v017_rejects_unbound_manifest(manifest):
+    application = app()
+
+    with pytest.raises(PermissionError):
+        runtime.configure_expanded_chapters(
+            app=application,
+            manifest=manifest,
             release_version="v0.17.0",
         )
+
+    assert not hasattr(
+        application.state,
+        "chapter_unlock_rules",
+    )
 
 
 def test_exact_release_checksums():
@@ -109,5 +127,9 @@ def test_exact_release_checksums():
         "v0.16.0": (
             "8a57521bad6b4f5c941cc0d3de156810"
             "f8f6a20d1b1a80baa94164a5d9d8e969"
+        ),
+        "v0.17.0": (
+            "0cfca7b257f5ce433a08bcaf36760338d"
+            "281361ca6aec84e7ba2f1d5a02896ed"
         ),
     }

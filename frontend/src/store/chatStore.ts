@@ -220,14 +220,14 @@ export const useChatStore = create<ChatStore>((set, get) => {
     addDraft(id) {
       const { draft } = get()
       if (draft.includes(id) || draft.length >= MAX_DRAFT) return false
-      set({ draft: [...draft, id] })
+      set({ draft: [...draft, id], error: null })
       return true
     },
     removeDraft(id) {
-      set({ draft: get().draft.filter((x) => x !== id) })
+      set({ draft: get().draft.filter((x) => x !== id), error: null })
     },
     clearDraft() {
-      set({ draft: [], error: null})
+      set({ draft: [], error: null })
     },
 
     // 새 게임 시작 시 이전 게임의 모든 채팅 상태를 초기화합니다.

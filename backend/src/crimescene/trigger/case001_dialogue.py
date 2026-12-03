@@ -115,6 +115,7 @@ def run_case001_npc_dialogue(
     trigger_rules: Iterable[NPCTriggerRule],
     presented_evidence_id: str | None = None,
     presented_evidence_ids: tuple[str, ...] = (),
+    comparison_evidence_ids: tuple[str, ...] = (),
     expected_character_id: str | None = None,
     contact_route_approved: bool = False,
     flag_config: Case001UnlockRules | None = None,
@@ -147,6 +148,58 @@ def run_case001_npc_dialogue(
         and active_npc != expected_character_id
     ):
         raise PermissionError("NPC selection changed")
+
+    if comparison_evidence_ids:
+        from crimescene.chat.npc_evidence_dialogue import (
+            EvidenceDialogueContext,
+        )
+
+        if (
+            not isinstance(comparison_evidence_ids, tuple)
+            or len(comparison_evidence_ids) != 2
+            or presented_evidence_id is not None
+            or presented_evidence_ids
+            or contact_route_approved
+            or flag_config is not None
+        ):
+            raise PermissionError("Invalid comparison request")
+
+        if any(
+            not isinstance(eid, str)
+            or eid not in resources.evidence_rules
+            for eid in comparison_evidence_ids
+        ):
+            raise PermissionError("Unknown comparison evidence")
+
+        comparison = EvidenceDialogueContext(
+            session_id=state.session_id,
+            character_id=active_npc,
+            revision=state.revision,
+            evidence_id=comparison_evidence_ids[0],
+            secondary_evidence_id=comparison_evidence_ids[1],
+            first_presentation=False,
+            comparison_only=True,
+        )
+
+        comparison.validate(state, active_npc)
+
+        turn = run_npc_chat(
+            question,
+            state=state,
+            session_store=session_store,
+            resources=resources,
+            matched_topics=(),
+            evidence_just_presented=False,
+            evidence_dialogue=comparison,
+        )
+
+        return Case001DialogueResult(
+            turn=turn,
+            state=state,
+            presentation_created=False,
+            trigger_ids=(),
+            disclosed_card_ids=(),
+        )
 
     recipients = build_case001_recipients(
         policies=policies,

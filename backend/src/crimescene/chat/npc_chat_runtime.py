@@ -707,6 +707,61 @@ def run_npc_chat(
             ):
                 raise RuntimeError("NPC state changed")
 
+            payload = json.loads(
+                contextual_plan.messages[1]["content"]
+            )
+
+            targeted_retry = bool(
+                payload.get("game_time", {}).get("requested_date")
+                or (
+                    evidence_dialogue is not None
+                    and evidence_dialogue.comparison_only
+                )
+            )
+
+            # Retry only selected factual questions, using the same
+            # authorized context. Never reuse rejected model output.
+            if verified is None and targeted_retry:
+                logging.getLogger(__name__).warning(
+                    "NPC_GROUNDING_TARGETED_RETRY candidate=%s",
+                    candidate is not None,
+                )
+
+                system_message, user_message = contextual_plan.messages
+
+                retry_plan = replace(
+                    contextual_plan,
+                    messages=(
+                        {
+                            **system_message,
+                            "content": system_message["content"] + (
+                                "\n승인된 근거를 다시 확인하세요. "
+                                "요청한 날짜와 행동을 정확히 구분하세요. "
+                                "두 자료는 각각 검토하세요. "
+                                "근거가 있는 최소 사실만 답하세요. "
+                                "근거가 없다면 답을 생성하지 마세요."
+                            ),
+                        },
+                        user_message,
+                    ),
+                )
+
+                retry_candidate = propose_synthesis(retry_plan)
+
+                if retry_candidate is not None:
+                    verified = verify_synthesis(
+                        retry_plan,
+                        retry_candidate,
+                        history=rag_result.history,
+                        current_revision=state.revision,
+                    )
+
+            if (
+                state.revision != initial_revision
+                or session_store.get_active_npc(state) != character_id
+            ):
+                raise RuntimeError("NPC state changed")
+
             logging.getLogger(__name__).warning(
                 "NPC_GENERATIVE_RESULT candidate=%s verified=%s",
                 candidate is not None,

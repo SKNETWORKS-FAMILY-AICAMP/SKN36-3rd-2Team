@@ -47,6 +47,9 @@ def test_normalization_reaches_search_and_generation(environment, question):
     before = env.state.model_dump()
     result = prepare(env, question)
     assert env.search.call_args.args[0] == "어제 무엇을 했나요?"
+    vector_query = env.search.call_args.kwargs["vector_query"]
+    assert "2026-10-16" in vector_query
+    assert "10월 16일" in vector_query
     assert env.gate.call_args.args[0] == "어제 무엇을 했나요?"
     assert env.search.call_args.kwargs["state"] is env.state
     payload = json.loads(result.reply_plan.messages[1]["content"])

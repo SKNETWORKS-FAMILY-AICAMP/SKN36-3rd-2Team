@@ -222,6 +222,17 @@ def prepare_npc_chat_rag(
     if state.content_version == "case001_1120":
         question = normalize_npc_question(question)
 
+    temporal = {}
+
+    if (
+        state.content_version == "case001_1120"
+        and state.current_chapter == "CH01"
+    ):
+        temporal = temporal_question_context(
+            question,
+            resources.ch01_reference_date,
+        )
+
     if type(include_authorized_catalog) is not bool:
         raise TypeError("Invalid catalog scan option")
 
@@ -345,8 +356,26 @@ def prepare_npc_chat_rag(
         if expanded != question:
             vector_query = expanded
 
-        # Keep original graph and authorization query.
-        search_question = question
+        # Explicit comparison targets improve graph matching.
+        # Existing graph and document access checks still apply.
+        if evidence_dialogue.comparison_only:
+            search_question = expanded
+        else:
+            search_question = question
+
+    # Date expansion changes retrieval ranking, not access rights.
+    requested_date = temporal.get("requested_date")
+
+    if requested_date:
+        year, month, day = map(int, requested_date.split("-"))
+        base_query = vector_query or search_question
+        expanded = (
+            f"{base_query} {requested_date} "
+            f"{month}월 {day}일 {month}/{day}"
+        )
+
+        if len(expanded) <= 4000:
+            vector_query = expanded
 
     candidates = search_policy_scoped_multisource_candidates(
         search_question,
@@ -482,7 +511,6 @@ def prepare_npc_chat_rag(
     )
 
     if state.content_version == "case001_1120" and state.current_chapter == "CH01":
-        temporal = temporal_question_context(question, resources.ch01_reference_date)
         if temporal and reply_plan.can_call_llm:
             system, user = reply_plan.messages
             payload = json.loads(user["content"])

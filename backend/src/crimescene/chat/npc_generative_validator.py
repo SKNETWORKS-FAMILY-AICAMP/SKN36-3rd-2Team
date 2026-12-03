@@ -51,7 +51,7 @@ INTERNAL_MARKERS = (
 
 INTERNAL_ID_PATTERN = re.compile(
     r"\b(?:K-C\d{2}-[A-Z0-9_-]+|"
-    r"REL-[A-Z0-9_-]+|"
+    r"REL-[A-Z0-9_-]+|DOC-[A-Z0-9_-]+|"
     r"E(?:0[1-9]|[12][0-9]|30))\b",
     re.IGNORECASE,
 )
@@ -87,6 +87,10 @@ SUPPORTED 판정 조건:
 14. 인용문에 포함된 별개의 사건 사실이 실제 대사에서 누락되면 REJECT한다.
 15. 체류 시각만으로 최초 도착이나 재방문 시각을 확정하지 않는다.
 16. 확인할 수 없는 전제에 대한 단정적인 긍정과 부정을 모두 거부한다.
+17. 플레이어가 제시한 문서의 사실과 NPC 개인의 경험을 구분한다.
+18. 공개 문서의 기록을 NPC의 직접 목격이나 자백으로 바꾸지 않는다.
+19. 질문 전체에 답하지 못해도 관련되고 충분히 입증된 부분 답변은 허용한다.
+20. 독립적으로 검증할 수 있는 구간을 다른 구간의 오류만으로 거절하지 않는다.
 
 전체 응답 판정 조건:
 
@@ -345,6 +349,49 @@ def _accepted_verdict(
     )
 
 
+def _supported_segment_indices(
+    raw: str,
+    expected_segments: int,
+) -> tuple[int, ...]:
+    # Only recover an explicit mixed verdict, not a global rejection.
+    if not isinstance(raw, str) or len(raw) > 1000:
+        return ()
+
+    try:
+        result = json.loads(
+            raw,
+            object_pairs_hook=_reject_duplicate_json_keys,
+        )
+    except (ValueError, TypeError, RecursionError):
+        return ()
+
+    if (
+        not isinstance(result, dict)
+        or set(result) != {"segments", "overall"}
+        or result["overall"] != "REJECT"
+    ):
+        return ()
+
+    verdicts = result["segments"]
+
+    if (
+        not isinstance(verdicts, list)
+        or len(verdicts) != expected_segments
+        or any(
+            value not in ("SUPPORTED", "REJECTED")
+            for value in verdicts
+        )
+        or "REJECTED" not in verdicts
+    ):
+        return ()
+
+    return tuple(
+        index
+        for index, value in enumerate(verdicts)
+        if value == "SUPPORTED"
+    )
+
+
 def verify_synthesis(
     plan: NPCReplyPlan,
     candidate: SynthesisCandidate,
@@ -352,6 +399,7 @@ def verify_synthesis(
     history: Sequence[NPCExchange] = (),
     current_revision: int = 0,
     generate: Callable[..., str] | None = None,
+    allow_partial: bool = False,
 ) -> VerifiedSynthesis | None:
 
     if not isinstance(plan, NPCReplyPlan):
@@ -415,6 +463,50 @@ def verify_synthesis(
         len(candidate.segments),
     ):
         logger.info("NPC_SYNTHESIS_VERDICT=REJECT")
+
+        if allow_partial is True and len(candidate.segments) > 1:
+            indices = _supported_segment_indices(
+                raw,
+                len(candidate.segments),
+            )
+
+            if indices:
+                payload = json.loads(
+                    _serialize_candidate(candidate)
+                )
+
+                payload["segments"] = [
+                    payload["segments"][index]
+                    for index in indices
+                ]
+
+                partial = parse_synthesis_candidate(
+                    json.dumps(payload, ensure_ascii=False),
+                    plan,
+                )
+
+                if partial is not None:
+                    # Rebuild canonical quotes and repeat every guard.
+                    # At most one additional semantic validator call.
+                    verified = verify_synthesis(
+                        plan,
+                        partial,
+                        history=history,
+                        current_revision=current_revision,
+                        generate=provider,
+                        allow_partial=False,
+                    )
+
+                    if verified is not None:
+                        logger.info(
+                            "NPC_SYNTHESIS_PARTIAL=PASS"
+                        )
+                        return verified
+
+                    logger.info(
+                        "NPC_SYNTHESIS_PARTIAL=REJECT"
+                    )
+
         return None
 
     logger.info("NPC_SYNTHESIS_VERDICT=PASS")

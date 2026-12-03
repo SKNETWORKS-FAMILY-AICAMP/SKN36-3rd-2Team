@@ -59,6 +59,37 @@ def activate_published_npc_cards(
             for row in csv.DictReader(file)
         }
 
+    smalltalk_rows = {}
+    smalltalk_hash = None
+
+    if any(
+        item.get("release_mode") == "SMALLTALK_INITIAL"
+        for item in approved.values()
+    ):
+        smalltalk_files = list(
+            (dataset_root.parent / "case001_1120_source")
+            .rglob("08_NPC_SMALLTALK_CARDS.csv")
+        )
+
+        if len(smalltalk_files) != 1:
+            raise ValueError("Smalltalk source file mismatch")
+
+        smalltalk_hash = hashlib.sha256(
+            smalltalk_files[0].read_bytes()
+        ).hexdigest()
+
+        with smalltalk_files[0].open(
+            encoding="utf-8-sig",
+            newline="",
+        ) as file:
+            for row in csv.DictReader(file):
+                cid = row["card_id"]
+
+                if cid in smalltalk_rows:
+                    raise ValueError("Duplicate Smalltalk card")
+
+                smalltalk_rows[cid] = row
+
     published = set()
     updated = []
     remote_cards = {}
@@ -73,6 +104,20 @@ def activate_published_npc_cards(
         contract = approved[cid]
         npc_id = card["character_id"]
         policy_id = card["policy_id"]
+        mode = contract.get("release_mode", "INITIAL")
+
+        is_smalltalk = cid.rsplit("-", 1)[-1].startswith("S")
+
+        if is_smalltalk != (mode == "SMALLTALK_INITIAL"):
+            raise PermissionError("NPC release type mismatch")
+
+        expected_type = (
+            "SMALLTALK" if is_smalltalk else "KNOWLEDGE"
+        )
+
+        expected_source_hash = (
+            smalltalk_hash if is_smalltalk else source_hash
+        )
 
         if (
             contract["card_id"] != cid
@@ -80,7 +125,7 @@ def activate_published_npc_cards(
             or contract["content_version"] != VERSION
             or contract["scope"] != "LOCAL_INTEGRATION_TEST"
             or contract["policy_id"] != policy_id
-            or contract["source_sha256"] != source_hash
+            or contract["source_sha256"] != expected_source_hash
             or not cid.startswith(f"K-{npc_id}-")
             or card["case_id"] != "CASE-001"
         ):
@@ -103,12 +148,14 @@ def activate_published_npc_cards(
                 raise PermissionError("NPC response mismatch")
 
             remote_cards[npc_id] = {
-                item.card_id: item.content
+                item.card_id: (item.card_type, item.content)
                 for item in response.cards
-                if item.card_type == "KNOWLEDGE"
             }
 
-        if remote_cards[npc_id].get(cid) != card["body"]:
+        if remote_cards[npc_id].get(cid) != (
+            expected_type,
+            card["body"],
+        ):
             raise PermissionError("NPC card is not approved")
 
         policy = policies[policy_id]
@@ -118,11 +165,21 @@ def activate_published_npc_cards(
         ) != contract["policy_sha256"]:
             raise ValueError("NPC policy hash mismatch")
 
-        row = source_rows[cid]
+        row = (
+            smalltalk_rows[cid]
+            if is_smalltalk
+            else source_rows[cid]
+        )
+
+        body_key = (
+            "알고있는사실"
+            if is_smalltalk
+            else "내용"
+        )
 
         if (
             row["npc_id"] != npc_id
-            or row["\ub0b4\uc6a9"].strip() != card["body"]
+            or row[body_key].strip() != card["body"]
             or row["\uacf5\uac1c\uc870\uac74"]
             != contract["source_condition"]
         ):
@@ -130,7 +187,27 @@ def activate_published_npc_cards(
 
         mode = contract.get("release_mode", "INITIAL")
 
-        if mode == "INITIAL":
+        if mode == "SMALLTALK_INITIAL":
+            if (
+                card.get("family") != "npc_smalltalk"
+                or card.get("access_scope") != "character_only"
+                or card.get("truth_status") != "character_claim"
+                or card.get("effects") != {"find": []}
+                or card.get("supersedes") != []
+            ):
+                raise PermissionError("Unsafe Smalltalk contract")
+
+            embedded_policy = AccessPolicy.model_validate({
+                key: card[key]
+                for key in policy.model_dump()
+            })
+
+            if embedded_policy != policy:
+                raise PermissionError(
+                    "Smalltalk card policy mismatch"
+                )
+
+        if mode in {"INITIAL", "SMALLTALK_INITIAL"}:
             if row["\uacf5\uac1c\uc870\uac74"] != "\ucc98\uc74c\ubd80\ud130":
                 raise PermissionError(
                     "Unreviewed initial disclosure condition"

@@ -18,6 +18,7 @@ from crimescene.chat.npc_fallback import (
     report_fallback,
 )
 from crimescene.chat.npc_input_security import protected_request
+from crimescene.chat.npc_question_normalization import RELATION_QUESTION
 from crimescene.chat.npc_generative_synthesis import propose_synthesis
 from crimescene.chat.npc_generative_validator import verify_synthesis
 from crimescene.chat.npc_generative_storage import (
@@ -37,6 +38,7 @@ from crimescene.chat.npc_semantic_router import (
     semantic_enabled,
     semantic_state_allowed,
     classify_semantic_route,
+    smalltalk_followup_sources,
     resolve_semantic_followup,
     build_semantic_social_reply,
     build_semantic_search_suffix,
@@ -358,16 +360,27 @@ def run_npc_chat(
 
     # Keep evidence presentation and exact public identity
     # handling on the existing, independently verified paths.
+    comparison_turn = (
+        evidence_dialogue is not None
+        and evidence_dialogue.comparison_only
+        and not evidence_just_presented
+    )
+
+    # Real presentations retain their existing trigger path.
+    # Read-only comparisons may use grounded synthesis.
     generative_active = (
         generative_enabled(state.session_id)
         and semantic_state_allowed(state)
-        and not evidence_turn
+        and (
+            not evidence_turn
+            or comparison_turn
+        )
         and not name_requested(query)
     )
 
+    # Semantic routing and synthesis are complementary.
+    # The router classifies intent; it does not grant access.
     semantic_active = (
-        not generative_active
-        and
         semantic_enabled()
         and semantic_state_allowed(state)
         and not evidence_turn
@@ -442,6 +455,14 @@ def run_npc_chat(
             mood=semantic_mood,
         )
 
+        # Personal questions may have approved profile facts.
+        # Do not terminate them with a generic social refusal.
+        if (
+            generative_active
+            and semantic_route is SemanticRoute.PERSONAL
+        ):
+            social_reply = None
+
         if semantic_route in {
             SemanticRoute.RECALL_FIRST,
             SemanticRoute.RECALL_LAST,
@@ -500,8 +521,46 @@ def run_npc_chat(
             current_revision=state.revision,
         )
 
+    smalltalk_source_ids = ()
+
+    if (
+        generative_active
+        and semantic_active
+        and not evidence_turn
+        and semantic_route in {
+            SemanticRoute.ELABORATE,
+            SemanticRoute.FOLLOW_UP,
+            SemanticRoute.INVESTIGATION,
+            SemanticRoute.PERSONAL,
+        }
+    ):
+        smalltalk_source_ids = smalltalk_followup_sources(
+            query,
+            history,
+            character_id=character_id,
+            current_revision=state.revision,
+        )
+
+    smalltalk_only = (
+        generative_active
+        and semantic_active
+        and not evidence_turn
+        and (
+            semantic_route is SemanticRoute.PERSONAL
+            or bool(smalltalk_source_ids)
+        )
+    )
+
     rag_result = prepare_npc_chat_rag(
         query,
+        **(
+            {"smalltalk_only": True}
+            if smalltalk_only else {}
+        ),
+        **(
+            {"smalltalk_source_ids": smalltalk_source_ids}
+            if smalltalk_source_ids else {}
+        ),
         state=state,
         session_store=session_store,
         resources=resources,
@@ -644,6 +703,19 @@ def run_npc_chat(
                 "승인 근거에 없는 인물 관계와 감정을 추론하지 않는다."
             )
 
+        if (
+            semantic_active
+            and semantic_route is SemanticRoute.PERSONAL
+        ):
+            intent_suffix += (
+                "\n[PERSONAL CONVERSATION]\n"
+                "질문에 관련된 공개 인물 정보부터 확인한다.\n"
+                "승인된 취향, 취미, 일상 정보가 있으면 자연스럽게 답한다.\n"
+                "개인적 질문이라는 이유만으로 거절하지 않는다.\n"
+                "설정에 없는 취향, 가족, 경험은 만들어내지 않는다.\n"
+                "사건 비밀과 일상적인 인물 정보는 구분한다."
+            )
+
         evidence_suffix = ""
 
         if evidence_dialogue is not None:
@@ -687,6 +759,17 @@ def run_npc_chat(
                     status_code=503,
                 )
 
+            partial_policy = (
+                state.content_version == "case001_1120"
+                and (
+                    not evidence_turn
+                    or (
+                        evidence_dialogue is not None
+                        and evidence_dialogue.comparison_only
+                    )
+                )
+            )
+
             candidate = propose_synthesis(contextual_plan)
 
             verified = (
@@ -695,6 +778,10 @@ def run_npc_chat(
                     candidate,
                     history=rag_result.history,
                     current_revision=state.revision,
+                    **(
+                        {"allow_partial": True}
+                        if partial_policy else {}
+                    ),
                 )
                 if candidate is not None
                 else None
@@ -711,13 +798,42 @@ def run_npc_chat(
                 contextual_plan.messages[1]["content"]
             )
 
-            targeted_retry = bool(
-                payload.get("game_time", {}).get("requested_date")
-                or (
-                    evidence_dialogue is not None
-                    and evidence_dialogue.comparison_only
-                )
+            requested_date = payload.get(
+                "game_time", {}
+            ).get("requested_date")
+
+            relationship_question = (
+                payload.get("player_question") == RELATION_QUESTION
             )
+
+            comparison_question = (
+                evidence_dialogue is not None
+                and evidence_dialogue.comparison_only
+            )
+
+            targeted_retry = bool(
+                requested_date
+                or relationship_question
+                or comparison_question
+            )
+
+            if comparison_question:
+                retry_guidance = (
+                    "두 자료를 각각 검토하세요. "
+                    "한쪽의 근거만 확인되면 그 사실만 답하세요. "
+                    "두 자료의 관계를 추측하지 마세요."
+                )
+            elif requested_date:
+                retry_guidance = (
+                    "요청한 날짜에 해당하는 행동만 검토하세요. "
+                    "서명일과 실제 행동 날짜를 혼동하지 마세요."
+                )
+            else:
+                retry_guidance = (
+                    "피해자와의 승인된 관계를 먼저 설명하세요. "
+                    "관련 근거가 있다면 가장 직접적인 사실만 답하세요. "
+                    "감정이나 친밀도를 추정하지 마세요."
+                )
 
             # Retry only selected factual questions, using the same
             # authorized context. Never reuse rejected model output.
@@ -736,9 +852,8 @@ def run_npc_chat(
                             **system_message,
                             "content": system_message["content"] + (
                                 "\n승인된 근거를 다시 확인하세요. "
-                                "요청한 날짜와 행동을 정확히 구분하세요. "
-                                "두 자료는 각각 검토하세요. "
-                                "근거가 있는 최소 사실만 답하세요. "
+                                + retry_guidance
+                                + " 근거가 있는 최소 사실만 답하세요. "
                                 "근거가 없다면 답을 생성하지 마세요."
                             ),
                         },
@@ -754,6 +869,10 @@ def run_npc_chat(
                         retry_candidate,
                         history=rag_result.history,
                         current_revision=state.revision,
+                        **(
+                            {"allow_partial": True}
+                            if partial_policy else {}
+                        ),
                     )
 
             if (

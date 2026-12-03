@@ -8,6 +8,7 @@ from crimescene.ingest.hybrid_chunker import HybridChunkRecord
 from crimescene.retriever.authorized_multisource_context import (
     AuthorizedMultisourceContext,
     build_authorized_multisource_context,
+    _render_context,
 )
 from crimescene.retriever.graph_search import CHARACTER_IDS
 from crimescene.retriever.multisource_rrf import FusedSearchCandidate
@@ -64,6 +65,72 @@ def _blocked_plan() -> NPCReplyPlan:
     )
 
 
+def scope_dialogue_context(
+    context: AuthorizedMultisourceContext,
+    *,
+    character_id: str,
+    smalltalk_only: bool,
+    source_ids: tuple[str, ...] = (),
+) -> AuthorizedMultisourceContext:
+    """Restrict already-authorized sources by dialogue mode."""
+
+    import re
+
+    if type(smalltalk_only) is not bool:
+        raise TypeError("Invalid Smalltalk mode")
+
+    if not isinstance(context, AuthorizedMultisourceContext):
+        raise TypeError("Invalid dialogue context")
+
+    pattern = re.compile(
+        r"K-C(?:0[1-9]|10)-S[0-9]{2}"
+    )
+
+    if not isinstance(source_ids, tuple):
+        raise TypeError("Invalid Smalltalk sources")
+
+    if source_ids and (
+        not smalltalk_only
+        or not all(
+            isinstance(cid, str)
+            and pattern.fullmatch(cid)
+            and cid.startswith(f"K-{character_id}-S")
+            for cid in source_ids
+        )
+    ):
+        raise PermissionError("Invalid Smalltalk source scope")
+
+    items = []
+
+    for item in context.items:
+        is_smalltalk = (
+            pattern.fullmatch(item.source_id) is not None
+        )
+
+        if smalltalk_only:
+            if (
+                is_smalltalk
+                and item.kind == "chunk"
+                and item.source_id.startswith(
+                    f"K-{character_id}-S"
+                )
+                and item.truth_status == "character_claim"
+                and (
+                    not source_ids
+                    or item.source_id in source_ids
+                )
+            ):
+                items.append(item)
+
+        elif not is_smalltalk:
+            items.append(item)
+
+    return AuthorizedMultisourceContext(
+        items=tuple(items),
+        text=_render_context(items),
+    )
+
+
 def prepare_npc_reply(
     query: str,
     *,
@@ -85,6 +152,9 @@ def prepare_npc_reply(
     allowed_entity_ids: Iterable[str] = (),
     matched_topics: Iterable[str] = (),
     top_k: int = 10,
+    comparison_context=None,
+    smalltalk_only: bool = False,
+    smalltalk_source_ids: tuple[str, ...] = (),
 ) -> NPCReplyPlan:
     """NPC 대화에 사용할 근거를 최종 검증한다.
 
@@ -183,6 +253,43 @@ def prepare_npc_reply(
     # --------------------------------------------------
     # 5. 근거가 없으면 LLM 호출 차단
     # --------------------------------------------------
+
+    if comparison_context is not None:
+        from crimescene.chat.npc_shared_evidence import (
+            build_shared_evidence_items,
+        )
+
+        shared = build_shared_evidence_items(
+            state=state,
+            character_id=active_character_id,
+            comparison=comparison_context,
+            documents=tuple(documents),
+            evaluator=evaluator,
+        )
+
+        if shared:
+            shared_ids = {item.source_id for item in shared}
+
+            combined = (
+                *shared,
+                *(
+                    item for item in authorized.items
+                    if item.source_id not in shared_ids
+                ),
+            )[:top_k]
+
+            authorized = AuthorizedMultisourceContext(
+                items=tuple(combined),
+                text=_render_context(combined),
+            )
+
+    if state.content_version == "case001_1120":
+        authorized = scope_dialogue_context(
+            authorized,
+            character_id=active_character_id,
+            smalltalk_only=smalltalk_only,
+            source_ids=smalltalk_source_ids,
+        )
 
     if not authorized.items:
         return _blocked_plan()

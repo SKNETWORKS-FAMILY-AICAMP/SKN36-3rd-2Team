@@ -27,6 +27,10 @@ def anyio_backend():
         ("어, 안녕. 잠깐 시간 돼요?", SemanticRoute.TALK),
         ("오케이, 고마워요!", SemanticRoute.THANKS),
         ("네, 감사합니다.", SemanticRoute.THANKS),
+        (
+            "그 얘기를 좀 더 해주세요.",
+            SemanticRoute.ELABORATE,
+        ),
     ],
 )
 def test_fast_path_skips_llm(
@@ -58,8 +62,8 @@ def test_fast_path_skips_llm(
         "안녕하세요. 기범 씨는 어디 있었나요?",
         "고마워요. 그 사람이랑 어떤 관계였죠?",
         "잠깐 시간 돼요? 증거도 보여드릴게요.",
-        "그 얘기를 좀 더 해주세요.",
         "무슨 일을 하세요?",
+        "그 얘기를 좀 더 해주세요. 피해자는 어디 있었나요?",
         "잠깐 이야기 나눌 수 있을까요?",
     ],
 )

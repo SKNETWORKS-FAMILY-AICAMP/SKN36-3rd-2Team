@@ -70,8 +70,14 @@ GREETING: 단순 인사
 TALK: 대화 가능 여부나 대화 요청
 THANKS: 감사 표현
 FAREWELL: 작별 인사
-CHECK_IN: 현재 기분, 건강, 컨디션, 안부에 관한 질문
-PERSONAL: 음식, 취미, 취향, 일상적인 관심사 질문
+CHECK_IN: 현재 건강, 몸 상태, 컨디션을 확인하는 단순 안부.
+최근 생활이나 장소에 대한 감상을 묻는 질문은 PERSONAL이다.
+장소나 경험을 보고 느끼는 감상을 건강 상태 질문으로 분류하지 않는다.
+직업과 신분 자체를 묻는 질문은 IDENTITY로 유지한다.
+PERSONAL: 음식, 취미, 취향, 평소 일상, 직업에 대한 생각,
+학교생활의 일반적인 기억, 동창회 분위기에 대한 감상 질문.
+구체적인 사건 사실이나 알리바이는 포함하지 않습니다.
+단순 안부와 평소 생활에 대한 구체적인 질문을 구분합니다.
 개인 취향 질문을 CHECK_IN으로 분류하지 않습니다.
 PRESSURE: 반복 질문에 대한 불편함 등 일반 감정 질문
 IDENTITY: 이름, 직업, 신분, 자기소개 요청
@@ -439,6 +445,26 @@ SHORT_TEMPORAL_ANCHOR = re.compile(
 )
 
 
+PERSONAL_INTENT_ANCHORS = (
+    re.compile(
+        r"(?:요즘|최근|평소)(?:에는|은)?\s*"
+        r"어떻게\s*지내"
+        r"(?:세요|시나요|십니까|요|고\s*계세요"
+        r"|고\s*계신가요|고\s*있어요|고\s*있나요)"
+        r"[.!?~]*"
+    ),
+    re.compile(
+        r"(?:학교(?:\s*건물)?|교실|동창회장)"
+        r"(?:을|를|에)?\s*(?:다시\s*)?"
+        r"(?:오니|보니|돌아오니)\s*"
+        r"(?:어떤\s*기분(?:이세요|인가요)"
+        r"|기분이\s*어때(?:요|세요)"
+        r"|어떠세요|어떤\s*생각이\s*드세요)"
+        r"[.!?~]*"
+    ),
+)
+
+
 def classify_semantic_route(
     question: str,
     history,
@@ -457,9 +483,29 @@ def classify_semantic_route(
     if protected_request(question):
         return SemanticRoute.BLOCKED
 
+    # Explicitly recognized everyday and elaboration intents.
+    # Protected requests have already been checked above.
+    if fast_path_enabled() and history_question_allowed(question):
+        if GENERIC_ELABORATION_PATTERN.fullmatch(question):
+            return SemanticRoute.ELABORATE
+
+        if any(
+            pattern.fullmatch(question)
+            for pattern in PERSONAL_INTENT_ANCHORS
+        ):
+            return SemanticRoute.PERSONAL
+
     normalized = normalize_npc_question(question)
     if normalized == "신기범과 어떤 관계였나요?":
         return SemanticRoute.RELATIONSHIP
+
+    if re.fullmatch(
+        r"(?:어제|그제|오늘|사건 당일|사건 전날) "
+        r"누구를 만났나요\?",
+        normalized,
+    ):
+        return SemanticRoute.INVESTIGATION
+
     if re.fullmatch(
         r"(?:어제|그제|오늘|사건 당일|사건 전날) "
         r"(?:(?:신기범을|신기범에게) )?"
@@ -665,6 +711,8 @@ GENERIC_ELABORATION_PATTERN = re.compile(
     r"그\s*(?:얘기|이야기)(?:를)?\s*"
     r"(?:좀만|조금|좀)?\s*더\s*"
     r"(?:해\s*봐요|해\s*주세요|말해\s*주세요|설명해\s*주세요)"
+    r"|방금\s*말씀하신\s*내용을\s*"
+    r"(?:조금|좀)?\s*더\s*자세히\s*설명해\s*주세요"
     r"|좀\s*더\s*자세히\s*설명해\s*주세요"
     r"|조금\s*더\s*설명해\s*주세요)"
     r"[.!?~]*"
@@ -752,6 +800,9 @@ def build_semantic_search_suffix(
     if route is SemanticRoute.RELATIONSHIP:
         return "신기범 피해자와 현재 인물의 관계"
 
+    if route is SemanticRoute.PERSONAL:
+        return "현재 인물의 공개 프로필 취향 취미 일상 경험"
+
     if route in {
         SemanticRoute.FOLLOW_UP,
         SemanticRoute.ELABORATE,
@@ -799,3 +850,48 @@ def build_semantic_search_suffix(
             return anchor
 
     return ""
+
+
+def smalltalk_followup_sources(
+    question,
+    history,
+    *,
+    character_id,
+    current_revision,
+):
+    """Recover only the previous NPC's Smalltalk source IDs."""
+
+    if (
+        not isinstance(question, str)
+        or protected_request(question)
+        or not GENERIC_ELABORATION_PATTERN.fullmatch(question.strip())
+        or not history
+        or type(current_revision) is not int
+        or current_revision < 0
+        or re.fullmatch(r"C(?:0[1-9]|10)", character_id) is None
+    ):
+        return ()
+
+    previous = history[-1]
+
+    if (
+        type(previous.state_revision) is not int
+        or not 0 <= previous.state_revision <= current_revision
+        or not history_question_allowed(previous.user_message)
+        or not previous.source_ids
+    ):
+        return ()
+
+    pattern = re.compile(
+        rf"K-{character_id}-S[0-9]{{2}}"
+    )
+
+    if not all(
+        isinstance(source_id, str)
+        and pattern.fullmatch(source_id)
+        for source_id in previous.source_ids
+    ):
+        return ()
+
+    # History provides retrieval targets, never access grants.
+    return tuple(dict.fromkeys(previous.source_ids))

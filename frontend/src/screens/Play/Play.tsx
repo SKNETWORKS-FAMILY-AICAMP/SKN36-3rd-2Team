@@ -1057,7 +1057,7 @@ export default function Play() {
         </Panel>
       )}
       {modal && <Panel kind={modal.kind} title={modal.kind === 'map' ? '설계도 · 구 본관' : modal.kind === 'hint' ? '목표 · 힌트' : modal.kind === 'zoom' ? modal.hotspot.label : modal.kind === 'evidence' ? '증거함' : modal.kind === 'relations' ? '인물관계도' : modal.kind === 'timeline' ? '타임라인' : modal.room.name} onClose={closePanel}>
-        {modal.kind === 'evidence' && <div className={`${styles.embeddedPanel} ${styles.toolPanel}`}><Evidence embedded onNpcSelect={selectNpc} onClose={closePanel} /></div>}
+        {modal.kind === 'evidence' && <div className={`${styles.embeddedPanel} ${styles.toolPanel}`}><Evidence embedded onNpcSelect={selectNpc} onClose={() => (canInterview ? selectPlace('interview') : closePanel())} /></div>}
         {modal.kind === 'relations' && <div className={`${styles.embeddedPanel} ${styles.toolPanel}`}><Relations embedded onNpcSelect={selectNpc} /></div>}
         {modal.kind === 'timeline' && <div className={`${styles.embeddedPanel} ${styles.toolPanel}`}><Timeline embedded /></div>}
         {modal.kind === 'map' && <>

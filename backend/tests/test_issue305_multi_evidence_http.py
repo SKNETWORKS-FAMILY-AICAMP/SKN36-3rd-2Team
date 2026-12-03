@@ -124,7 +124,13 @@ def pair_runtime(runtime, monkeypatch):
     def fake_chat(question, *, state, session_store, **kwargs):
         calls.append(question)
 
-        assert set(state.presented["C01"]) == {"E01", "E02"}
+        if all(
+            "C01" in recipients.get(eid, ())
+            for eid in ("E01", "E02")
+        ):
+            assert set(state.presented["C01"]) == {"E01", "E02"}
+        else:
+            assert state.presented == {}
 
         # Both presentations must still be uncommitted here.
         assert repository.load_state(sid).presented == {} or (
@@ -275,3 +281,167 @@ def test_sqlite_failure_rolls_back_pair(pair_runtime, tmp_path):
         "C01",
         before.revision,
     )
+
+
+
+@pytest.mark.parametrize("both_unrelated", [False, True])
+def test_unrelated_pair_comparison_without_presentation(
+    pair_runtime, both_unrelated
+):
+    _, client, repository, sid, recipients, calls = pair_runtime
+
+    recipients["E02"] = frozenset({"C02"})
+
+    if both_unrelated:
+        recipients["E01"] = frozenset({"C02"})
+
+    response = client.post(
+        f"/api/games/{sid}/chat",
+        json={
+            "question": "Compare these records",
+            "evidenceIds": ["E01", "E02"],
+            "allowUnrelatedEvidence": True,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert repository.load_state(sid).presented == {}
+    assert len(calls) == 1
+    assert len(repository.load_history(sid, "C01")) == 1
+
+    assert not any(
+        event["type"] == "EVIDENCE_PRESENTED"
+        for event in response.json()["game"]["events"]
+    )
+
+
+def test_authorized_pair_with_comparison_option(pair_runtime):
+    _, client, repository, sid, _, calls = pair_runtime
+
+    response = client.post(
+        f"/api/games/{sid}/chat",
+        json={
+            "question": "Compare these records",
+            "evidenceIds": ["E01", "E02"],
+            "allowUnrelatedEvidence": True,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+
+    assert set(
+        repository.load_state(sid).presented["C01"]
+    ) == {"E01", "E02"}
+
+    assert len(calls) == 1
+
+
+def test_comparison_uncollected_evidence_denied(pair_runtime):
+    _, client, repository, sid, recipients, calls = pair_runtime
+
+    original = repository.load_state(sid)
+
+    # Explicitly construct an uncollected evidence state.
+    updated = GameState.model_validate({
+        **original.model_dump(),
+        "evidence": {
+            eid: value
+            for eid, value in original.evidence.items()
+            if eid != "E02"
+        },
+        "revision": original.revision + 1,
+    })
+
+    repository.commit_state(
+        expected_state=original,
+        updated_state=updated,
+    )
+
+    before = repository.load_state(sid)
+    selection_before = repository.load_selection(sid)
+
+    assert "E02" not in before.evidence
+    assert "C01" in recipients["E02"]
+
+    response = client.post(
+        f"/api/games/{sid}/chat",
+        json={
+            "question": "Compare these records",
+            "evidenceIds": ["E01", "E02"],
+            "allowUnrelatedEvidence": True,
+        },
+    )
+
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "Evidence not collected"
+    assert repository.load_state(sid) == before
+    assert repository.load_selection(sid) == selection_before
+    assert repository.load_history(sid, "C01") == ()
+    assert calls == []
+
+
+@pytest.mark.parametrize("protected", ["E26", "E30"])
+def test_comparison_protected_evidence_denied(
+    pair_runtime, protected
+):
+    app, client, repository, sid, recipients, calls = pair_runtime
+
+    rules = app.state.dialogue_resources.evidence_rules
+    rules[protected] = rules["E01"].model_copy()
+
+    recipients[protected] = frozenset({"C01"})
+
+    original = repository.load_state(sid)
+
+    updated = GameState.model_validate({
+        **original.model_dump(),
+        "evidence": {
+            **original.evidence,
+            protected: {"stage": "found"},
+        },
+        "revision": original.revision + 1,
+    })
+
+    repository.commit_state(
+        expected_state=original,
+        updated_state=updated,
+    )
+
+    before = repository.load_state(sid)
+
+    response = client.post(
+        f"/api/games/{sid}/chat",
+        json={
+            "question": "Compare these records",
+            "evidenceIds": ["E01", protected],
+            "allowUnrelatedEvidence": True,
+        },
+    )
+
+    assert response.status_code == 403
+    assert repository.load_state(sid) == before
+    assert repository.load_history(sid, "C01") == ()
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"allowUnrelatedEvidence": True},
+        {
+            "presentedEvidenceId": "E01",
+            "allowUnrelatedEvidence": True,
+        },
+        {
+            "evidenceIds": ["E01"],
+            "allowUnrelatedEvidence": True,
+        },
+        {
+            "evidenceIds": ["E01", "E02"],
+            "allowUnrelatedEvidence": "true",
+        },
+    ],
+)
+def test_comparison_requires_valid_pair(fields):
+    with pytest.raises(ValidationError):
+        ChatRequest(question="Compare", **fields)

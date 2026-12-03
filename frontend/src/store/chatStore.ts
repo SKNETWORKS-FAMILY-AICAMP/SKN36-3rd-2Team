@@ -177,6 +177,9 @@ export const useChatStore = create<ChatStore>((set, get) => {
 
       if (!isCurrent()) return
 
+      // 403·422는 서버가 처리하지 않고 거절한 것이라 「처리됐을 수 있음」 안내를 붙이지 않는다
+      const rejected = error instanceof ApiHttpError && (error.status === 403 || error.status === 422)
+
       const message =
         error instanceof Error
           ? error.message
@@ -185,7 +188,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
       set({
         error: isConflict
           ? '다른 요청으로 게임 상태가 변경됐습니다. 기록을 새로 불러왔습니다. 질문을 확인한 뒤 다시 입력해 주세요.'
-          : isHttp
+          : isHttp && !rejected
             ? `${message} 요청이 서버에서 처리됐을 수 있으므로 자동 재전송하지 않습니다. 대화 기록을 확인해 주세요.`
             : message,
         canRetry: !isHttp,
@@ -224,7 +227,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
       set({ draft: get().draft.filter((x) => x !== id) })
     },
     clearDraft() {
-      set({ draft: [] })
+      set({ draft: [], error: null})
     },
 
     // 새 게임 시작 시 이전 게임의 모든 채팅 상태를 초기화합니다.

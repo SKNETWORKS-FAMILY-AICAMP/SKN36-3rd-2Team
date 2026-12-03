@@ -25,11 +25,11 @@ class CloudFrontPolicyTests(unittest.TestCase):
 
     def test_protected_files(self):
         for name in (
-            "assets/evidence/d01.webp",
+            "assets/evidence/d07.webp",
             "assets/ending/card_full.webp",
-            "assets/group/group2016.webp",
-            "assets/scene/victim_stairs.webp",
-            "assets/zoom/admin_box.webp",
+            "assets/group/group2016_unapproved.webp",
+            "assets/scene/victim_stairs_unapproved.webp",
+            "assets/zoom/admin_box_unapproved.webp",
             ".env",
             "assets/logo/../evidence/test.webp",
         ):
@@ -39,7 +39,7 @@ class CloudFrontPolicyTests(unittest.TestCase):
         result = select_files({
             "index.html": b"html",
             "assets/index-123.js": b"js",
-            "assets/evidence/d01.webp": b"private",
+            "assets/evidence/d07.webp": b"private",
         })
         self.assertEqual(len(result), 2)
 

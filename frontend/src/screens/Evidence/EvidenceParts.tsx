@@ -11,7 +11,7 @@ const ROUTE_LABEL: Record<NonNullable<EvidenceDetail['acquiredBy']>, string> = {
   present: '증거 제시로 확보',
   initial: '현장에서 확보',
 }
-export const routeLabel = (d: EvidenceDetail) => (d.acquiredBy ? ROUTE_LABEL[d.acquiredBy] : '서버 기록 미제공')
+export const routeLabel = (d: EvidenceDetail) => (d.acquiredBy ? ROUTE_LABEL[d.acquiredBy] : '획득 경로 기록 없음')
 
 /** 획득 경로·보유 인물 요약 칩 (상세·비교 공용) */
 export function EvidenceChips({ detail }: { detail: EvidenceDetail }) {

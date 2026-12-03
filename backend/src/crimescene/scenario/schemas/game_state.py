@@ -34,6 +34,12 @@ class EvidenceState(BaseModel):
 
     stage: str = Field(min_length=1)
 
+    # Server-recorded acquisition method.
+    # None preserves compatibility with legacy SQLite saves.
+    acquired_by: Literal[
+        "question", "present", "initial"
+    ] | None = None
+
 
 class GameState(BaseModel):
     """CASE-001 플레이어의 현재 게임 진행 상태.

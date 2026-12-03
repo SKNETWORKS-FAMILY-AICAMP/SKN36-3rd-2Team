@@ -734,6 +734,7 @@ def create_investigation_router(
                 approved_routes={
                     action.evidence_id: selected_policy,
                 },
+                acquired_by="initial",
             )
 
             updated = stage_events(result.state)

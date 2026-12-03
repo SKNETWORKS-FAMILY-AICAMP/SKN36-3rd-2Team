@@ -47,11 +47,11 @@ OBJECTIVE_DISPLAY_TEXT = MappingProxyType({
     ),
     "OBJ_VERIFY_DEPARTURE": (
         "당시 이탈 경위 조사",
-        "확보한 자료를 토대로 이후의 이동 경위를 확인하세요.",
+        "확보한 기록과 진술을 시간순으로 정리하고 이동 경로를 비교하세요.",
     ),
     "OBJ_CHECK_DRAFT_EMAIL": (
         "신기범의 일정 확인",
-        "신기범이 남긴 일정과 메일 관련 자료를 조사하세요.",
+        "현재 공개된 조사 장소에서 관련 자료를 찾고, 일정과 메일에 기록된 날짜와 시간을 대조하세요.",
     ),
     "OBJ_FIND_CARD_USER": (
         "임시 카드 사용자 조사",
@@ -59,7 +59,7 @@ OBJECTIVE_DISPLAY_TEXT = MappingProxyType({
     ),
     "OBJ_FIND_SHUTDOWN_REASON": (
         "CCTV 중단 원인 조사",
-        "CCTV가 중단된 이유를 관련 기록을 통해 확인하세요.",
+        "영상 기록이 끊긴 시점과 같은 시간대의 다른 기록을 비교하세요.",
     ),
     "OBJ_RECONSTRUCT_ROUTE": (
         "사건 당시 동선 재구성",
@@ -75,6 +75,32 @@ DEFAULT_OBJECTIVE_DISPLAY = (
     "수사 목표",
     "현재 공개된 자료와 인물을 조사하세요.",
 )
+
+
+def objective_display_text(
+    rule: ObjectiveRule,
+) -> tuple[str, str]:
+    """공개된 목표에 대해 승인된 표시 문구만 반환한다."""
+
+    title, description = OBJECTIVE_DISPLAY_TEXT.get(
+        rule.objective_id,
+        DEFAULT_OBJECTIVE_DISPLAY,
+    )
+
+    # 실제 사무실 조사 대상과 목표가 일치하는 경우만 안내한다.
+    # 내부 증거 ID나 미공개 해금 조건은 반환하지 않는다.
+    if (
+        rule.objective_id == "OBJ_CHECK_DRAFT_EMAIL"
+        and "E20" in rule.target_evidence
+    ):
+        description = (
+            "신기범 사무실이 공개되어 있다면 "
+            "2층 신기범 사무실의 컴퓨터 화면에서 "
+            "사무실 자료를 조사하세요. "
+            "확보한 일정과 메일의 날짜와 시간을 대조하세요."
+        )
+
+    return title, description
 
 
 class InferenceRequest(BaseModel):
@@ -157,10 +183,7 @@ def create_inference_router(
             if status == "LOCKED":
                 continue
 
-            title, description = OBJECTIVE_DISPLAY_TEXT.get(
-                rule.objective_id,
-                DEFAULT_OBJECTIVE_DISPLAY,
-            )
+            title, description = objective_display_text(rule)
 
             items.append(
                 ObjectiveItem(

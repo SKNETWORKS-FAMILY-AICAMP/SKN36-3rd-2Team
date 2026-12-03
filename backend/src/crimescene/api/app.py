@@ -2676,7 +2676,7 @@ def create_app(
             title=rule.name,
             body=documents[0].body if documents else None,
             holderId=rule.holder,
-            acquiredBy=None,  # 획득 경로는 현재 GameState에 저장되지 않습니다.
+            acquiredBy=state.evidence[evidence_id].acquired_by,
             confirmedRelations=confirmed_relations,
             documents=documents,
         )

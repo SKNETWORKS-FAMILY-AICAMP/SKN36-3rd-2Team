@@ -110,6 +110,9 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
             {slots.map((id, i) => {
               const has = found.includes(id)
               const d = cache[id]
+              const photo = has && d
+                ? evidencePhoto(session?.sessionId, id, d.hasPrivatePhoto)
+                : undefined
               return (
                 <li key={id} style={{ ['--tilt' as string]: `${((i * 37) % 7) - 3}deg` }}>
                   <button
@@ -122,8 +125,8 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                   >
                     <span className={styles.no}>{id}</span>
                     {compareMode && picks.includes(id) && <i className={styles.pickNo}>{picks.indexOf(id) + 1}</i>}
-                    {has && d && evidencePhoto(session?.sessionId, id) ? (
-                      <EvidenceThumb key={id} src={evidencePhoto(session?.sessionId, id)!.thumb} />
+                    {photo ? (
+                      <EvidenceThumb key={photo.thumb} src={photo.thumb} />
                     ) : has ? <FileText size={28} /> : <Lock size={24} />}
                     <span className={styles.name}>{has ? (d?.title ?? session?.evidenceNames?.[id] ?? (failed[id] ? id : '불러오는 중…')) : '잠김 · 조사하거나 대화해 단서 찾기'}</span>
                   </button>

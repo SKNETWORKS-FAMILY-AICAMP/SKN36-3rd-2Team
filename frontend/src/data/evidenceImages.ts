@@ -25,12 +25,17 @@ const base = import.meta.env.BASE_URL
 const assetBase = base.startsWith('.') ? '/' : base.endsWith('/') ? base : `${base}/`
 const asset = (filename: string) => `${assetBase}assets/evidence/${filename}.webp`
 
-export function evidencePhoto(sessionId: string | undefined, id: string): EvidencePhoto | undefined {
+export function evidencePhoto(
+  sessionId: string | undefined,
+  id: string,
+  hasPrivatePhoto = false,
+): EvidencePhoto | undefined {
   if (!sessionId) return undefined
   // 공개 승인 대상이 아닌 사진은 요청하지 않습니다.
   if (id === 'E07') return undefined
   const photo = evidenceAssets[id]
   if (!photo) {
+    if (!hasPrivatePhoto) return undefined
     return { src: evidencePhotoUrl(sessionId, id), thumb: evidencePhotoUrl(sessionId, id, true), caption: '확보 자료 사진' }
   }
   return {

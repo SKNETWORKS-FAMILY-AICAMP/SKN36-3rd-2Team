@@ -67,6 +67,7 @@ export interface AvailableEvidence {
 }
 
 export interface EvidenceDetail {
+  hasPrivatePhoto?: boolean
   id: string
   title: string
   body: string | null

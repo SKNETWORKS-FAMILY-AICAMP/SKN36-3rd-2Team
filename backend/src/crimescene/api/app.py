@@ -30,6 +30,10 @@ from crimescene.api.e30_consent_service import (
     grant_e30_player_consent,
 )
 
+from crimescene.api.evidence_image_service import (
+    has_private_evidence_image,
+    resolve_evidence_image,
+)
 from crimescene.api.ending_image_service import (
     IMAGE_HEADERS,
     EndingImagesResponse,
@@ -361,6 +365,7 @@ class EvidenceDocumentResponse(BaseModel):
 
 
 class EvidenceDetailResponse(BaseModel):
+    hasPrivatePhoto: bool = False
     id: str
     title: str
     body: str | None
@@ -2672,6 +2677,7 @@ def create_app(
             confirmed_relations.append({"id": other_id, "label": edge.relation})
 
         return EvidenceDetailResponse(
+            hasPrivatePhoto=has_private_evidence_image(evidence_id),
             id=evidence_id,
             title=rule.name,
             body=documents[0].body if documents else None,
@@ -2709,54 +2715,29 @@ def create_app(
                 detail="증거를 찾을 수 없습니다.",
             )
 
-        # 이미지 디렉터리는 환경변수로 설정합니다.
-        # Protected images require independent approval.
         if evidence_id in {"E26", "E30"}:
             raise HTTPException(404, "Evidence image unavailable")
 
-        image_dir_raw = os.getenv(
-            "CRIMESCENE_EVIDENCE_IMAGE_DIR",
-            ".local/case001_photos",
+        image = resolve_evidence_image(
+            evidence_id,
+            thumbnail=thumbnail,
         )
 
-        image_dir = Path(image_dir_raw).expanduser()
-        if not image_dir.is_absolute():
-            backend_root = Path(__file__).resolve().parents[3]
-            image_dir = backend_root / image_dir
+        if image is None:
+            raise HTTPException(
+                status_code=404,
+                detail='\uc99d\uac70 \uc774\ubbf8\uc9c0 \ud30c\uc77c\uc774 \uc5c6\uc2b5\ub2c8\ub2e4.',
+            )
 
-        image_dir = image_dir.resolve()
+        image_path, media_type = image
 
-        # 별도 썸네일이 없다면 원본을 반환합니다.
-        stems = (f"{evidence_id}_thumb", evidence_id) if thumbnail else (evidence_id,)
-
-        extensions = {
-            ".png": "image/png",
-            ".jpg": "image/jpeg",
-            ".jpeg": "image/jpeg",
-            ".webp": "image/webp",
-        }
-
-        for stem in stems:
-            for extension, media_type in extensions.items():
-                image_path = (image_dir / f"{stem}{extension}").resolve()
-
-                # 이미지 디렉터리 밖의 파일 접근 방지
-                if not image_path.is_relative_to(image_dir):
-                    continue
-
-                if image_path.is_file():
-                    return FileResponse(
-                        path=image_path,
-                        media_type=media_type,
-                        headers={
-                            "Cache-Control": "private, no-store",
-                            "X-Content-Type-Options": "nosniff",
-                        },
-                    )
-
-        raise HTTPException(
-            status_code=404,
-            detail="증거 이미지 파일이 없습니다.",
+        return FileResponse(
+            path=image_path,
+            media_type=media_type,
+            headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
         )
 
     # API: 게임 진행률 조회

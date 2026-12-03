@@ -56,6 +56,7 @@ interface BackendAvailableEvidence {
 }
 
 interface BackendEvidenceDetail {
+  hasPrivatePhoto?: boolean
   id: string
   title: string
   body: string | null

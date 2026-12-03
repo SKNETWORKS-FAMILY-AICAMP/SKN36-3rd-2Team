@@ -31,6 +31,7 @@ class EvidenceDialogueContext:
     revision: int
     first_presentation: bool
     secondary_evidence_id: str | None = None
+    comparison_only: bool = False
 
     @property
     def evidence_ids(self) -> tuple[str, ...]:
@@ -78,6 +79,15 @@ class EvidenceDialogueContext:
         if type(self.first_presentation) is not bool:
             raise TypeError("Invalid presentation status")
 
+        if type(self.comparison_only) is not bool:
+            raise TypeError("Invalid comparison status")
+
+        if self.comparison_only and (
+            self.first_presentation
+            or self.secondary_evidence_id is None
+        ):
+            raise PermissionError("Invalid comparison context")
+
         if (
             not isinstance(self.evidence_id, str)
             or EVIDENCE_ID_PATTERN.fullmatch(self.evidence_id) is None
@@ -95,8 +105,11 @@ class EvidenceDialogueContext:
         }:
             raise PermissionError("Evidence not collected")
 
-        if self.evidence_id not in state.presented.get(
-            character_id, []
+        if (
+            not self.comparison_only
+            and self.evidence_id not in state.presented.get(
+                character_id, []
+            )
         ):
             raise PermissionError("Evidence not presented")
 
@@ -116,7 +129,12 @@ class EvidenceDialogueContext:
             if (
                 item is None
                 or item.stage not in {"found", "resolved"}
-                or secondary not in state.presented.get(character_id, [])
+                or (
+                    not self.comparison_only
+                    and secondary not in state.presented.get(
+                        character_id, []
+                    )
+                )
             ):
                 raise PermissionError("Secondary evidence unavailable")
 
@@ -199,6 +217,34 @@ def build_evidence_dialogue_prompt(
 
     if not isinstance(context, AuthorizedMultisourceContext):
         raise TypeError("AuthorizedMultisourceContext required")
+
+    if evidence.comparison_only:
+        available = {
+            item.item_id
+            for item in context.items
+            if item.kind == "evidence"
+            and item.source_id == item.item_id
+            and item.item_id in evidence.evidence_ids
+        }
+
+        return "\n".join((
+            "[READ ONLY EVIDENCE COMPARISON]",
+            *(
+                f"{eid}: "
+                + (
+                    "직접 승인 근거 있음"
+                    if eid in available
+                    else "직접 승인 근거 없음"
+                )
+                for eid in evidence.evidence_ids
+            ),
+            "두 자료의 승인된 사실을 각각 검토한다.",
+            "직접 근거가 없으면 관련 승인 진술만 사용한다.",
+            "한쪽만 설명할 수 있으면 해당 부분만 답한다.",
+            "관계가 입증되지 않으면 단정하지 않는다.",
+            "비교는 제시, 자백 또는 공개 권한이 아니다.",
+            "질문에 관련된 승인 원문만 인용한다.",
+        ))
 
     status = (
         "최초 제시"
@@ -290,6 +336,9 @@ def get_evidence_dialogue_opener(
 
     if evidence.character_id not in NPC_IDS:
         raise ValueError("Unknown NPC")
+
+    if evidence.comparison_only:
+        return None
 
     if emotion is not None:
         if not isinstance(emotion, NPCEmotionalState):

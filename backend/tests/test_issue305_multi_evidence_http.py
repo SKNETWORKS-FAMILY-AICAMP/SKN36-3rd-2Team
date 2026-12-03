@@ -132,6 +132,14 @@ def pair_runtime(runtime, monkeypatch):
         else:
             assert state.presented == {}
 
+            comparison = kwargs["evidence_dialogue"]
+
+            assert comparison.comparison_only is True
+            assert comparison.first_presentation is False
+            assert set(comparison.evidence_ids) == {"E01", "E02"}
+
+            comparison.validate(state, "C01")
+
         # Both presentations must still be uncommitted here.
         assert repository.load_state(sid).presented == {} or (
             len(repository.load_history(sid, "C01")) > 0

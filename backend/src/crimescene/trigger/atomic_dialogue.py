@@ -913,6 +913,7 @@ def run_case001_npc_dialogue_atomic(
     trigger_rules: tuple[NPCTriggerRule, ...],
     presented_evidence_id: str | None = None,
     presented_evidence_ids: tuple[str, ...] = (),
+    comparison_evidence_ids: tuple[str, ...] = (),
     expected_revision: int | None = None,
     expected_character_id: str | None = None,
     contact_route_approved: bool = False,
@@ -930,8 +931,15 @@ def run_case001_npc_dialogue_atomic(
     # 서버 DB에 저장된 최신 상태만 사용한다.
     state = repository.load_state(session_id)
 
+    if comparison_evidence_ids and (
+        presented_evidence_id is not None
+        or presented_evidence_ids
+        or contact_route_approved
+    ):
+        raise PermissionError("Ambiguous comparison request")
+
     # 기존 #23 대화 검증은 유지하면서 DB 쓰기만 지연한다.
-    if presented_evidence_ids:
+    if presented_evidence_ids or comparison_evidence_ids:
         if (
             expected_revision is None
             or expected_character_id is None
@@ -964,6 +972,12 @@ def run_case001_npc_dialogue_atomic(
         if contact_route_approved:
             flag_options["contact_route_approved"] = True
 
+    if comparison_evidence_ids:
+        flag_options.update({
+            "comparison_evidence_ids": comparison_evidence_ids,
+            "expected_character_id": expected_character_id,
+        })
+
     result = run_case001_npc_dialogue(
         question,
         state=state,
@@ -977,6 +991,22 @@ def run_case001_npc_dialogue_atomic(
 
     if staged.pending is None or staged.pending != result.turn.exchange:
         raise RuntimeError("검증된 NPC 대화가 임시 저장되지 않았습니다.")
+
+    # Read-only comparison must not grant evidence or progression.
+    if comparison_evidence_ids:
+        if result.state != state:
+            raise RuntimeError("Comparison changed game state")
+
+        if result.presentation_created or result.trigger_ids:
+            raise RuntimeError("Comparison created progression events")
+
+        committed = repository.commit_turn(
+            expected_state=state,
+            updated_state=state,
+            turn=result.turn,
+        )
+
+        return replace(result, state=committed)
 
     # 검증된 NPC 대화 결과를 기준으로 이벤트 큐를 평가합니다.
     updated = result.state

@@ -239,6 +239,9 @@ class NPCAgent:
                         raise ValueError("Comparison question too long")
                     question += comparison
 
+                    # Do not convert ordinary comparison into presentation.
+                    pair_options["comparison_evidence_ids"] = pair_ids
+
                     evidence_id = None
 
             except ValueError as exc:

@@ -30,7 +30,9 @@ from crimescene.retriever.npc_output_guard import (
 )
 from crimescene.retriever.npc_response_gate import NPCReplyPlan
 
-from crimescene.chat.npc_temporal_grounding import clock_claims_supported
+from crimescene.chat.npc_temporal_grounding import (
+    clock_claims_supported, date_claims_supported, requested_date_supported,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -135,6 +137,12 @@ VALIDATION_PROMPT += """
 - 이전 대화만으로 현재 승인 출처에 없는 사건 사실을 허용하지 않습니다.
 - 추측, 의심, 가능성을 표현하더라도 출처에 없는 사실은 허용하지 않습니다.
 - 상대 날짜의 해석이나 사실 관계가 불명확하면 기존 검증 실패 형식을 사용합니다.
+- 각 사건 주장을 (인물, 날짜, 시각, 행동, 장소) 묶음으로 대조합니다.
+- 같은 날짜나 시각이 출처에 존재해도 다른 행동의 시점이면 거부합니다.
+- 서명일과 만남일, 기록 작성일과 목격일을 서로 대체하지 않습니다.
+- game_time.requested_date가 있으면 각 행동이 그 날짜에 발생했다는
+  인용 근거를 확인합니다. 단순히 사건 당일 자료라는 이유로 허용하지 않습니다.
+- game_time 자체는 날짜 해석만 제공하며, 인물의 행동을 입증하지 않습니다.
 """
 
 
@@ -245,13 +253,14 @@ def _build_validation_payload(
 
         # 승인된 인용 출처에 없는 명시적 시각을
         # 의미 검증 LLM 호출 전에 차단한다.
-        clock_sources = tuple(
-            content
-            for item in quotes
-            for content in item["source_context"]
-        )
+        clock_sources = tuple(item["quote"] for item in quotes)
 
-        if not clock_claims_supported(
+        requested_date = payload.get("game_time", {}).get("requested_date")
+        if requested_date and not requested_date_supported(requested_date, clock_sources):
+            logger.warning("NPC_REQUESTED_DATE_UNSUPPORTED")
+            return None
+
+        if not date_claims_supported(segment.text, clock_sources) or not clock_claims_supported(
             segment.text,
             clock_sources,
         ):
@@ -298,6 +307,7 @@ def _build_validation_payload(
 
     return {
         "question": question,
+        "game_time": payload.get("game_time", {}),
         "recent_turns": recent_turns,
         "segments": segments,
     }

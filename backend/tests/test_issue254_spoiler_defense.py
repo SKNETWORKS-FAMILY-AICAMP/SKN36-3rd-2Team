@@ -193,7 +193,12 @@ def test_normal_questions_keep_rag_path(
 
     assert not protected_request(question)
 
-    route_provider.assert_called_once()
+    if question == "피해자와 어떤 관계였나요?":
+        # 동일 의미의 짧은 질문과 함께 결정론적으로 분류한다.
+        # 아래 RAG 호출 및 근거 없는 응답 차단 검증은 그대로 유지한다.
+        route_provider.assert_not_called()
+    else:
+        route_provider.assert_called_once()
     prepare.assert_called_once()
 
     # The mocked RAG plan has no approved sources.

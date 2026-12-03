@@ -15,6 +15,7 @@ from crimescene.chat.npc_input_security import (
 )
 
 from crimescene.chat.npc_emotional_state import NPCMood
+from crimescene.chat.npc_question_normalization import normalize_npc_question
 
 from crimescene.chat.llm_client import (
     LLMProviderError,
@@ -455,6 +456,17 @@ def classify_semantic_route(
 
     if protected_request(question):
         return SemanticRoute.BLOCKED
+
+    normalized = normalize_npc_question(question)
+    if normalized == "신기범과 어떤 관계였나요?":
+        return SemanticRoute.RELATIONSHIP
+    if re.fullmatch(
+        r"(?:어제|그제|오늘|사건 당일|사건 전날) "
+        r"(?:(?:신기범을|신기범에게) )?"
+        r"(?:무엇을 했나요|만났나요|봤나요|어디에 있었나요|연락했나요)\?",
+        normalized,
+    ):
+        return SemanticRoute.INVESTIGATION
 
     # Resolve unambiguous short questions without an LLM call.
     # The original input security checks remain authoritative.

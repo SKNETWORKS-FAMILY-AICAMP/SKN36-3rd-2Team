@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { EvidenceDetail } from '../../api/types'
 import { evidencePhoto } from '../../data/evidenceImages'
 import { npcName } from '../../data/characters'
@@ -26,10 +27,12 @@ export function EvidenceChips({ detail }: { detail: EvidenceDetail }) {
 /** 증거 사진 (상세·비교 공용). 이미지가 없거나 못 불러오면 숨긴다 */
 export function EvidencePhotoFigure({ sessionId, id }: { sessionId?: string; id: string }) {
   const ph = evidencePhoto(sessionId, id)
+  const [failedSrc, setFailedSrc] = useState<string>()
   if (!ph) return null
+  if (failedSrc === ph.src) return <p className={styles.empty}>사진을 불러올 수 없습니다. 아래 증거 기록을 확인해 주세요.</p>
   return (
     <figure className={styles.prop}>
-      <img src={ph.src} alt="" draggable={false} onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = 'none' }} />
+      <img src={ph.src} alt="" draggable={false} onError={() => setFailedSrc(ph.src)} />
       <figcaption>{ph.caption}</figcaption>
     </figure>
   )

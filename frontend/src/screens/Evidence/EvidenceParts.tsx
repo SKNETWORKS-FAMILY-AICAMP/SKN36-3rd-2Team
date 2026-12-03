@@ -26,7 +26,12 @@ export function EvidenceChips({ detail }: { detail: EvidenceDetail }) {
 
 /** 증거 사진 (상세·비교 공용). 이미지가 없거나 못 불러오면 숨긴다 */
 export function EvidencePhotoFigure({ sessionId, id }: { sessionId?: string; id: string }) {
-  const ph = evidencePhoto(sessionId, id)
+  const hasPrivatePhoto = useGameStore(
+    (s) => s.session?.sessionId === sessionId
+      ? s.evidence[id]?.hasPrivatePhoto
+      : false,
+  )
+  const ph = evidencePhoto(sessionId, id, hasPrivatePhoto)
   const [failedSrc, setFailedSrc] = useState<string>()
   if (!ph) return null
   if (failedSrc === ph.src) return <p className={styles.empty}>사진을 불러올 수 없습니다. 아래 증거 기록을 확인해 주세요.</p>

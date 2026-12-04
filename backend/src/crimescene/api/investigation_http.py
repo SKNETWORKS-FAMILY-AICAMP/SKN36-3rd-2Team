@@ -3,7 +3,7 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from fastapi import APIRouter, Cookie, HTTPException, Request, Response
+from fastapi import APIRouter, Cookie, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from crimescene.api.django_content_client import (
@@ -11,6 +11,7 @@ from crimescene.api.django_content_client import (
     ContentServiceNotFoundError,
     DjangoContentClient,
 )
+from crimescene.api.expanded_acquisition_runtime import LEGACY_PUBLICATION_IDS
 from crimescene.scenario.acquisition_policy import (
     AcquisitionPolicy,
     allows_acquisition,
@@ -324,6 +325,16 @@ class SceneCompletionResponse(BaseModel):
     presentedEvidenceId: str
     dialogue: list[str]
     revision: int
+
+
+
+class LegacyEvidenceItem(BaseModel):
+    evidenceId: str
+
+
+class LegacyEvidenceAvailabilityResponse(BaseModel):
+    revision: int
+    items: list[LegacyEvidenceItem]
 
 
 class LegacyInspectionRequest(InvestigationRequest):
@@ -920,18 +931,15 @@ def create_investigation_router(
             revision=committed.revision,
         )
 
-    @router.post(
-        "/api/games/{session_id}/legacy-evidence/{evidence_id}/inspect",
-        response_model=InvestigationResponse,
-    )
-    def inspect_legacy_evidence(
+
+    def prepare_legacy_inspection(
+        state: GameState,
         session_id: str,
         evidence_id: str,
         body: LegacyInspectionRequest,
         request: Request,
-        case001_owner: str | None = Cookie(default=None),
-    ) -> InvestigationResponse:
-        state = load_owned_request(session_id, request, case001_owner)
+    ):
+        """Shared read-only authorization for legacy evidence."""
 
         if state.revision != body.expectedRevision:
             raise HTTPException(409, "Game state changed")
@@ -946,17 +954,7 @@ def create_investigation_router(
         if "CH01" not in state.unlocked_chapters:
             raise HTTPException(403, "Chapter unavailable")
 
-        if evidence_id not in {
-            "E01",
-            "E02",
-            "E03",
-            "E04",
-            "E05",
-            "E06",
-            "E08",
-            "E09",
-            "E10",
-        }:
+        if evidence_id not in LEGACY_PUBLICATION_IDS:
             raise HTTPException(404, "Evidence not published")
 
         resources = getattr(request.app.state, "dialogue_resources", None)
@@ -1057,18 +1055,127 @@ def create_investigation_router(
         ):
             raise HTTPException(403, "Acquisition denied")
 
-        django = getattr(request.app.state, "django_content_client", None)
+
+        return rules, policy, route, staged, active_npc, acquired
+
+
+    def verify_legacy_requirements(state, request, evidence_id, route):
+        django = getattr(
+            request.app.state, "django_content_client", None
+        )
 
         if not isinstance(django, DjangoContentClient):
             raise HTTPException(503, "Content service unavailable")
 
         try:
-            requirements = django.get_evidence_requirements(state.case_id, evidence_id)
+            requirements = django.get_evidence_requirements(
+                state.case_id, evidence_id
+            )
 
-            if requirements.evidence_id != evidence_id or set(
-                requirements.prerequisites
-            ) != set(route.policy.required_evidence):
+            if (
+                requirements.evidence_id != evidence_id
+                or set(requirements.prerequisites)
+                != set(route.policy.required_evidence)
+            ):
                 raise ContentServiceError("Evidence contract mismatch")
+
+        except ContentServiceNotFoundError:
+            raise HTTPException(404, "Evidence not published") from None
+
+        except ContentServiceError:
+            raise HTTPException(503, "Content approval unavailable") from None
+
+
+    @router.get(
+        "/api/games/{session_id}/legacy-evidence",
+        response_model=LegacyEvidenceAvailabilityResponse,
+    )
+    def list_legacy_evidence(
+        session_id: str,
+        request: Request,
+        response: Response,
+        presentedEvidenceIds: list[str] | None = Query(default=None),
+        case001_owner: str | None = Cookie(default=None),
+    ) -> LegacyEvidenceAvailabilityResponse:
+        state = load_owned_request(
+            session_id, request, case001_owner
+        )
+
+        selection = repository.load_selection(session_id)
+        submitted = presentedEvidenceIds or []
+
+        if len(submitted) > 10 or len(set(submitted)) != len(submitted):
+            raise HTTPException(422, "Invalid presentation list")
+
+        body = LegacyInspectionRequest(
+            expectedRevision=state.revision,
+            presentedEvidenceIds=submitted,
+        )
+
+        items = []
+
+        for evidence_id in sorted(LEGACY_PUBLICATION_IDS):
+            item = state.evidence.get(evidence_id)
+
+            if item is not None and item.stage in {"found", "resolved"}:
+                continue
+
+            try:
+                _, _, route, _, _, _ = prepare_legacy_inspection(
+                    state, session_id, evidence_id, body, request
+                )
+
+                verify_legacy_requirements(
+                    state, request, evidence_id, route
+                )
+
+            except HTTPException as exc:
+                if exc.status_code in (403, 404, 409):
+                    continue
+                raise
+
+            items.append(
+                LegacyEvidenceItem(evidenceId=evidence_id)
+            )
+
+        if (
+            load_owned_request(session_id, request, case001_owner) != state
+            or repository.load_selection(session_id) != selection
+        ):
+            raise HTTPException(409, "Game state changed")
+
+        response.headers["Cache-Control"] = "private, no-store"
+
+        return LegacyEvidenceAvailabilityResponse(
+            revision=state.revision,
+            items=items,
+        )
+
+    @router.post(
+        "/api/games/{session_id}/legacy-evidence/{evidence_id}/inspect",
+        response_model=InvestigationResponse,
+    )
+    def inspect_legacy_evidence(
+        session_id: str,
+        evidence_id: str,
+        body: LegacyInspectionRequest,
+        request: Request,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> InvestigationResponse:
+        state = load_owned_request(session_id, request, case001_owner)
+
+
+        rules, policy, route, staged, active_npc, acquired = (
+            prepare_legacy_inspection(
+                state, session_id, evidence_id, body, request
+            )
+        )
+
+
+        try:
+            verify_legacy_requirements(
+                state, request, evidence_id, route
+            )
 
             progress = get_collection_progress(state, rules)
 

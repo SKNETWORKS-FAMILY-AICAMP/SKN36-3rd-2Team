@@ -26,7 +26,7 @@ export interface FieldScene {
 }
 
 export const fieldPlaces: FieldScene[] = [
-  { id: 'lobby', name: '1층 로비', floor: '1층', image: 'bg_lobby.png', hotspots: [
+  { id: 'lobby', name: '1층 로비', floor: '1층', image: 'bg_lobby_optimized.webp', hotspots: [
     { id: 'sample-poster', label: '행사 포스터', x: 83, y: 48, labelSide: 'above', zoom: 'lobby_poster.webp' },
     { id: 'sample-desk', label: '안내데스크', x: 72, y: 70, labelSide: 'center', subview: 'desk' },
     { id: 'sample-corridor', label: '복도 둘러보기', x: 48, y: 52, labelSide: 'center', subview: 'corridor' },
@@ -38,7 +38,7 @@ export const fieldPlaces: FieldScene[] = [
     { id: 'sample-shelf', label: '문서 보관함', x: 23, y: 45, labelSide: 'center', zoom: 'records_shelf.webp', actions: [{ id: 'inspect-e13-a', label: '재단 기록 열람' }] },
     { id: 'sample-cabinet', label: '행정 자료 보관 구역', x: 72, y: 60, labelSide: 'center', subview: 'admin' },
   ] },
-  { id: 'office', name: '신기범 사무실', floor: '2층', image: 'bg_office.png', hotspots: [
+  { id: 'office', name: '신기범 사무실', floor: '2층', image: 'bg_office_optimized.webp', hotspots: [
     { id: 'sample-drawer', label: '책상 서랍', x: 72, y: 65, labelSide: 'right', zoom: 'office_drawer.webp' },
     { id: 'sample-pc', label: '컴퓨터 화면', x: 42, y: 30, labelSide: 'center', zoom: 'office_pc.webp', actions: [{ id: 'inspect-e20-a', label: '사무실 자료 조사' }] },
   ] },
@@ -81,13 +81,13 @@ export const floorMaps: { name: string; rooms: MapRoom[] }[] = [
     { name: '상담실', image: 'bg_counsel.webp', place: 'counsel', rect: [41, 39, 35, 15] },
     { name: '계단', image: 'bg_stairs.webp', place: 'stairs', rect: [79, 9, 18, 43] },
     { name: '엘리베이터', image: 'bg_elevator.webp', description: '층간 이동 시설', rect: [79, 54, 18, 14] },
-    { name: '로비', image: 'bg_lobby.png', place: 'lobby', rect: [3, 56, 73, 22] },
+    { name: '로비', image: 'bg_lobby_optimized.webp', place: 'lobby', rect: [3, 56, 73, 22] },
     { name: '경비실', image: 'bg_security.webp', place: 'security', rect: [3, 80, 21, 16] },
     { name: '안내데스크', image: 'bg_desk.webp', description: '로비에서 살펴볼 수 있는 세부 공간', rect: [26, 80, 20, 16] },
     { name: '후문', image: 'bg_backdoor.webp', description: '구조 안내', rect: [79, 80, 18, 16] },
   ] },
   { name: '2층', rooms: [
-    { name: '신기범 사무실', image: 'bg_office.png', place: 'office', rect: [3, 9, 32, 40] },
+    { name: '신기범 사무실', image: 'bg_office_optimized.webp', place: 'office', rect: [3, 9, 32, 40] },
     { name: '기록실', image: 'bg_records.webp', place: 'records', rect: [37, 9, 35, 26] },
     { name: '계단', image: 'bg_stairs.webp', place: 'stairs', rect: [75, 9, 22, 41] },
     { name: '면담실', image: 'bg_meeting.webp', place: 'interview', rect: [37, 38, 35, 26] },

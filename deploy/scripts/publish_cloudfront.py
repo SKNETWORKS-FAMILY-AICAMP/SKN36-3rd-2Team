@@ -166,7 +166,21 @@ def upload(bucket, account, name, data):
             "--checksum-algorithm", "SHA256",
             "--checksum-sha256", digest,
             "--content-type", CONTENT_TYPES[Path(name).suffix.lower()],
-            "--cache-control", "no-store",
+            "--cache-control", (
+                "public, max-age=3600"
+                if (
+                    name.startswith((
+                        "assets/backgrounds/",
+                        "assets/characters/",
+                        "assets/album/",
+                        "assets/logo/",
+                        "assets/zoom/",
+                    ))
+                    and Path(name).suffix.lower()
+                    in {".webp", ".png", ".svg"}
+                )
+                else "no-store"
+            ),
         )
 
         require(

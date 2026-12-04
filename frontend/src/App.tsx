@@ -10,6 +10,7 @@ import Play from './screens/Play/Play'
 import Accuse from './screens/Accuse/Accuse'
 import Final from './screens/Final/Final'
 import { useEffect } from 'react'
+import { preloadPublicImages } from './data/preloadPublicImages'
 import { useNoteStore } from './store/noteStore'
 
 function OpenNotes() {
@@ -37,6 +38,13 @@ export default function App() {
 /** 화면이 바뀔 때 어두워졌다가 밝아지는 짧은 전환. 사건 파일을 넘기는 느낌을 위해 아주 약하게 위로 올라온다. */
 function AnimatedRoutes() {
   const location = useLocation()
+
+  useEffect(() => {
+    if (location.pathname === '/') {
+      preloadPublicImages()
+    }
+  }, [location.pathname])
+
   return (
     <AnimatePresence mode="wait" initial={false}>
       <motion.div

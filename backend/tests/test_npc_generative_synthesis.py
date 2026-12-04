@@ -214,10 +214,10 @@ def test_candidate_is_not_semantic_approval(plan, proposal):
     assert isinstance(result.segments, tuple)
 
 
+from crimescene.chat.llm_client import LLMProviderError
 from crimescene.chat.npc_generative_validator import (
     verify_synthesis,
 )
-from crimescene.chat.llm_client import LLMProviderError
 
 
 def test_semantic_validation_accepts_supported_candidate(plan, proposal):
@@ -446,3 +446,21 @@ def test_validator_receives_full_authorized_source_context(
     assert quotes[1]["source_context"] == [
         plan.authorized_context.items[1].content
     ]
+
+
+def test_partial_answer_survives_other_segment_unsupported_time(plan):
+    proposal = {"segments": [
+        {"text": "저녁 8시 이후 행사장에 있었습니다.", "quotes": [
+            {"source_id": "K-C01-01", "quote": "저녁 8시 이후 행사장에 있었다."}]},
+        {"text": "21시 04분 로비에서 소리를 들었습니다.", "quotes": [
+            {"source_id": "K-C01-02", "quote": "로비에서 소리를 듣고 계단으로 갔다."}]},
+    ]}
+    candidate = parse_synthesis_candidate(json.dumps(proposal), plan)
+    provider = Mock(return_value='{"segments":["SUPPORTED"],"overall":"PASS"}')
+    assert verify_synthesis(plan, candidate, generate=provider) is None
+    provider.assert_not_called()
+    result = verify_synthesis(plan, candidate, generate=provider, allow_partial=True)
+    assert result is not None
+    assert result.display_text == proposal["segments"][0]["text"]
+    assert result.canonical_reply.source_ids == ("K-C01-01",)
+    provider.assert_called_once()

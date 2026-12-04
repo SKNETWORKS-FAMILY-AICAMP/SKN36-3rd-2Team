@@ -3,49 +3,12 @@
 
 import json
 import logging
-
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
 from crimescene.chat.llm_client import (
     LLMProviderError,
     generate_npc_json,
-)
-from crimescene.chat.npc_fallback import (
-    FallbackReason,
-    fallback_display,
-    persona_fallback_enabled,
-    report_fallback,
-)
-from crimescene.chat.npc_input_security import protected_request
-from crimescene.chat.npc_question_normalization import RELATION_QUESTION
-from crimescene.chat.npc_generative_synthesis import propose_synthesis
-from crimescene.chat.npc_generative_validator import verify_synthesis
-from crimescene.chat.npc_generative_storage import (
-    generative_enabled,
-    signing_key_configured,
-    pack_verified_display,
-)
-from crimescene.chat.npc_relevance_guard import (
-    RelevanceDecision,
-    judge_reply_relevance,
-)
-from crimescene.chat.npc_semantic_memory import (
-    build_semantic_memory_from_history,
-)
-from crimescene.chat.npc_semantic_router import (
-    SemanticRoute,
-    semantic_enabled,
-    semantic_state_allowed,
-    classify_semantic_route,
-    smalltalk_followup_sources,
-    resolve_semantic_followup,
-    build_semantic_social_reply,
-    build_semantic_search_suffix,
-)
-from crimescene.chat.npc_memory_recall import (
-    build_memory_recall_from_history,
-    is_memory_recall_question,
 )
 from crimescene.chat.npc_conversation_memory import (
     build_revalidated_repeat_output,
@@ -61,8 +24,26 @@ from crimescene.chat.npc_evidence_dialogue import (
     EvidenceDialogueContext,
     build_evidence_dialogue_prompt,
 )
+from crimescene.chat.npc_fallback import (
+    FallbackReason,
+    fallback_display,
+    persona_fallback_enabled,
+    report_fallback,
+)
+from crimescene.chat.npc_generative_storage import (
+    generative_enabled,
+    pack_verified_display,
+    signing_key_configured,
+)
+from crimescene.chat.npc_generative_synthesis import propose_synthesis
+from crimescene.chat.npc_generative_validator import verify_synthesis
 from crimescene.chat.npc_history_context import (
     build_contextual_npc_reply_plan,
+)
+from crimescene.chat.npc_input_security import protected_request
+from crimescene.chat.npc_memory_recall import (
+    build_memory_recall_from_history,
+    is_memory_recall_question,
 )
 from crimescene.chat.npc_natural_reply import (
     LEGACY_HEADER,
@@ -72,25 +53,36 @@ from crimescene.chat.npc_pilot_speech import (
     pilot_speech_enabled,
     render_pilot_speech,
 )
-from crimescene.chat.npc_source_speech import (
-    source_speech_enabled,
-    render_source_speech,
-    render_persona_speech,
-    name_requested,
-    select_identity_quote,
-)
-from crimescene.chat.npc_rag_service import (
-    NPCRAGResources,
-    prepare_npc_chat_rag,
-)
 from crimescene.chat.npc_pressure_dialogue import (
     build_pressure_reply,
     is_generic_pressure_question,
     pressure_dialogue_enabled,
 )
+from crimescene.chat.npc_question_normalization import RELATION_QUESTION
+from crimescene.chat.npc_rag_service import (
+    NPCRAGResources,
+    prepare_npc_chat_rag,
+)
 from crimescene.chat.npc_reaction import (
     build_npc_reaction_prompt,
     detect_npc_reaction,
+)
+from crimescene.chat.npc_relevance_guard import (
+    RelevanceDecision,
+    judge_reply_relevance,
+)
+from crimescene.chat.npc_semantic_memory import (
+    build_semantic_memory_from_history,
+)
+from crimescene.chat.npc_semantic_router import (
+    SemanticRoute,
+    build_semantic_search_suffix,
+    build_semantic_social_reply,
+    classify_semantic_route,
+    resolve_semantic_followup,
+    semantic_enabled,
+    semantic_state_allowed,
+    smalltalk_followup_sources,
 )
 from crimescene.chat.npc_session import (
     MAX_MESSAGE_LENGTH,
@@ -100,6 +92,13 @@ from crimescene.chat.npc_session import (
 from crimescene.chat.npc_social_dialogue import (
     build_safe_social_reply,
     match_safe_social_intent,
+)
+from crimescene.chat.npc_source_speech import (
+    name_requested,
+    render_persona_speech,
+    render_source_speech,
+    select_identity_quote,
+    source_speech_enabled,
 )
 from crimescene.retriever.npc_output_guard import (
     NPCGroundedReply,
@@ -770,7 +769,24 @@ def run_npc_chat(
                 )
             )
 
-            candidate = propose_synthesis(contextual_plan)
+            from crimescene.chat.npc_approved_responses import (
+                approved_response_fallback,
+            )
+            approved_responses = getattr(resources, "approved_responses", ())
+            approved_fallback = approved_response_fallback(
+                contextual_plan, approved_responses, query,
+            )
+            mandatory = approved_fallback is not None and any(
+                response.mandatory
+                and response.source_id in approved_fallback.canonical_reply.source_ids
+                for response in approved_responses
+            )
+            try:
+                candidate = None if mandatory else propose_synthesis(contextual_plan)
+            except LLMProviderError:
+                if approved_fallback is None:
+                    raise
+                candidate = None
 
             verified = (
                 verify_synthesis(
@@ -837,6 +853,9 @@ def run_npc_chat(
 
             # Retry only selected factual questions, using the same
             # authorized context. Never reuse rejected model output.
+            if verified is None and approved_fallback is not None:
+                verified = approved_fallback
+
             if verified is None and targeted_retry:
                 logging.getLogger(__name__).warning(
                     "NPC_GROUNDING_TARGETED_RETRY candidate=%s",

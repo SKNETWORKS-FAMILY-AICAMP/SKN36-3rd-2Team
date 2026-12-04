@@ -6,26 +6,26 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 import httpx
-from crimescene.chat.npc_temporal_grounding import approved_ch01_date
 
 from crimescene.api.django_content_client import DjangoContentClient
-from crimescene.api.staging_release_approval import (
-    require_release_authorization,
+from crimescene.api.expanded_acquisition_runtime import (
+    validate_e26_release_contract,
 )
-from crimescene.settings import settings
 from crimescene.api.expanded_chat_bootstrap import (
     load_expanded_staging_resources,
 )
 from crimescene.api.expanded_npc_release import (
     activate_published_npc_cards,
 )
-from crimescene.api.expanded_acquisition_runtime import (
-    validate_e26_release_contract,
-)
 from crimescene.api.expanded_rag_binding import (
     resolve_rag_binding,
     validate_e26_rag_publication,
 )
+from crimescene.api.staging_release_approval import (
+    require_release_authorization,
+)
+from crimescene.chat.npc_approved_responses import load_approved_responses
+from crimescene.chat.npc_temporal_grounding import approved_ch01_date
 from crimescene.ingest.expanded_dataset import load_verified_dataset
 from crimescene.retriever.expanded_graph_publication import (
     validate_e26_holder_approval,
@@ -33,6 +33,7 @@ from crimescene.retriever.expanded_graph_publication import (
 from crimescene.scenario.policy_evaluator import PolicyEvaluator
 from crimescene.scenario.schemas.access_policy import AccessPolicy
 from crimescene.scenario.schemas.document import PlayerDocument
+from crimescene.settings import settings
 
 VERSION = "case001_1120"
 DRAFT_FLAG = "INTERNAL_DRAFT_NOT_PUBLISHED"
@@ -267,6 +268,7 @@ def load_expanded_release_resources(
 
         published_resources = replace(
             resources,
+            approved_responses=load_approved_responses(manifest, dataset_root),
             ch01_reference_date=approved_ch01_date(manifest),
             documents=tuple(updated),
             npc_cards=published_cards,

@@ -4,12 +4,15 @@ import sqlite3
 from unittest.mock import Mock
 
 import pytest
+import test_expanded_ending_http as ending_fixtures
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from test_expanded_ending_http import prepare
+
+runtime = ending_fixtures.runtime
 
 import crimescene.agents.npc_agent as agent_module
 import crimescene.trigger.case001_dialogue as dialogue_module
-
 from crimescene.api.app import ChatRequest
 from crimescene.chat.npc_chat_runtime import NPCChatTurn
 from crimescene.chat.npc_rag_service import NPCRAGResources
@@ -17,8 +20,6 @@ from crimescene.retriever.npc_output_guard import NPCGroundedReply
 from crimescene.retriever.npc_response_gate import FALLBACK_REPLY
 from crimescene.scenario.policy_evaluator import PolicyEvaluator
 from crimescene.scenario.schemas.game_state import GameState
-
-from test_expanded_ending_http import runtime, prepare
 
 
 @pytest.mark.parametrize(
@@ -82,6 +83,59 @@ def test_note_is_untrusted_dialogue_text():
     assert body.dialogue_question == (
         "Compare\\nNote: Check these records"
     )
+
+
+def test_reported_ch01_e11_e19_comparison(runtime, monkeypatch):
+    app, client, repository, sid, rules = runtime
+    before = repository.load_state(sid)
+    current = GameState.model_validate({
+        **before.model_dump(), "unlocked_characters": list(dict.fromkeys([
+            *before.unlocked_characters, "C07",
+        ])),
+        "current_chapter": "CH01", "unlocked_chapters": ["CH00", "CH01"],
+        "evidence": {eid: {"stage": "found"} for eid in ("E01", "E11", "E19")},
+        "score": sum(rules[eid].score for eid in ("E01", "E11", "E19")),
+        "revision": before.revision + 1,
+    })
+    repository.commit_state(expected_state=before, updated_state=current)
+    resources = Mock(spec=NPCRAGResources)
+    resources.npc_cards = []
+    resources.evidence_rules = rules
+    resources.evaluator = PolicyEvaluator({})
+    app.state.dialogue_resources = resources
+    app.state.dialogue_policies = {}
+    app.state.dialogue_triggers = ()
+    app.state.dialogue_flag_config = Mock()
+    for module in (agent_module, dialogue_module):
+        monkeypatch.setattr(module, "build_case001_recipients", lambda **kw: {})
+    seen = []
+
+    def chat(question, *, state, session_store, evidence_dialogue, **kwargs):
+        evidence_dialogue.validate(state, "C07")
+        assert evidence_dialogue.comparison_only
+        assert evidence_dialogue.evidence_ids == ("E11", "E19")
+        assert state.current_chapter == "CH01"
+        assert not state.presented
+        seen.append(question)
+        reply = NPCGroundedReply(FALLBACK_REPLY, (), False)
+        exchange = session_store.append_verified_exchange(
+            state, "C07", user_message=question, reply=reply,
+        )
+        return NPCChatTurn("C07", reply, exchange, FALLBACK_REPLY)
+
+    monkeypatch.setattr(dialogue_module, "run_npc_chat", chat)
+    from crimescene.chat.npc_session import NPCSessionStore
+    NPCSessionStore(repository=repository).select_npc(current, "C07")
+    response = client.post(f"/api/games/{sid}/chat", json={
+        "question": "두 자료에 대해 설명해 주세요.", "evidenceIds": ["E11", "E19"],
+    })
+    assert response.status_code == 200, response.text
+    saved = repository.load_state(sid)
+    assert saved.presented == current.presented
+    assert saved.flags == current.flags
+    assert saved.evidence == current.evidence
+    assert saved.disclosed_cards == current.disclosed_cards
+    assert len(seen) == 1
 
 
 @pytest.fixture
@@ -222,7 +276,11 @@ def test_unauthorized_second_rolls_back(pair_runtime):
 
     before = repository.load_state(sid)
 
-    response = submit(client, sid)
+    response = client.post(
+        f"/api/games/{sid}/chat",
+        json={"question": "Compare", "evidenceIds": ["E01", "E02"],
+              "allowUnrelatedEvidence": False},
+    )
 
     assert response.status_code == 403
     assert repository.load_state(sid) == before
@@ -293,10 +351,14 @@ def test_sqlite_failure_rolls_back_pair(pair_runtime, tmp_path):
 
 
 @pytest.mark.parametrize("both_unrelated", [False, True])
+@pytest.mark.parametrize("configured_flags", [False, True])
 def test_unrelated_pair_comparison_without_presentation(
-    pair_runtime, both_unrelated
+    pair_runtime, both_unrelated, configured_flags
 ):
-    _, client, repository, sid, recipients, calls = pair_runtime
+    app, client, repository, sid, recipients, calls = pair_runtime
+    if configured_flags:
+        # A production progression configuration is not a presentation grant.
+        app.state.dialogue_flag_config = Mock()
 
     recipients["E02"] = frozenset({"C02"})
 
@@ -308,7 +370,6 @@ def test_unrelated_pair_comparison_without_presentation(
         json={
             "question": "Compare these records",
             "evidenceIds": ["E01", "E02"],
-            "allowUnrelatedEvidence": True,
         },
     )
 

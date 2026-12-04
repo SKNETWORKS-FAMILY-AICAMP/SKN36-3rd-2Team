@@ -5,7 +5,7 @@ import FieldTutorial, { isInterviewTutorial, nextInterviewTutorial, previousInte
 import Toasts from '../../components/Toasts'
 import NotesPanel from '../../components/NotesPanel'
 import { api } from '../../api/client'
-import { ApiHttpError } from '../../api/httpApi'
+import { ApiHttpError, request } from '../../api/httpApi'
 import { investigate } from '../../api/investigationApi'
 import { getLocations, type LocationAccessResponse } from '../../api/locationApi'
 import { getObjectives, objectiveTitle, objectiveDescription, objectiveStatusLabel, type ObjectiveItem } from '../../api/objectiveApi'
@@ -178,6 +178,15 @@ export default function Play() {
   const [fieldBusy, setFieldBusy] = useState(false)
   const [fieldStatus, setFieldStatus] = useState('')
   const fieldLock = useRef(false)
+  const chatTyping = useChatStore((s) => s.typing)
+  const interviewPanelRef = useRef<HTMLDivElement>(null)
+  // #351: 승인된 면담 결과는 일반 채팅 기록과 구분해서 표시합니다.
+  const [sc0203Result, setSc0203Result] = useState<{
+    sessionId: string
+    dialogue: string[]
+    message: string
+    error: boolean
+  } | null>(null)
 
   const sessionId = session?.sessionId
   const phase = session?.phase
@@ -449,6 +458,10 @@ export default function Play() {
 
   const inInterview = locationReady && displayPlaceId === 'interview' && canInterview
 
+  useLayoutEffect(() => {
+    if (interviewPanelRef.current) interviewPanelRef.current.inert = fieldBusy
+  }, [inInterview, fieldBusy])
+
   const activeSubviewId =
     (!sessionId || locationReady) &&
     displayPlaceId === place.id &&
@@ -501,6 +514,30 @@ export default function Play() {
     locationReady && interviewNpcs.some((npc) => npc.id === npcId)
       ? npcId
       : undefined
+
+  // 공개된 서버 목표를 사용하고 증거 해금 규칙을 프론트에 복제하지 않습니다.
+  // 면담의 최종 허용 여부는 서버가 검증합니다.
+  const hasSc0203Objectives = (items: ObjectiveItem[]) =>
+    items.some((item) => item.objectiveId === 'OBJ_CHECK_SIGNOFF' &&
+      objectiveStatusLabel(item.status) === '완료') &&
+    items.some((item) => item.objectiveId === 'OBJ_TALK_SEOMIRAN' &&
+      ['진행 중', '완료'].includes(objectiveStatusLabel(item.status)))
+
+  const canCompleteSc0203 = Boolean(
+    inInterview && selectedNpc === 'C08' &&
+    session?.phase === 'INVESTIGATION' &&
+    session.currentChapter === 'CH02' &&
+    session.unlockedChapters?.includes('CH02') &&
+    session.unlockedNpcs.includes('C08') &&
+    currentObjectives && !currentObjectives.error &&
+    hasSc0203Objectives(objectiveItems) &&
+    !starting && !final,
+  )
+
+  const visibleSc0203Result =
+    inInterview && selectedNpc === 'C08' && chapter === 'CH02' &&
+    sc0203Result?.sessionId === sessionId
+      ? sc0203Result : null
 
   const fallbackGoal = activeSubviewId
     ? '세부 공간을 살펴보세요.'
@@ -680,7 +717,7 @@ export default function Play() {
 
   // 면담 화면·증거함·관계도의 인물 선택을 Play에서 공통 처리합니다.
   const selectNpc = (id: string) => {
-    if (!canInterview || !interviewNpcs.some((npc) => npc.id === id)) return
+    if (fieldLock.current || !canInterview || !interviewNpcs.some((npc) => npc.id === id)) return
     if (selectedNpc && selectedNpc !== id) useChatStore.getState().clearDraft()
     setNpcId(id)
     setPlaceId('interview')
@@ -729,6 +766,148 @@ export default function Play() {
       return old.includes(item) ? old : [...old, item]
     })
     if (hotspot.zoom) setModal({ kind: 'zoom', hotspot })
+  }
+
+  // #351: SC-0203는 일반 LLM 대화가 아닌 서버의 승인된 장면 완료 API로 처리합니다.
+  const completeSc0203 = async () => {
+    const current = useGameStore.getState().session
+    if (
+      !current || current.sessionId !== sessionId || !canCompleteSc0203 ||
+      fieldLock.current || useChatStore.getState().typing !== null
+    ) return
+
+    const sid = current.sessionId
+    const path = `/games/${encodeURIComponent(sid)}`
+    const isCurrent = () => useGameStore.getState().session?.sessionId === sid
+
+    fieldLock.current = true
+    setFieldBusy(true)
+    setFieldStatus('')
+    setSc0203Result({
+      sessionId: sid, dialogue: [], message: '면담 기록을 확인하는 중입니다.', error: false,
+    })
+
+    let dialogue: string[] = []
+    let message = ''
+    let failed = false
+
+    const run = async () => {
+      if (!isCurrent() || useChatStore.getState().typing !== null) {
+        throw new Error('현재 진행 중인 대화를 먼저 완료해 주세요.')
+      }
+
+      // 화면의 선택만으로 서버 NPC가 선택됐다고 가정하지 않습니다.
+      const latest = await api.getState(sid)
+      if (!isCurrent()) return
+      if (
+        latest.sessionId !== sid || latest.phase !== 'INVESTIGATION' ||
+        latest.currentChapter !== 'CH02' || !latest.unlockedChapters?.includes('CH02') ||
+        !latest.unlockedNpcs.includes('C08') ||
+        typeof latest.revision !== 'number' || !Number.isInteger(latest.revision) ||
+        latest.revision < 0
+      ) {
+        throw new Error('현재 면담할 수 없습니다. 수사 상태를 다시 확인해 주세요.')
+      }
+
+      const objectives = await getObjectives(sid)
+      if (!isCurrent()) return
+      if (!hasSc0203Objectives(objectives.filter(
+        (item) => !item.chapter?.trim() || item.chapter.trim() === latest.currentChapter,
+      ))) {
+        throw new Error('현재 면담할 수 없습니다. 수사 목표를 확인해 주세요.')
+      }
+
+      // NPC 선택 API는 같은 NPC를 재선택하면 revision을 변경하지 않습니다.
+      // 다른 NPC가 선택된 상태라면 서버 응답의 새 revision을 사용합니다.
+      const selected = await request<{
+        sessionId: string
+        activeCharacterId: string
+        phase: string
+        currentChapter?: string
+        revision: number
+      }>(`${path}/characters/C08/select`, { method: 'POST' })
+
+      if (!isCurrent()) return
+      if (
+        selected.sessionId !== sid || selected.activeCharacterId !== 'C08' ||
+        selected.phase !== 'INVESTIGATION' || selected.currentChapter !== 'CH02' ||
+        !Number.isInteger(selected.revision) || selected.revision < latest.revision
+      ) {
+        throw new Error('서버의 면담 대상 또는 게임 상태를 확인할 수 없습니다.')
+      }
+
+      const result = await request<{
+        sceneId: string
+        created: boolean
+        characterId: string
+        presentedEvidenceId: string
+        dialogue: string[]
+        revision: number
+      }>(`${path}/scene-completions/sc-0203`, {
+        method: 'POST',
+        body: JSON.stringify({ expectedRevision: selected.revision }),
+      })
+
+      if (!isCurrent()) return
+      if (
+        !result || result.sceneId !== 'SC-0203' || result.characterId !== 'C08' ||
+        typeof result.presentedEvidenceId !== 'string' ||
+        !latest.foundEvidence.includes(result.presentedEvidenceId) ||
+        typeof result.created !== 'boolean' ||
+        !Array.isArray(result.dialogue) || result.dialogue.length !== 3 ||
+        !result.dialogue.every((line) => typeof line === 'string' && line.trim().length > 0) ||
+        !Number.isInteger(result.revision) ||
+        result.revision !== selected.revision + (result.created ? 1 : 0)
+      ) {
+        throw new Error('면담 결과 형식을 확인할 수 없습니다. 수사 상태를 다시 확인해 주세요.')
+      }
+
+      dialogue = result.dialogue
+      message = result.created ? '면담을 완료했습니다.' : '이미 완료한 면담 기록입니다.'
+    }
+
+    try {
+      // 기존 일반 대화와 같은 세션 잠금을 사용합니다. 지원하지 않는 환경은 서버 revision으로 검증합니다.
+      if (typeof navigator !== 'undefined' && navigator.locks) {
+        await navigator.locks.request(`serin-chat-${sid}`, { ifAvailable: true }, async (lock) => {
+          if (!lock) throw new Error('다른 면담이 진행 중입니다. 완료된 후 다시 확인해 주세요.')
+          await run()
+        })
+      } else {
+        await run()
+      }
+    } catch (error) {
+      failed = true
+      if (error instanceof ApiHttpError) {
+        message = error.status === 409
+          ? '수사 상태가 변경되었습니다. 상태를 확인한 후 다시 면담해 주세요.'
+          : error.status === 403
+            ? '현재 면담 조건을 충족하지 못했습니다. 수사 목표를 확인해 주세요.'
+            : error.status === 404 || error.status === 503
+              ? '현재 이 면담 기록을 이용할 수 없습니다.'
+              : '면담을 완료하지 못했습니다. 수사 상태를 확인해 주세요.'
+      } else {
+        message = error instanceof Error ? error.message : '면담 결과를 확인하지 못했습니다.'
+      }
+      // 요청 결과가 불확실해도 변경 API를 자동 재전송하지 않습니다.
+    } finally {
+      if (isCurrent()) {
+        try {
+          await useGameStore.getState().refresh()
+        } catch {
+          failed = true
+          message = `${message} 수사 상태 갱신에 실패했습니다. 상태 다시 확인을 이용해 주세요.`.trim()
+        }
+        if (isCurrent()) {
+          setSc0203Result({ sessionId: sid, dialogue, message, error: failed })
+          // 이미 완료된 장면은 revision이 그대로일 수 있으므로 명시적으로 다시 조회합니다.
+          setObjectiveRetry((n) => n + 1)
+          setAccessRetry((n) => n + 1)
+        }
+      }
+      fieldLock.current = false
+      setFieldBusy(false)
+    }
   }
 
   const runInvestigation = async (actionId: string) => {
@@ -931,7 +1110,7 @@ export default function Play() {
           <button type="button" data-tutorial="field-interview" disabled={!canInterview} className={inInterview ? styles.active : ''} aria-pressed={inInterview} onClick={() => selectPlace('interview')}>면담실<small>2층</small></button>
           {inInterview && <section data-tutorial="interview-npc-list" className={styles.interviewList}>
             <h3>면담 대상</h3>
-            {interviewNpcs.map((npc) => <button key={npc.id} type="button" className={selectedNpc === npc.id ? styles.active : ''} aria-pressed={selectedNpc === npc.id} onClick={() => selectNpc(npc.id)}>{npc.name}<small>{npc.title}</small></button>)}
+            {interviewNpcs.map((npc) => <button key={npc.id} type="button" disabled={fieldBusy} className={selectedNpc === npc.id ? styles.active : ''} aria-pressed={selectedNpc === npc.id} onClick={() => selectNpc(npc.id)}>{npc.name}<small>{npc.title}</small></button>)}
           </section>}
         </aside>
         <main className={styles.main}>
@@ -959,8 +1138,48 @@ export default function Play() {
             </div>
           </div>
           {inInterview ? <>
-            <div className={styles.titlebar}><h2>면담실 <small>2층</small></h2></div>
-            <div className={`${styles.embeddedPanel} ${styles.interviewPanel}`}>
+            <div className={styles.titlebar}>
+              <h2>면담실 <small>2층</small></h2>
+              {canCompleteSc0203 && (
+                <button
+                  type="button"
+                  disabled={fieldBusy || chatTyping !== null}
+                  onClick={() => void completeSc0203()}
+                >
+                  {fieldBusy ? '면담 확인 중…' : visibleSc0203Result?.dialogue.length ? '면담 기록 다시 확인' : '학적 변경 경위 면담'}
+                </button>
+              )}
+            </div>
+            {visibleSc0203Result && (
+              <section className={styles.notice} aria-label="서미란 면담 기록">
+                {visibleSc0203Result.dialogue.length > 0 && (
+                  <details open>
+                    <summary>서미란 면담 기록</summary>
+                    {visibleSc0203Result.dialogue.map((line, index) => (
+                      <p key={index}>{line}</p>
+                    ))}
+                  </details>
+                )}
+                {visibleSc0203Result.message && (
+                  <p role={visibleSc0203Result.error ? 'alert' : 'status'}>{visibleSc0203Result.message}</p>
+                )}
+                {visibleSc0203Result.error && (
+                  <button
+                    type="button"
+                    disabled={fieldBusy || chatTyping !== null}
+                    onClick={() => {
+                      const sid = sessionId
+                      void syncFieldState().then(() => {
+                        if (useGameStore.getState().session?.sessionId !== sid) return
+                        setObjectiveRetry((n) => n + 1)
+                      })
+                    }}
+                  >상태 다시 확인</button>
+                )}
+                {visibleSc0203Result.error && fieldStatus && <p role="status">{fieldStatus}</p>}
+              </section>
+            )}
+            <div ref={interviewPanelRef} className={`${styles.embeddedPanel} ${styles.interviewPanel}`} aria-busy={fieldBusy}>
               <Chat embedded npcId={selectedNpc} onNpcSelect={selectNpc} />
             </div>
           </> : !canShowField ? (

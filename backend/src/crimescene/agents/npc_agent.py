@@ -249,6 +249,8 @@ class NPCAgent:
                 ) from exc
 
         elif evidence_id is not None:
+            requested_evidence_id = evidence_id
+
             if evidence_id not in context.collected_evidence_ids:
                 raise PermissionError("수집하지 않은 증거입니다.")
 
@@ -274,6 +276,24 @@ class NPCAgent:
                 ) from exc
 
         # 기존 대화 엔진 호출과의 호환성을 유지합니다.
+        # A document may be shown without granting a story trigger.
+        if (
+            request.presented_evidence_id is not None
+            and not pair_ids
+            and evidence_id is None
+            and context.content_version == "case001_1120"
+            and requested_evidence_id not in {
+                "E26", "E27", "E29", "E30"
+            }
+        ):
+            pair_options.update({
+                "comparison_evidence_ids": (
+                    requested_evidence_id,
+                ),
+                "expected_revision": context.revision,
+                "expected_character_id": active_npc,
+            })
+
         stage_options = (
             {"stage_events": self._stage_events}
             if self._stage_events is not None

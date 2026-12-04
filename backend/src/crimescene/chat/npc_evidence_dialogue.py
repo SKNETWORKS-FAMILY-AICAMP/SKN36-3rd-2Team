@@ -82,10 +82,7 @@ class EvidenceDialogueContext:
         if type(self.comparison_only) is not bool:
             raise TypeError("Invalid comparison status")
 
-        if self.comparison_only and (
-            self.first_presentation
-            or self.secondary_evidence_id is None
-        ):
+        if self.comparison_only and self.first_presentation:
             raise PermissionError("Invalid comparison context")
 
         if (
@@ -217,6 +214,19 @@ def build_evidence_dialogue_prompt(
 
     if not isinstance(context, AuthorizedMultisourceContext):
         raise TypeError("AuthorizedMultisourceContext required")
+
+    if (
+        evidence.comparison_only
+        and evidence.secondary_evidence_id is None
+    ):
+        return (
+            "[READ ONLY EVIDENCE DISCUSSION]\n"
+            "Explain relevant facts from the shared public document.\n"
+            "Distinguish document facts from personal knowledge.\n"
+            "Use only currently authorized sources.\n"
+            "Do not infer guilt, confession or hidden facts.\n"
+            "Answer supported parts without inventing missing facts."
+        )
 
     if evidence.comparison_only:
         available = {

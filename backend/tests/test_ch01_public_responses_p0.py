@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import json
+import os
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,13 +29,77 @@ environment = runtime_fixtures.environment
 generative_environment = runtime_fixtures.generative_environment
 
 
+
+def synthetic_review():
+    """Synthetic test contracts independent of private release files."""
+    entries = [
+        ("C01", 91, "ALIBI",
+         "1층 행사장에 있었습니다.", False),
+        ("C02", 91, "ALIBI",
+         "행사장에 있었습니다. 계속 주청 씨 곁에 있었고요.", True),
+        ("C07", 91, "ALIBI",
+         "21:18에 행사장에 있었습니다.", False),
+        ("C07", 92, "RELATIONSHIP",
+         "아는 사이였습니다.", False),
+        ("C08", 91, "ALIBI",
+         "행사장 안에 있었습니다.", False),
+        ("C04", 91, "RELATIONSHIP",
+         "보안 총괄 담당이었습니다.", False),
+        ("C06", 91, "RELATIONSHIP",
+         "상하이에서 만났습니다.", False),
+        ("C08", 92, "RELATIONSHIP",
+         "교사로 일했습니다.", False),
+        ("C09", 91, "RELATIONSHIP",
+         "촬영으로 알게 됐습니다.", False),
+        ("C10", 91, "RELATIONSHIP",
+         "동창이었습니다.", False),
+    ]
+
+    contracts = []
+
+    for npc, number, intent, text, mandatory in entries:
+        contracts.append({
+            "card_id": f"K-{npc}-{number}",
+            "character_id": npc,
+            "intent": intent,
+            "text": text,
+            "source_sha256": "",
+            "text_sha256": hashlib.sha256(
+                text.encode("utf-8")
+            ).hexdigest(),
+            "chapters": ["CH01"],
+            "max_stage": 1,
+            "mandatory": mandatory,
+            "policy": {
+                "required_evidence": [],
+                "required_presentations": [],
+                "required_flags": [],
+                "required_ending": None,
+                "required_topics": [],
+                "required_disclosed_cards": [],
+                "required_character": npc,
+                "required_npc_stage": None,
+            },
+        })
+
+    return {"approved_npc_responses": contracts}
+
+
 @pytest.fixture
 def release(tmp_path):
-    review = json.loads(
-        (
-            Path(__file__).parents[1] / "config" / "npc_public_responses.review.json"
-        ).read_text(encoding="utf-8")
+    review_path = (
+        Path(__file__).parents[1]
+        / "config"
+        / "npc_public_responses.review.json"
     )
+
+    if os.environ.get("CASE001_TEST_PRIVATE_REVIEW") == "1":
+        review = json.loads(
+            review_path.read_text(encoding="utf-8-sig")
+        )
+    else:
+        review = synthetic_review()
+
     source = tmp_path / "case001_1120_source" / "08_NPC_KNOWLEDGE_CARDS.csv"
     source.parent.mkdir()
     # Real public response proposal, synthetic private backing rows. Hash binding

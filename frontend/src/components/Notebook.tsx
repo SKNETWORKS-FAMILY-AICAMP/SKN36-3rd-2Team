@@ -51,6 +51,11 @@ export default function Notebook({ compact = false }: { compact?: boolean }) {
   const [picks, setPicks] = useState<string[]>([])
   const [open, setOpen] = useState(false)
   const pickedList = picks.map((id) => statements.find((s) => s.id === id)).filter((s) => s !== undefined)
+  // 인물 칩: 누른 인물의 진술만 보여 준다. 그 인물 진술을 다 지우면 전체로 돌아간다
+  const [who, setWho] = useState<string | null>(null)
+  const npcIds = [...new Set(statements.map((s) => s.npcId))]
+  const active = who && npcIds.includes(who) ? who : null
+  const shown = active ? statements.filter((s) => s.npcId === active) : statements
   const toggleCompare = () => { setComparing((on) => !on); setPicks([]) }
   const togglePick = (id: string) => setPicks((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length < 2 ? [...cur, id] : cur))
 
@@ -64,6 +69,16 @@ export default function Notebook({ compact = false }: { compact?: boolean }) {
           </button>
         </div>
         {statements.length === 1 && <p className={styles.cmpHint}>진술을 1개 더 저장하면 「진술 대조」로 두 진술을 나란히 볼 수 있습니다.</p>}
+        {npcIds.length > 1 && (
+          <div className={styles.people} role="group" aria-label="인물별 진술 보기">
+            <button type="button" aria-pressed={!active} onClick={() => setWho(null)}>전체 {statements.length}</button>
+            {npcIds.map((id) => (
+              <button key={id} type="button" aria-pressed={active === id} onClick={() => setWho(id)}>
+                {npcName(id)} {statements.filter((s) => s.npcId === id).length}
+              </button>
+            ))}
+          </div>
+        )}
         {comparing && (
           <div className={styles.pickBar} aria-live="polite">
             <span>{picks.length < 2 ? `대조할 진술을 ${2 - picks.length}개 더 고르세요` : '「대조」를 누르면 나란히 봅니다'} · {picks.length} / 2</span>
@@ -74,7 +89,7 @@ export default function Notebook({ compact = false }: { compact?: boolean }) {
           <p className={styles.empty}>면담 중 인물 답변 아래 「진술 저장」을 누르면 질문과 함께 여기에 모입니다. 2개 이상 모이면 「진술 대조」로 나란히 볼 수 있습니다.</p>
         ) : (
           <ul className={styles.statements}>
-            {statements.map((s) => (
+            {shown.map((s) => (
               <li key={s.id}>
                 {comparing && (
                   <button type="button" className={styles.pick} aria-pressed={picks.includes(s.id)} disabled={!picks.includes(s.id) && picks.length >= 2} onClick={() => togglePick(s.id)} aria-label={`${npcName(s.npcId)} 진술 대조에 ${picks.includes(s.id) ? '빼기' : '넣기'}`}>

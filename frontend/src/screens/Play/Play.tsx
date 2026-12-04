@@ -905,7 +905,7 @@ export default function Play() {
           >
             {inInterview ? '면담 튜토리얼' : '현장 튜토리얼'}
           </button>
-          {session?.canAccuse && <button type="button" onClick={() => navigate('/accuse')}>최종 추리</button>}
+          {(session?.canAccuse || session?.phase === 'INVESTIGATION') && <button type="button" onClick={() => navigate('/accuse')}>{session?.canAccuse ? '최종 추리' : '수사 포기'}</button>}
         </div>
       </header>
       {tutorialStep && (inInterview || (canShowField && canEnterPlace(place.id))) && !modal && !documentSubview && !helpOpen && (!notePanelOpen || inInterview) && (isInterviewTutorial(tutorialStep) === inInterview) && <FieldTutorial key={tutorialStep} step={tutorialStep} onSkip={finishFieldTutorial} onNext={advanceTutorial} onPrevious={previousTutorial} /> }

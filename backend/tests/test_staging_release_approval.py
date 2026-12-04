@@ -271,3 +271,44 @@ def test_chat_bootstrap_blocks_unapproved_staging(
             pytest.fail("Unauthorized runtime activated")
 
     qdrant.assert_not_called()
+
+@pytest.mark.parametrize(
+    "size,allowed",
+    [
+        (65536, True),
+        (69776, True),
+        (131072, True),
+        (131073, False),
+    ],
+)
+def test_release_response_size_limit(monkeypatch, manifest, size, allowed):
+    from unittest.mock import MagicMock
+
+    from crimescene.api import expanded_release_runtime as runtime
+
+    monkeypatch.setattr(runtime.settings, "app_env", "development")
+
+    response = Mock()
+    response.content = b" " * size
+    response.json.return_value = {
+        "version": "v0.18.0",
+        "checksum": staging_release_approval.manifest_checksum(manifest),
+        "manifest": manifest,
+    }
+
+    client = MagicMock()
+    client.__enter__.return_value.get.return_value = response
+
+    monkeypatch.setattr(
+        runtime.httpx, "Client", Mock(return_value=client)
+    )
+
+    if allowed:
+        assert runtime.load_release_manifest(
+            "test-token", "v0.18.0"
+        ) == manifest
+    else:
+        with pytest.raises(ValueError, match="Release response too large"):
+            runtime.load_release_manifest("test-token", "v0.18.0")
+
+        response.json.assert_not_called()

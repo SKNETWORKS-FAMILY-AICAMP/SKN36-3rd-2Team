@@ -1,5 +1,6 @@
 """Read-only NPC discussion of player-authorized evidence."""
 
+import logging
 import re
 from collections.abc import Sequence
 
@@ -44,21 +45,26 @@ def build_shared_evidence_items(
     if not isinstance(comparison, EvidenceDialogueContext):
         raise TypeError("EvidenceDialogueContext required")
 
-    if not comparison.comparison_only:
-        raise PermissionError("Read-only comparison required")
-
+    # Presentation and comparison share the same public
+    # document policy. Ordinary presentations must already
+    # exist in the server-owned GameState.
     comparison.validate(state, character_id)
 
     if (
         state.phase != GamePhase.INVESTIGATION
         or state.current_chapter == "CH00"
     ):
-        raise PermissionError("Investigation required")
+        if comparison.comparison_only:
+            raise PermissionError("Investigation required")
+        return ()
 
     selected = frozenset(comparison.evidence_ids)
 
     if selected & PROTECTED_IDS:
-        raise PermissionError("Protected comparison unavailable")
+        if comparison.comparison_only:
+            raise PermissionError("Protected comparison unavailable")
+        # Preserve the original protected evidence dialogue path.
+        return ()
 
     collected = frozenset(
         eid
@@ -161,5 +167,16 @@ def build_shared_evidence_items(
 
         if len(items) >= MAX_DOCUMENTS:
             break
+
+    logging.getLogger(__name__).warning(
+        "NPC_SHARED_EVIDENCE npc=%s mode=%s selected=%d "
+        "eligible=%d authorized=%d included=%d",
+        character_id,
+        "comparison" if comparison.comparison_only else "presentation",
+        len(selected),
+        len(eligible),
+        len(approved),
+        len(items),
+    )
 
     return tuple(items)

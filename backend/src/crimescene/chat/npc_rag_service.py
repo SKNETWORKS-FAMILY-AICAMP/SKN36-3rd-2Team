@@ -490,9 +490,11 @@ def prepare_npc_chat_rag(
         **(
             {"comparison_context": evidence_dialogue}
             if (
-                include_authorized_catalog
-                and evidence_dialogue is not None
-                and evidence_dialogue.comparison_only
+                evidence_dialogue is not None
+                and (
+                    not evidence_dialogue.comparison_only
+                    or include_authorized_catalog
+                )
             )
             else {}
         ),

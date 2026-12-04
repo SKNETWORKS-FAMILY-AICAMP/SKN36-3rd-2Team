@@ -313,3 +313,135 @@ def test_original_strict_policy_remains_default(plan):
     ) is None
 
     provider.assert_called_once()
+
+
+@pytest.mark.parametrize("first_presentation", [True, False])
+def test_v3_presented_public_document_reaches_plan(
+    first_presentation,
+):
+    from dataclasses import replace
+    from crimescene.retriever.npc_response_gate import (
+        prepare_npc_reply,
+    )
+
+    state, comparison, evaluator = setup_comparison()
+
+    state = state.model_copy(update={
+        "presented": {"C01": ["E11"]},
+    })
+
+    presentation = replace(
+        comparison,
+        secondary_evidence_id=None,
+        comparison_only=False,
+        first_presentation=first_presentation,
+    )
+
+    before = state.model_dump()
+
+    result = prepare_npc_reply(
+        "Explain this document.",
+        candidates=[],
+        graph_context=make_graph(),
+        state=state,
+        active_character_id="C01",
+        trusted_records=[],
+        documents=[document()],
+        npc_cards=[],
+        registry=[],
+        trusted_edges=[],
+        evidence_rules={},
+        evaluator=evaluator,
+        npc_persona="Test NPC",
+        comparison_context=presentation,
+    )
+
+    assert result.can_call_llm
+    assert result.source_ids == ("DOC-TEST-E11",)
+
+    payload = json.loads(result.messages[1]["content"])
+
+    assert payload["verified_context"] == (
+        result.authorized_context.text
+    )
+
+    assert result.authorized_context.items[0].truth_status == (
+        "documented_in_game"
+    )
+
+    assert state.model_dump() == before
+
+
+def test_v3_unpresented_document_denied():
+    from dataclasses import replace
+
+    state, comparison, evaluator = setup_comparison()
+
+    presentation = replace(
+        comparison,
+        secondary_evidence_id=None,
+        comparison_only=False,
+    )
+
+    with pytest.raises(PermissionError):
+        build([document()], state, presentation, evaluator)
+
+
+@pytest.mark.parametrize("updates", [
+    {"protected_fact_ids": ["SECRET"]},
+    {"policy_id": "UNKNOWN"},
+    {"access_scope": "conditional_record"},
+    {"source_evidence_ids": ["E12"]},
+    {"required_flags": ["UNGRANTED"]},
+    {"required_evidence": ["E11", "E30"]},
+])
+def test_v3_presentation_preserves_document_security(updates):
+    from dataclasses import replace
+
+    state, comparison, evaluator = setup_comparison()
+
+    state = state.model_copy(update={
+        "presented": {"C01": ["E11"]},
+    })
+
+    presentation = replace(
+        comparison,
+        secondary_evidence_id=None,
+        comparison_only=False,
+    )
+
+    assert build(
+        [document(**updates)],
+        state,
+        presentation,
+        evaluator,
+    ) == ()
+
+
+@pytest.mark.parametrize("eid", ["E27", "E29"])
+def test_v3_protected_presentation_not_shared(eid):
+    from dataclasses import replace
+
+    state, comparison, evaluator = setup_comparison()
+
+    state = state.model_copy(update={
+        "presented": {"C01": [eid]},
+        "evidence": {
+            **state.evidence,
+            eid: EvidenceState(stage="found"),
+        },
+    })
+
+    presentation = replace(
+        comparison,
+        evidence_id=eid,
+        secondary_evidence_id=None,
+        comparison_only=False,
+    )
+
+    assert build(
+        [document(source_evidence_ids=[eid])],
+        state,
+        presentation,
+        evaluator,
+    ) == ()

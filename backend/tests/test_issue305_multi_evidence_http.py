@@ -85,7 +85,13 @@ def test_note_is_untrusted_dialogue_text():
     )
 
 
-def test_reported_ch01_e11_e19_comparison(runtime, monkeypatch):
+@pytest.mark.parametrize("selected", [
+    ("E11",),
+    ("E11", "E19"),
+])
+def test_reported_ch01_e11_e19_comparison(
+    runtime, monkeypatch, selected,
+):
     app, client, repository, sid, rules = runtime
     before = repository.load_state(sid)
     current = GameState.model_validate({
@@ -113,7 +119,7 @@ def test_reported_ch01_e11_e19_comparison(runtime, monkeypatch):
     def chat(question, *, state, session_store, evidence_dialogue, **kwargs):
         evidence_dialogue.validate(state, "C07")
         assert evidence_dialogue.comparison_only
-        assert evidence_dialogue.evidence_ids == ("E11", "E19")
+        assert evidence_dialogue.evidence_ids == selected
         assert state.current_chapter == "CH01"
         assert not state.presented
         seen.append(question)
@@ -127,7 +133,7 @@ def test_reported_ch01_e11_e19_comparison(runtime, monkeypatch):
     from crimescene.chat.npc_session import NPCSessionStore
     NPCSessionStore(repository=repository).select_npc(current, "C07")
     response = client.post(f"/api/games/{sid}/chat", json={
-        "question": "두 자료에 대해 설명해 주세요.", "evidenceIds": ["E11", "E19"],
+        "question": "두 자료에 대해 설명해 주세요.", "evidenceIds": list(selected),
     })
     assert response.status_code == 200, response.text
     saved = repository.load_state(sid)

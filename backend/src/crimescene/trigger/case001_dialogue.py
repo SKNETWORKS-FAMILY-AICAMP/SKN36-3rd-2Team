@@ -156,7 +156,7 @@ def run_case001_npc_dialogue(
 
         if (
             not isinstance(comparison_evidence_ids, tuple)
-            or len(comparison_evidence_ids) != 2
+            or len(comparison_evidence_ids) not in {1, 2}
             or presented_evidence_id is not None
             or presented_evidence_ids
             or contact_route_approved
@@ -175,7 +175,11 @@ def run_case001_npc_dialogue(
             character_id=active_npc,
             revision=state.revision,
             evidence_id=comparison_evidence_ids[0],
-            secondary_evidence_id=comparison_evidence_ids[1],
+            secondary_evidence_id=(
+                comparison_evidence_ids[1]
+                if len(comparison_evidence_ids) == 2
+                else None
+            ),
             first_presentation=False,
             comparison_only=True,
         )

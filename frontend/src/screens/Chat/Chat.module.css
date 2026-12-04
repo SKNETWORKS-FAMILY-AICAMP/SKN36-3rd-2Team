@@ -194,3 +194,5 @@ li:nth-child(even) .polaroid { transform: rotate(1.4deg); }
 .modal .none { margin: 0 0 10px; font-size: 13px; }
 .modalFoot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .modalWide { width: min(980px, 100%); max-height: 90vh; overflow-y: auto; }
+/* 면담 중 「관련 자료 확인」 결과 안내 */
+.actionMsg { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: var(--paper-300, #c9bb9c); }

@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { fundGapErrorText, getFundGapPuzzle, submitFundGapPuzzle, type FundGapPuzzle } from '../../api/puzzleApi'
 import { ApiHttpError } from '../../api/httpApi'
+import { investigate } from '../../api/investigationApi'
+import { progressErrorText } from '../../api/progressApi'
+import { FUND_GAP_RECORD_ACTION } from '../../data/npcActions'
 import { useGameStore } from '../../store/gameStore'
 import styles from './FundGapPuzzle.module.css'
 
@@ -22,6 +25,27 @@ function PuzzleModal({ sessionId, initial, host, onClose }: { sessionId: string;
   }, [onClose])
 
   const toggle = (id: string) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))
+  // 정답 뒤 회계 자료 받기(팀장 합의: 퍼즐 응답 revision으로 조사 호출). 실패하면 「관련 자료 확인」으로 다시 받는다
+  const [recordDone, setRecordDone] = useState(false)
+  const collectRecord = async (revision: number) => {
+    try {
+      const r = await investigate(sessionId, FUND_GAP_RECORD_ACTION, revision)
+      await useGameStore.getState().handleEvents(r.created ? [{ type: 'evidence_found', id: r.evidenceId }] : [])
+      setRecordDone(true)
+      setMsg({ text: r.created ? '분석이 확인되어 새 자료를 확보했습니다. 증거함에서 확인하세요.' : '분석이 확인되었습니다. 관련 자료는 이미 확보했습니다.', ok: true })
+    } catch (e) {
+      setMsg({ text: `분석은 확인되었습니다. 관련 자료는 받지 못했습니다. ${progressErrorText(e)}` })
+    } finally {
+      await useGameStore.getState().refresh().catch(() => undefined)
+    }
+  }
+  // 다시 들어온 사람용: 최신 revision을 받아 다시 시도
+  const retryRecord = async () => {
+    setBusy(true)
+    try { const p = await getFundGapPuzzle(sessionId); setPuzzle(p); await collectRecord(p.revision) }
+    catch (e) { setMsg({ text: progressErrorText(e) }) }
+    finally { setBusy(false) }
+  }
 
   const submit = async () => {
     setBusy(true); setMsg(null)
@@ -29,8 +53,7 @@ function PuzzleModal({ sessionId, initial, host, onClose }: { sessionId: string;
       const r = await submitFundGapPuzzle(sessionId, puzzle.revision, picked)
       setPuzzle((p) => ({ ...p, revision: r.revision, completed: r.completed }))
       if (r.accepted) {
-        setMsg({ text: '분석이 확인되었습니다. 새로 조사할 수 있는 것이 있는지 살펴보세요.', ok: true })
-        await useGameStore.getState().refresh()
+        await collectRecord(r.revision)
       } else {
         setMsg({ text: '선택한 행이 맞지 않습니다. 다시 확인해 보세요.' })
       }
@@ -68,7 +91,10 @@ function PuzzleModal({ sessionId, initial, host, onClose }: { sessionId: string;
         {msg && <p className={msg.ok ? styles.ok : styles.msg} role="status">{msg.text}</p>}
         <footer>
           {puzzle.completed
-            ? <span className={styles.done}>분석을 마쳤습니다</span>
+            ? <>
+                <span className={styles.done}>분석을 마쳤습니다</span>
+                {!recordDone && <button type="button" className={styles.submit} disabled={busy} onClick={() => void retryRecord()}>{busy ? '확인 중…' : '관련 자료 확인'}</button>}
+              </>
             : <button type="button" className={styles.submit} disabled={busy || picked.length === 0} onClick={() => void submit()}>{busy ? '확인 중…' : `제출 (${picked.length}행)`}</button>}
         </footer>
       </div>

@@ -500,7 +500,7 @@ def test_location_layout_contract(runtime):
     }
 
     assert all(item["accessible"] for item in locations.values())
-    assert len(location_actions(payload)) == 9
+    assert len(location_actions(payload)) == 14
 
     assert repository.load_state(sid) == before
 
@@ -659,16 +659,17 @@ def test_location_exact_action_mapping(runtime):
             }
 
     assert actual == {
-        "lobby": set(),
+        "lobby": {"inspect-e24-a"},
         "desk": {"inspect-e19-a"},
         "corridor": set(),
         "stairs": {"inspect-sensor-record"},
-        "records": {"inspect-e13-a"},
+        "records": {"inspect-e13-a", "inspect-e27-a"},
         "admin": {"inspect-e14-a"},
-        "office": {"inspect-e20-a"},
+        "office": {"inspect-e20-a", "inspect-e26-a", "inspect-e29-a"},
         "security": {
             "inspect-e21-a",
             "inspect-emergency-door-record",
+            "inspect-e25-b",
         },
         "exit": set(),
         "album": {"inspect-e11-a"},
@@ -687,9 +688,9 @@ def test_location_unmapped_actions_not_exposed(runtime):
     before = repository.load_state(sid)
 
     app.state.approved_investigation_actions |= frozenset({
-        "inspect-e26-a",
-        "inspect-e27-a",
-        "inspect-e29-a",
+        "inspect-e15-a",
+        "inspect-e16-a",
+        "inspect-e28-a",
     })
 
     response = get_locations(runtime)
@@ -698,15 +699,15 @@ def test_location_unmapped_actions_not_exposed(runtime):
 
     exposed = set(location_actions(response.json()))
 
-    assert len(exposed) == 9
+    assert len(exposed) == 14
     assert exposed.issubset(ACTION_CANDIDATES)
 
     hidden = set(ACTION_CANDIDATES) - exposed
 
     assert {
-        "inspect-e26-a",
-        "inspect-e27-a",
-        "inspect-e29-a",
+        "inspect-e15-a",
+        "inspect-e16-a",
+        "inspect-e28-a",
     }.issubset(hidden)
 
     for action_id in hidden:
@@ -835,6 +836,7 @@ def test_issue273_security_action_independent_flow(security_runtime):
     assert security_actions(runtime) == {
         "inspect-e21-a": True,
         "inspect-emergency-door-record": False,
+        "inspect-e25-b": False,
     }
 
     denied = perform(runtime, "inspect-emergency-door-record")
@@ -856,6 +858,7 @@ def test_issue273_security_action_independent_flow(security_runtime):
     assert security_actions(runtime) == {
         "inspect-e21-a": True,
         "inspect-emergency-door-record": False,
+        "inspect-e25-b": False,
     }
 
     locations = get_locations(runtime)
@@ -873,6 +876,7 @@ def test_issue273_security_action_independent_flow(security_runtime):
     assert security_actions(runtime) == {
         "inspect-e21-a": True,
         "inspect-emergency-door-record": True,
+        "inspect-e25-b": False,
     }
 
     door = perform(runtime, "inspect-emergency-door-record")
@@ -1038,7 +1042,51 @@ def test_issue273_public_actions_are_unique(runtime):
                 for item in subspace["actions"]
             )
 
-    assert len(action_ids) == 9
-    assert len(set(action_ids)) == 9
+    assert len(action_ids) == 14
+    assert len(set(action_ids)) == 14
     assert action_ids.count("inspect-e21-a") == 1
     assert action_ids.count("inspect-emergency-door-record") == 1
+
+
+def test_new_location_actions_follow_approved_routes(runtime):
+    app, _, repository, sid, _ = runtime
+
+    app.state.approved_acquisition_routes = {
+        **app.state.approved_acquisition_routes,
+        "E24": proposed_routes("E24", "CH03"),
+    }
+
+    app.state.approved_investigation_actions |= frozenset({
+        "inspect-e24-a",
+        "inspect-e25-b",
+    })
+
+    before = repository.load_state(sid)
+
+    response = get_locations(runtime)
+    assert response.status_code == 200
+
+    actions = location_actions(response.json())
+
+    assert actions["inspect-e24-a"] is False
+    assert actions["inspect-e25-b"] is True
+    assert repository.load_state(sid) == before
+
+    assert perform(runtime, "inspect-sensor-record").status_code == 200
+
+    response = get_locations(runtime)
+    assert response.status_code == 200
+    assert location_actions(response.json())["inspect-e24-a"] is True
+
+    response = perform(runtime, "inspect-e24-a")
+    assert response.status_code == 200
+    assert response.json()["evidenceId"] == "E24"
+
+    response = perform(runtime, "inspect-e25-b")
+    assert response.status_code == 200
+    assert response.json()["evidenceId"] == "E25"
+
+    after = repository.load_state(sid)
+
+    assert {"E23", "E24", "E25"}.issubset(after.evidence)
+    assert after.revision == before.revision + 3

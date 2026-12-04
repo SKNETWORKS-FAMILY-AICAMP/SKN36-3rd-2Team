@@ -25,15 +25,15 @@ from crimescene.chat.npc_input_security import (
     protected_request,
 )
 from crimescene.chat.npc_session import NPCExchange
+from crimescene.chat.npc_temporal_grounding import (
+    clock_claims_supported,
+    date_claims_supported,
+    requested_date_supported,
+)
 from crimescene.retriever.npc_output_guard import (
     _reject_duplicate_json_keys,
 )
 from crimescene.retriever.npc_response_gate import NPCReplyPlan
-
-from crimescene.chat.npc_temporal_grounding import (
-    clock_claims_supported, date_claims_supported, requested_date_supported,
-)
-
 
 logger = logging.getLogger(__name__)
 
@@ -434,6 +434,27 @@ def verify_synthesis(
 
     if payload is None:
         logger.warning("NPC_SYNTHESIS_DISPLAY_REJECTED")
+        if allow_partial is True and len(candidate.segments) > 1:
+            entries = json.loads(_serialize_candidate(candidate))["segments"]
+            retained = []
+            for entry in entries:
+                single = parse_synthesis_candidate(
+                    json.dumps({"segments": [entry]}, ensure_ascii=False), plan,
+                )
+                if single is not None and _build_validation_payload(
+                    plan, single, history, current_revision,
+                ) is not None:
+                    retained.append(entry)
+            if retained and len(retained) < len(entries):
+                partial = parse_synthesis_candidate(
+                    json.dumps({"segments": retained}, ensure_ascii=False), plan,
+                )
+                if partial is not None:
+                    return verify_synthesis(
+                        plan, partial, history=history,
+                        current_revision=current_revision, generate=generate,
+                        allow_partial=False,
+                    )
         return None
 
     serialized = json.dumps(

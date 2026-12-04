@@ -27,12 +27,21 @@ _TEMPORAL = re.compile(
     r"어디에\s*계셨나요|연락했어|연락했어요|연락하셨나요)[?!.~]*"
 )
 
+_ALIBI = re.compile(
+    r"(?:그날(?:\s*밤)?|사건\s*당일(?:\s*밤)?|당시)\s*"
+    r"어디(?:에)?\s*(?:있었어|있었어요|있었나요|있었습니까|계셨나요|계셨어요)?"
+    r"[?!.~]*"
+)
+ALIBI_QUESTION = "그날 어디에 있었나요?"
+
 
 def normalize_npc_question(question: str) -> str:
     """전체 일치한 질문만 변환한다. 복합 요청·보호 입력은 그대로 둔다."""
     if not history_question_allowed(question):
         return question
     text = " ".join(question.split())
+    if _ALIBI.fullmatch(text):
+        return ALIBI_QUESTION
     if _RELATION.fullmatch(text):
         return RELATION_QUESTION
 

@@ -12,13 +12,13 @@ from crimescene.agents.contracts import (
 )
 from crimescene.chat.npc_rag_service import NPCRAGResources
 from crimescene.chat.npc_session import MAX_MESSAGE_LENGTH
-from crimescene.scenario.loaders.unlock_graph_loader import (
-    Case001UnlockRules,
-)
 from crimescene.scenario.e30_contact import (
     approve_contact_route,
     contact_pair_recipients,
     is_contact_pair,
+)
+from crimescene.scenario.loaders.unlock_graph_loader import (
+    Case001UnlockRules,
 )
 from crimescene.scenario.schemas.access_policy import AccessPolicy
 from crimescene.scenario.schemas.game_state import GameState
@@ -215,7 +215,6 @@ class NPCAgent:
                     if (
                         not request.allow_unrelated_evidence
                         or is_contact_pair(active_npc, pair_ids)
-                        or self._flag_config is not None
                     ):
                         raise PermissionError("Evidence pair denied")
 

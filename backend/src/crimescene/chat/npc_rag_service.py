@@ -1,31 +1,31 @@
 """Issue #23 - NPC 세션과 접근 제어 Hybrid RAG 검색 연결."""
 
+import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-import json
 
 from neo4j import Driver
 from qdrant_client import QdrantClient
 
+from crimescene.chat.npc_behavior import build_npc_behavior_prompt
 from crimescene.chat.npc_context_query import (
     build_evidence_search_query,
 )
-from crimescene.chat.npc_question_normalization import normalize_npc_question
-from crimescene.chat.npc_temporal_grounding import temporal_question_context
-from crimescene.chat.npc_evidence_dialogue import (
-    EvidenceDialogueContext,
-)
-from crimescene.chat.npc_behavior import build_npc_behavior_prompt
-from crimescene.chat.npc_persona import NPCPersona
 from crimescene.chat.npc_conversation_memory import (
     build_memory_search_query,
 )
+from crimescene.chat.npc_evidence_dialogue import (
+    EvidenceDialogueContext,
+)
+from crimescene.chat.npc_persona import NPCPersona
+from crimescene.chat.npc_question_normalization import normalize_npc_question
 from crimescene.chat.npc_session import (
     MAX_MESSAGE_LENGTH,
     NPCExchange,
     NPCSessionStore,
 )
 from crimescene.chat.npc_social_style import build_social_personas
+from crimescene.chat.npc_temporal_grounding import temporal_question_context
 from crimescene.ingest.hybrid_chunker import HybridChunkRecord
 from crimescene.ingest.ollama_embedder import OllamaEmbedder
 from crimescene.retriever.korean_bm25 import KoreanBM25Encoder
@@ -90,6 +90,7 @@ class NPCRAGResources:
     content_version: str = "case001_v7_1"
     collection_name: str | None = None
     ch01_reference_date: str | None = None
+    approved_responses: tuple = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -525,6 +526,18 @@ def prepare_npc_chat_rag(
         matched_topics=topics,
         top_k=top_k,
     )
+
+    if resources.approved_responses and not smalltalk_only:
+        from crimescene.chat.npc_approved_responses import (
+            authorized_responses,
+            bind_approved_responses,
+        )
+        responses = authorized_responses(
+            resources.approved_responses, state, character_id, topics,
+        )
+        reply_plan = bind_approved_responses(
+            reply_plan, responses, question=question, system_prompt=system_prompt,
+        )
 
     # --------------------------------------------------------
     # 9. 최종 NPC 상태 검증

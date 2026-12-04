@@ -5,48 +5,46 @@ from dataclasses import replace
 from unittest.mock import MagicMock
 
 import pytest
+from test_day8_relevance_guard import make_reply
+from test_npc_chat_runtime import make_blocked_plan
+from test_npc_conversation_memory import (
+    exchange,
+)
+from test_npc_conversation_memory import (
+    make_context as make_memory_context,
+)
+from test_npc_history_context import (
+    make_exchange,
+)
+from test_npc_history_context import (
+    make_plan as make_history_plan,
+)
+from test_npc_output_guard import (
+    make_context as make_output_context,
+)
+from test_npc_output_guard import (
+    make_plan as make_output_plan,
+)
+from test_npc_output_guard import (
+    run as run_output_guard,
+)
+from test_npc_pressure_dialogue import make_state
 
 from crimescene.chat import npc_chat_runtime as runtime
-from crimescene.chat import npc_semantic_router as router
 from crimescene.chat import npc_relevance_guard as relevance
-
-from crimescene.chat.npc_input_security import (
-    protected_request,
-)
-
-from crimescene.chat.npc_history_context import (
-    build_contextual_npc_reply_plan,
-)
-
+from crimescene.chat import npc_semantic_router as router
 from crimescene.chat.npc_conversation_memory import (
     build_memory_search_query,
 )
-
-from crimescene.chat.npc_session import NPCSessionStore
+from crimescene.chat.npc_history_context import (
+    build_contextual_npc_reply_plan,
+)
+from crimescene.chat.npc_input_security import (
+    protected_request,
+)
 from crimescene.chat.npc_rag_service import NPCChatRAGResult
+from crimescene.chat.npc_session import NPCSessionStore
 from crimescene.retriever.npc_response_gate import FALLBACK_REPLY
-
-from test_npc_pressure_dialogue import make_state
-from test_npc_chat_runtime import make_blocked_plan
-
-from test_npc_history_context import (
-    make_plan as make_history_plan,
-    make_exchange,
-)
-
-from test_npc_conversation_memory import (
-    exchange,
-    make_context as make_memory_context,
-)
-
-from test_day8_relevance_guard import make_reply
-
-from test_npc_output_guard import (
-    run as run_output_guard,
-    make_context as make_output_context,
-    make_plan as make_output_plan,
-)
-
 
 NPC_IDS = tuple(f"C{i:02d}" for i in range(1, 11))
 
@@ -193,7 +191,10 @@ def test_normal_questions_keep_rag_path(
 
     assert not protected_request(question)
 
-    if question == "피해자와 어떤 관계였나요?":
+    if question in (
+        "피해자와 어떤 관계였나요?",
+        "그날 어디에 계셨나요?",
+    ):
         # 동일 의미의 짧은 질문과 함께 결정론적으로 분류한다.
         # 아래 RAG 호출 및 근거 없는 응답 차단 검증은 그대로 유지한다.
         route_provider.assert_not_called()

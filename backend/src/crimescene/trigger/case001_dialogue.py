@@ -7,13 +7,13 @@ from dataclasses import dataclass
 from crimescene.chat.npc_chat_runtime import NPCChatTurn, run_npc_chat
 from crimescene.chat.npc_rag_service import NPCRAGResources
 from crimescene.chat.npc_session import NPCSessionStore
+from crimescene.scenario.e30_contact import (
+    contact_pair_recipients,
+)
 from crimescene.scenario.loaders.unlock_graph_loader import Case001UnlockRules
 from crimescene.scenario.npc_access import (
     NPCKnowledgeCardV71,
     select_authorized_npc_cards,
-)
-from crimescene.scenario.e30_contact import (
-    contact_pair_recipients,
 )
 from crimescene.scenario.schemas.access_policy import AccessPolicy
 from crimescene.scenario.schemas.evidence import EvidenceRule
@@ -160,7 +160,6 @@ def run_case001_npc_dialogue(
             or presented_evidence_id is not None
             or presented_evidence_ids
             or contact_route_approved
-            or flag_config is not None
         ):
             raise PermissionError("Invalid comparison request")
 

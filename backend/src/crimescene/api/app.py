@@ -13,34 +13,6 @@ from typing import Annotated
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-
-from crimescene.scenario.e30_acquisition import (
-    acquire_protected_testimony,
-)
-
-from crimescene.api.e30_protected_runtime import (
-    can_read_protected_testimony,
-)
-
-from crimescene.api.e30_consent_service import (
-    bind_e30_subject_approval,
-    is_e30_consent_current,
-    E30ConsentRequest,
-    e30_consent_available,
-    grant_e30_player_consent,
-)
-
-from crimescene.api.evidence_image_service import (
-    has_private_evidence_image,
-    resolve_evidence_image,
-)
-from crimescene.api.ending_image_service import (
-    IMAGE_HEADERS,
-    EndingImagesResponse,
-    build_ending_images_response,
-    resolve_ending_image,
-    resolve_ending_webp,
-)
 from mcp.server import MCPServer
 from neo4j.exceptions import Neo4jError, ServiceUnavailable, SessionExpired
 from pydantic import (
@@ -73,6 +45,27 @@ from crimescene.api.django_content_client import (
     ContentServiceNotFoundError,
     DjangoContentClient,
 )
+from crimescene.api.e30_consent_service import (
+    E30ConsentRequest,
+    bind_e30_subject_approval,
+    e30_consent_available,
+    grant_e30_player_consent,
+    is_e30_consent_current,
+)
+from crimescene.api.e30_protected_runtime import (
+    can_read_protected_testimony,
+)
+from crimescene.api.ending_image_service import (
+    IMAGE_HEADERS,
+    EndingImagesResponse,
+    build_ending_images_response,
+    resolve_ending_image,
+    resolve_ending_webp,
+)
+from crimescene.api.evidence_image_service import (
+    has_private_evidence_image,
+    resolve_evidence_image,
+)
 from crimescene.api.story_event_progress import (
     stage_story_events,
 )
@@ -94,15 +87,21 @@ from crimescene.scenario.case_truth import CaseTruth
 from crimescene.scenario.chapter_progress import (
     ChapterUnlockRule,
     advance_chapter_atomic,
-    chapter_blocked_detail,
     can_revisit_investigation_chapter,
+    chapter_blocked_detail,
     next_chapter_choices,
 )
 from crimescene.scenario.document_access import select_authorized_player_documents
 from crimescene.scenario.e26_section_policy import (
     can_access_e26_section_for_state,
 )
+from crimescene.scenario.e30_acquisition import (
+    acquire_protected_testimony,
+)
 from crimescene.scenario.evidence_collection import get_collection_progress
+from crimescene.scenario.evidence_disclosure import (
+    redact_uncollected_evidence_references,
+)
 from crimescene.scenario.evidence_service import collect_evidence_atomic
 from crimescene.scenario.game_progress import (
     EXPECTED_EVIDENCE_IDS,
@@ -119,9 +118,7 @@ from crimescene.scenario.schemas.game_state import (
 )
 from crimescene.trigger.atomic_dialogue import SQLiteCase001Repository
 from crimescene.trigger.npc_trigger import NPCTriggerRule
-from crimescene.scenario.evidence_disclosure import (
-    redact_uncollected_evidence_references,
-)
+
 # ============================================================
 # Constants
 # ============================================================
@@ -1625,7 +1622,11 @@ def create_app(
         agent_request = AgentRequest(
             agent_type=AgentType.NPC,
             message=body.dialogue_question,
-            allow_unrelated_evidence=body.allowUnrelatedEvidence,
+            allow_unrelated_evidence=(
+                body.allowUnrelatedEvidence
+                or (len(evidence_ids) == 2
+                    and "allowUnrelatedEvidence" not in body.model_fields_set)
+            ),
             presented_evidence_id=(
                 evidence_ids[0]
                 if len(evidence_ids) == 1

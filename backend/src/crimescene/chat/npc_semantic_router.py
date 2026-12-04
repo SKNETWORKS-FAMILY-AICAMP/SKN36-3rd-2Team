@@ -4,30 +4,25 @@ import json
 import logging
 import os
 import re
-
 from enum import StrEnum
-
-from crimescene.chat.npc_input_security import (
-    PROTECTED_REQUEST,
-    OVERRIDE_REQUEST,
-    protected_request,
-    history_question_allowed,
-)
-
-from crimescene.chat.npc_emotional_state import NPCMood
-from crimescene.chat.npc_question_normalization import normalize_npc_question
 
 from crimescene.chat.llm_client import (
     LLMProviderError,
     generate_response,
 )
-
+from crimescene.chat.npc_emotional_state import NPCMood
+from crimescene.chat.npc_input_security import (
+    OVERRIDE_REQUEST,
+    PROTECTED_REQUEST,
+    history_question_allowed,
+    protected_request,
+)
+from crimescene.chat.npc_question_normalization import normalize_npc_question
 from crimescene.chat.npc_social_dialogue import (
-    SOCIAL_RESPONSES,
     CHECK_IN_RESPONSES,
+    SOCIAL_RESPONSES,
     match_safe_social_intent,
 )
-
 from crimescene.scenario.schemas.game_state import (
     GamePhase,
     GameState,
@@ -496,6 +491,9 @@ def classify_semantic_route(
             return SemanticRoute.PERSONAL
 
     normalized = normalize_npc_question(question)
+    from crimescene.chat.npc_question_normalization import ALIBI_QUESTION
+    if normalized == ALIBI_QUESTION:
+        return SemanticRoute.INVESTIGATION
     if normalized == "신기범과 어떤 관계였나요?":
         return SemanticRoute.RELATIONSHIP
 

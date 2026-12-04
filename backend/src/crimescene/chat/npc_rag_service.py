@@ -374,10 +374,8 @@ def prepare_npc_chat_rag(
 
         # Explicit comparison targets improve graph matching.
         # Existing graph and document access checks still apply.
-        if evidence_dialogue.comparison_only:
-            search_question = expanded
-        else:
-            search_question = question
+        # Use validated evidence targets for all presentation searches.
+        search_question = expanded
 
     # Date expansion changes retrieval ranking, not access rights.
     requested_date = temporal.get("requested_date")

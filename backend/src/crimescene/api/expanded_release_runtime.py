@@ -55,7 +55,7 @@ def load_release_manifest(token, release_version):
 
         response.raise_for_status()
 
-        if len(response.content) > 65536:
+        if len(response.content) > 128 * 1024:
             raise ValueError("Release response too large")
 
         data = response.json()

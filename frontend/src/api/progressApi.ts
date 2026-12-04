@@ -19,6 +19,16 @@ export interface InferenceResult {
 /** 추론 제출(증거 2~3개). 오답도 200 + accepted:false */
 export const submitInference = (sessionId: string, expectedRevision: number, evidenceIds: string[]) =>
   request<InferenceResult>(`${gamePath(sessionId)}/inferences`, post({ expectedRevision, evidenceIds }))
+/** 레거시 증거(E01~E10): 지금 인물·붙인 증거로 받을 수 있는 증거만 서버가 알려 준다. 인물을 먼저 맞춰 둔다(같은 인물이면 서버는 그대로) */
+export async function listLegacyEvidence(sessionId: string, npcId: string, presented: string[]) {
+  await request(`${gamePath(sessionId)}/characters/${encodeURIComponent(npcId)}/select`, { method: 'POST' })
+  const query = presented.map((id) => `presentedEvidenceIds=${encodeURIComponent(id)}`).join('&')
+  return request<{ revision: number; items: { evidenceId: string }[] }>(`${gamePath(sessionId)}/legacy-evidence${query ? `?${query}` : ''}`)
+}
+
+/** 레거시 증거 받기. 조회 때 받은 revision과 붙였던 증거를 그대로 보낸다 */
+export const inspectLegacyEvidence = (sessionId: string, evidenceId: string, expectedRevision: number, presentedEvidenceIds: string[]) =>
+  request<InvestigationResult>(`${gamePath(sessionId)}/legacy-evidence/${encodeURIComponent(evidenceId)}/inspect`, post({ expectedRevision, presentedEvidenceIds }))
 
 /** 조사·추론 오류를 플레이어 문장으로. 403에도 어떤 증거가 필요한지는 말하지 않는다 */
 export function progressErrorText(error: unknown): string {

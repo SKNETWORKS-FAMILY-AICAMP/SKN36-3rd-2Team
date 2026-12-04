@@ -45,7 +45,7 @@ def app():
 
 
 @pytest.mark.parametrize(
-    "version", ["v0.15.0", "v0.16.0", "v0.17.0"]
+    "version", ["v0.15.0", "v0.16.0", "v0.17.0", "v0.19.0"]
 )
 def test_version_bound_chapter_policy(
     monkeypatch, manifest, version
@@ -102,14 +102,15 @@ def test_unknown_release_denied(manifest):
         )
 
 
-def test_registered_v017_rejects_unbound_manifest(manifest):
+@pytest.mark.parametrize("version", ["v0.17.0", "v0.19.0"])
+def test_registered_release_rejects_unbound_manifest(manifest, version):
     application = app()
 
     with pytest.raises(PermissionError):
         runtime.configure_expanded_chapters(
             app=application,
             manifest=manifest,
-            release_version="v0.17.0",
+            release_version=version,
         )
 
     assert not hasattr(
@@ -131,5 +132,9 @@ def test_exact_release_checksums():
         "v0.17.0": (
             "0cfca7b257f5ce433a08bcaf36760338d"
             "281361ca6aec84e7ba2f1d5a02896ed"
+        ),
+        "v0.19.0": (
+            "d21ce2b47e98d4fcaeff5579ca8461f"
+            "ccec5500b427e667cff5c83533fbed94e"
         ),
     }

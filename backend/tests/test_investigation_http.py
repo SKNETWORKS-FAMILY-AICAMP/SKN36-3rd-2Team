@@ -1090,3 +1090,144 @@ def test_new_location_actions_follow_approved_routes(runtime):
 
     assert {"E23", "E24", "E25"}.issubset(after.evidence)
     assert after.revision == before.revision + 3
+
+
+def test_legacy_availability_matches_inspection(runtime):
+    from crimescene.api.expanded_acquisition_runtime import (
+        build_legacy_acquisition_candidate,
+    )
+    from crimescene.scenario.acquisition_policy import AcquisitionPolicy
+
+    app, client, repository, sid, settings = runtime
+
+    before = repository.load_state(sid)
+    selection = repository.load_selection(sid)
+
+    assert selection is not None
+    active_npc = selection[0]
+
+    def policy(eid, prerequisites, presentations):
+        return AcquisitionPolicy.model_validate(
+            build_legacy_acquisition_candidate(
+                eid,
+                {
+                    "origin": "case001_v7_1",
+                    "legacy_rule": {
+                        "holder": active_npc,
+                        "prerequisites": prerequisites,
+                        "presentation": presentations,
+                    },
+                },
+            )
+        )
+
+    app.state.approved_acquisition_routes = {
+        **app.state.approved_acquisition_routes,
+        "E01": policy("E01", [], []),
+        "E04": policy("E04", ["E01"], [f"{active_npc}:E01"]),
+    }
+
+    url = f"/api/games/{sid}/legacy-evidence"
+
+    response = client.get(url)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.json() == {
+        "revision": before.revision,
+        "items": [{"evidenceId": "E01"}],
+    }
+
+    assert repository.load_state(sid) == before
+    assert repository.load_selection(sid) == selection
+
+    response = client.post(
+        f"{url}/E01/inspect",
+        json={"expectedRevision": before.revision},
+    )
+
+    assert response.status_code == 200
+
+    settings["django_prerequisites"] = ["E01"]
+
+    collected = repository.load_state(sid)
+
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+
+    response = client.get(
+        url,
+        params={"presentedEvidenceIds": "E01"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "revision": collected.revision,
+        "items": [{"evidenceId": "E04"}],
+    }
+
+    assert repository.load_state(sid) == collected
+
+    response = client.post(
+        f"{url}/E04/inspect",
+        json={
+            "expectedRevision": collected.revision,
+            "presentedEvidenceIds": ["E01"],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["evidenceId"] == "E04"
+
+    assert client.get(url).json()["items"] == []
+
+
+def test_legacy_availability_other_session_denied(runtime):
+    app, _, repository, sid, _ = runtime
+
+    before = repository.load_state(sid)
+
+    with TestClient(app) as outsider:
+        assert outsider.post("/api/games").status_code == 201
+
+        response = outsider.get(
+            f"/api/games/{sid}/legacy-evidence"
+        )
+
+        assert response.status_code == 404
+
+    assert repository.load_state(sid) == before
+
+
+def test_legacy_availability_unapproved_hidden(runtime):
+    app, client, repository, sid, _ = runtime
+
+    app.state.approved_acquisition_routes = {}
+
+    before = repository.load_state(sid)
+
+    response = client.get(
+        f"/api/games/{sid}/legacy-evidence"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+    assert repository.load_state(sid) == before
+
+
+def test_legacy_availability_duplicate_input_denied(runtime):
+    _, client, repository, sid, _ = runtime
+
+    before = repository.load_state(sid)
+
+    response = client.get(
+        f"/api/games/{sid}/legacy-evidence",
+        params=[
+            ("presentedEvidenceIds", "E01"),
+            ("presentedEvidenceIds", "E01"),
+        ],
+    )
+
+    assert response.status_code == 422
+    assert repository.load_state(sid) == before

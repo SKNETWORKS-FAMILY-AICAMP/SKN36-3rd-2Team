@@ -2250,3 +2250,145 @@ def test_policy_v2_meeting_route_without_llm(
         (),
         current_revision=0,
     ) is router.SemanticRoute.INVESTIGATION
+
+
+@pytest.mark.parametrize("npc_id", [
+    f"C{i:02d}" for i in range(1, 11)
+])
+def test_named_evidence_context_restored_all_npcs(
+    environment, npc_id
+):
+    from types import SimpleNamespace
+    from crimescene.scenario.schemas.game_state import GamePhase
+
+    _, _, prepare_mock = environment
+
+    state = make_evidence_174_state().model_copy(
+        update={
+            "phase": GamePhase.INVESTIGATION,
+            "unlocked_characters": [npc_id],
+            "presented": {npc_id: ["E01"]},
+            "revision": 1,
+        }
+    )
+
+    store = NPCSessionStore()
+    store.select_npc(state, npc_id)
+
+    resources = SimpleNamespace(
+        evidence_rules={
+            "E01": SimpleNamespace(name="Approval record")
+        }
+    )
+
+    prepare_mock.return_value = NPCChatRAGResult(
+        character_id=npc_id,
+        history=(),
+        reply_plan=make_blocked_plan(),
+    )
+
+    generate = MagicMock()
+
+    before = state.model_dump()
+
+    turn = module.run_npc_chat(
+        "Please explain the Approval record.",
+        state=state,
+        session_store=store,
+        resources=resources,
+        generate=generate,
+    )
+
+    evidence = prepare_mock.call_args.kwargs["evidence_dialogue"]
+
+    assert evidence.character_id == npc_id
+    assert evidence.evidence_ids == ("E01",)
+    assert evidence.first_presentation is False
+    assert evidence.revision == state.revision
+
+    assert state.model_dump() == before
+    assert not turn.reply.grounded
+    generate.assert_not_called()
+
+
+@pytest.mark.parametrize("retry_success", [True, False])
+def test_direct_evidence_empty_quotes_retry(
+    environment, retry_success
+):
+    state, store, prepare_mock, evidence = (
+        prepare_evidence_174_runtime(
+            environment, repeated=True
+        )
+    )
+
+    item = AuthorizedMultisourceItem(
+        kind="evidence",
+        item_id="E01",
+        source_id="E01",
+        score=0.1,
+        methods=("graph",),
+        content=QUOTE,
+        truth_status=None,
+    )
+
+    context = AuthorizedMultisourceContext(
+        items=(item,),
+        text=QUOTE,
+    )
+
+    plan = replace(
+        make_plan(),
+        authorized_context=context,
+        source_ids=("E01",),
+        messages=(
+            make_plan().messages[0],
+            {
+                "role": "user",
+                "content": json.dumps({
+                    "player_question": QUESTION,
+                    "verified_context": context.text,
+                }, ensure_ascii=False),
+            },
+        ),
+    )
+
+    prepare_mock.return_value = NPCChatRAGResult(
+        character_id="C01",
+        history=(),
+        reply_plan=plan,
+    )
+
+    empty = json.dumps({"quotes": []})
+
+    valid = json.dumps({
+        "quotes": [{
+            "source_id": "E01",
+            "quote": QUOTE,
+        }]
+    }, ensure_ascii=False)
+
+    generate = MagicMock(
+        side_effect=[
+            empty,
+            valid if retry_success else empty,
+        ]
+    )
+
+    turn = module.run_npc_chat(
+        QUESTION,
+        state=state,
+        session_store=store,
+        resources=None,
+        generate=generate,
+        evidence_dialogue=evidence,
+    )
+
+    assert generate.call_count == 2
+    assert turn.reply.grounded is retry_success
+
+    if retry_success:
+        assert turn.reply.source_ids == ("E01",)
+    else:
+        assert turn.reply.source_ids == ()
+        assert turn.reply.text == FALLBACK_REPLY
+

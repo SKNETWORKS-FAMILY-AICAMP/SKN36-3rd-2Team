@@ -246,6 +246,45 @@ def run_npc_chat(
     # ==================================================
 
     # 증거를 제시한 턴은 반드시 RAG 경로로 처리
+    # Restore explicitly named, previously presented evidence.
+    # Retrieval context only; never grant new access.
+    if not evidence_turn and semantic_state_allowed(state):
+        from crimescene.chat.npc_evidence_dialogue import PROTECTED_EVIDENCE
+
+        active_npc = session_store.get_active_npc(state)
+        rules = getattr(resources, "evidence_rules", {})
+        normalized = "".join(query.split()).casefold()
+        matched = []
+
+        for eid in state.presented.get(active_npc, []):
+            if eid in PROTECTED_EVIDENCE:
+                continue
+
+            rule = rules.get(eid)
+            item = state.evidence.get(eid)
+
+            if rule is None or item is None:
+                continue
+
+            if item.stage not in {"found", "resolved"}:
+                continue
+
+            title = "".join(rule.name.split()).casefold()
+
+            if title and title in normalized:
+                matched.append(eid)
+
+        if len(matched) == 1:
+            evidence_dialogue = EvidenceDialogueContext(
+                session_id=state.session_id,
+                character_id=active_npc,
+                evidence_id=matched[0],
+                revision=state.revision,
+                first_presentation=False,
+            )
+            evidence_dialogue.validate(state, active_npc)
+            evidence_turn = True
+
     social_intent = (
         None
         if evidence_turn
@@ -1017,7 +1056,18 @@ def run_npc_chat(
                 context,
                 generate=selected_generate,
                 **(
-                    {"retry_empty_quotes": False}
+                    {
+                        "retry_empty_quotes": (
+                            evidence_dialogue is not None
+                            and not is_memory_recall_question(query)
+                            and any(
+                                item.kind == "evidence"
+                                and item.item_id in evidence_dialogue.evidence_ids
+                                and item.source_id == item.item_id
+                                for item in context.items
+                            )
+                        )
+                    }
                     if state.content_version == "case001_1120"
                     else {}
                 ),

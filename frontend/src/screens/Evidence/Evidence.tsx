@@ -13,6 +13,7 @@ import { MAX_DRAFT, useChatStore } from '../../store/chatStore'
 import styles from './Evidence.module.css'
 import { EvidenceChips, EvidenceCompare, EvidencePhotoFigure, routeLabel } from './EvidenceParts'
 import FundGapEntry from './FundGapPuzzle'
+import InferenceEntry from './InferenceEntry'
 import type { EmbedProps } from '../embed'
 
 /** 목록 칸 썸네일. 사진을 못 불러오면(서버에 사진 없음 등) 문서 아이콘으로 바꾼다 */
@@ -145,6 +146,8 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                 <EvidenceCompare ids={picks} />
                 {/* 퍼즐을 열지는 서버가 정한다(CH02 수사 중일 때만 조회) */}
                 <FundGapEntry picks={picks} enabled={picks.length === 2 && session?.currentChapter === 'CH02' && session.phase === 'INVESTIGATION'} />
+                {/* 수사 중에 증거 2개를 고르면 보인다. 맞는 조합인지는 서버가 정한다 */}
+                <InferenceEntry picks={picks} />
               </div>
             )
           ) : !detail ? (

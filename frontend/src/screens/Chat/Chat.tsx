@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { FileSearch, Lightbulb, NotebookPen, Send, X } from 'lucide-react'
+import { FileSearch, FolderSearch, Lightbulb, NotebookPen, Send, X } from 'lucide-react'
 
 import Objective from '../../components/Objective'
 import ConsentModal from '../../components/ConsentModal'
@@ -19,6 +19,8 @@ import { MAX_DRAFT, useChatStore } from '../../store/chatStore'
 import { useNoteStore } from '../../store/noteStore'
 import { api } from '../../api/client'
 import { ApiHttpError, SERVER_PRESENT_MAX } from '../../api/httpApi'
+import { investigateWithNpc, progressErrorText } from '../../api/progressApi'
+import { NPC_ACTIONS } from '../../data/npcActions'
 
 import type { AvailableEvidence, Message } from '../../api/types'
 import styles from './Chat.module.css'
@@ -89,6 +91,27 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
   const draft = useChatStore((s) => s.draft)
   const { addDraft, removeDraft, clearDraft } = useChatStore.getState()
   const overServer = draft.length > SERVER_PRESENT_MAX
+  // 면담 중 자료 확인: 그 인물·챕터일 때만 버튼을 보이고, 받을 수 있는지는 서버가 정한다
+  const npcAction = npcId ? NPC_ACTIONS[npcId] : undefined
+  const showNpcAction = !!npcAction && session?.phase === 'INVESTIGATION' && session.currentChapter === npcAction.chapter
+  const [actionBusy, setActionBusy] = useState(false)
+  const [actionMsg, setActionMsg] = useState<string | null>(null)
+  useEffect(() => setActionMsg(null), [npcId])
+  const checkNpcAction = async () => {
+    if (!session || !npcId || !npcAction || actionBusy) return
+    setActionBusy(true); setActionMsg(null)
+    try {
+      const r = await investigateWithNpc(session.sessionId, npcId, npcAction.actionId)
+      await useGameStore.getState().handleEvents(r.created ? [{ type: 'evidence_found', id: r.evidenceId }] : [])
+      setActionMsg(r.created ? '새 자료를 확보했습니다. 증거함에서 확인하세요.' : '이미 확보한 자료입니다.')
+    } catch (e) {
+      setActionMsg(progressErrorText(e))
+    } finally {
+      // 인물 선택으로 revision이 바뀌었으므로 성공·실패 모두 상태를 다시 받는다
+      await useGameStore.getState().refresh().catch(() => undefined)
+      setActionBusy(false)
+    }
+  }
   // 열람 동의: 서버가 동의 가능하다고 하고, 아직 동의·거절하지 않았을 때만 띄운다. 거절은 이번 게임(세션) 동안 기억한다
   const refresh = useGameStore((s) => s.refresh)
   const [declinedSid, setDeclinedSid] = useState<string | null>(() => {
@@ -710,6 +733,13 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
               <FileSearch size={16} />
               증거 제시
             </button>
+            {showNpcAction && (
+              <button type="button" className="btn" onClick={() => void checkNpcAction()} disabled={busy || actionBusy}>
+                <FolderSearch size={16} />
+                {actionBusy ? '확인 중…' : '관련 자료 확인'}
+              </button>
+            )}
+            {actionMsg && <p className={styles.actionMsg} role="status">{actionMsg}</p>}
 
             {/* 통합 화면에서는 노트·힌트를 A의 상단·오른쪽 칸에서 연다 */}
             {!embedded && <><button

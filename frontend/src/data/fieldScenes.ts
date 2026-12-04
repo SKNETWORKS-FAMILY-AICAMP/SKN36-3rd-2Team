@@ -27,7 +27,7 @@ export interface FieldScene {
 
 export const fieldPlaces: FieldScene[] = [
   { id: 'lobby', name: '1층 로비', floor: '1층', image: 'bg_lobby_optimized.webp', hotspots: [
-    { id: 'sample-poster', label: '행사 포스터', x: 83, y: 48, labelSide: 'above', zoom: 'lobby_poster.webp' },
+    { id: 'sample-poster', label: '행사 포스터', x: 83, y: 48, labelSide: 'above', zoom: 'lobby_poster.webp', actions: [{ id: 'inspect-e24-a', label: '행사 촬영본 확인' }] },
     { id: 'sample-desk', label: '안내데스크', x: 72, y: 70, labelSide: 'center', subview: 'desk' },
     { id: 'sample-corridor', label: '복도 둘러보기', x: 48, y: 52, labelSide: 'center', subview: 'corridor' },
   ] },
@@ -35,15 +35,15 @@ export const fieldPlaces: FieldScene[] = [
     { id: 'sample-rail', label: '계단 감지 센서', x: 88, y: 29, labelSide: 'before', zoom: 'stairs_rail.webp', actions: [{ id: 'inspect-sensor-record', label: '시설 센서 기록 조회' }] },
   ] },
   { id: 'records', name: '2층 기록실', floor: '2층', image: 'bg_records.webp', hotspots: [
-    { id: 'sample-shelf', label: '문서 보관함', x: 23, y: 45, labelSide: 'center', zoom: 'records_shelf.webp', actions: [{ id: 'inspect-e13-a', label: '재단 기록 열람' }] },
+    { id: 'sample-shelf', label: '문서 보관함', x: 23, y: 45, labelSide: 'center', zoom: 'records_shelf.webp', actions: [{ id: 'inspect-e13-a', label: '재단 기록 열람' }, { id: 'inspect-e27-a', label: '보관 문서 대조' }] },
     { id: 'sample-cabinet', label: '행정 자료 보관 구역', x: 72, y: 60, labelSide: 'center', subview: 'admin' },
   ] },
   { id: 'office', name: '신기범 사무실', floor: '2층', image: 'bg_office_optimized.webp', hotspots: [
     { id: 'sample-drawer', label: '책상 서랍', x: 72, y: 65, labelSide: 'right', zoom: 'office_drawer.webp' },
-    { id: 'sample-pc', label: '컴퓨터 화면', x: 42, y: 30, labelSide: 'center', zoom: 'office_pc.webp', actions: [{ id: 'inspect-e20-a', label: '사무실 자료 조사' }] },
+    { id: 'sample-pc', label: '컴퓨터 화면', x: 42, y: 30, labelSide: 'center', zoom: 'office_pc.webp', actions: [{ id: 'inspect-e20-a', label: '사무실 자료 조사' }, { id: 'inspect-e26-a', label: '파일 기록 조회' }, { id: 'inspect-e29-a', label: '보존 자료 확인' }] },
   ] },
   { id: 'security', name: '보안 통제실', floor: '1층', image: 'bg_security.webp', hotspots: [
-    { id: 'sample-screen', label: '보안 기록 조회 단말', x: 81, y: 42, labelSide: 'center', zoom: 'security_monitor.webp', actions: [{ id: 'inspect-e21-a', label: '출입카드 기록 조사' }, { id: 'inspect-emergency-door-record', label: '비상문 기록 조회' }] },
+    { id: 'sample-screen', label: '보안 기록 조회 단말', x: 81, y: 42, labelSide: 'center', zoom: 'security_monitor.webp', actions: [{ id: 'inspect-e21-a', label: '출입카드 기록 조사' }, { id: 'inspect-emergency-door-record', label: '비상문 기록 조회' }, { id: 'inspect-e25-b', label: '통합 관제 기록 조회' }] },
     { id: 'sample-exit', label: '2층 북측 비상계단으로 이동', x: 50, y: 86, subview: 'exit', placement: 'navigation' },
   ] },
   { id: 'album', name: '옛 교실·졸업앨범실', floor: '1층', image: 'bg_albumroom.webp', hotspots: [

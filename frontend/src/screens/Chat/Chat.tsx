@@ -19,7 +19,7 @@ import { MAX_DRAFT, useChatStore } from '../../store/chatStore'
 import { useNoteStore } from '../../store/noteStore'
 import { api } from '../../api/client'
 import { ApiHttpError, SERVER_PRESENT_MAX } from '../../api/httpApi'
-import { investigateWithNpc, progressErrorText } from '../../api/progressApi'
+import { inspectLegacyEvidence, investigateWithNpc, listLegacyEvidence, progressErrorText } from '../../api/progressApi'
 import { NPC_ACTIONS } from '../../data/npcActions'
 
 import type { AvailableEvidence, Message } from '../../api/types'
@@ -112,6 +112,41 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
       setActionBusy(false)
     }
   }
+  // 레거시 증거: 인물·붙인 증거·보유 증거가 바뀔 때마다 서버에 받을 수 있는 증거를 묻는다(조건은 서버만 안다)
+  const [legacy, setLegacy] = useState<{ revision: number; ids: string[] } | null>(null)
+  const [legacyBusy, setLegacyBusy] = useState(false)
+  const foundCount = session?.foundEvidence.length ?? 0
+  const draftKey = draft.join(',')
+  useEffect(() => {
+    setLegacy(null)
+    if (!session || !npcId || session.phase !== 'INVESTIGATION') return
+    let alive = true
+    listLegacyEvidence(session.sessionId, npcId, draft)
+      .then((r) => {
+        if (!alive) return
+        setLegacy({ revision: r.revision, ids: r.items.map((i) => i.evidenceId) })
+        // 다른 인물을 고르면 서버 revision이 1 오르므로 화면 상태도 맞춘다
+        if (r.revision !== useGameStore.getState().session?.revision) void useGameStore.getState().refresh().catch(() => undefined)
+      })
+      .catch(() => { /* 조회 실패는 버튼만 숨긴다 */ })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.sessionId, session?.phase, npcId, draftKey, foundCount])
+  const takeLegacy = async (evidenceId: string) => {
+    if (!session || !legacy || legacyBusy) return
+    setLegacyBusy(true); setActionMsg(null)
+    try {
+      const r = await inspectLegacyEvidence(session.sessionId, evidenceId, legacy.revision, draft)
+      await useGameStore.getState().handleEvents(r.created ? [{ type: 'evidence_found', id: r.evidenceId }] : [])
+      setActionMsg(r.created ? '새 자료를 확보했습니다. 증거함에서 확인하세요.' : '이미 확보한 자료입니다.')
+    } catch (e) {
+      setActionMsg(progressErrorText(e))
+    } finally {
+      await useGameStore.getState().refresh().catch(() => undefined)
+      setLegacyBusy(false)
+    }
+  }
+
   // 열람 동의: 서버가 동의 가능하다고 하고, 아직 동의·거절하지 않았을 때만 띄운다. 거절은 이번 게임(세션) 동안 기억한다
   const refresh = useGameStore((s) => s.refresh)
   const [declinedSid, setDeclinedSid] = useState<string | null>(() => {
@@ -739,6 +774,12 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
                 {actionBusy ? '확인 중…' : '관련 자료 확인'}
               </button>
             )}
+            {legacy?.ids.map((id) => (
+              <button key={id} type="button" className="btn" onClick={() => void takeLegacy(id)} disabled={busy || legacyBusy}>
+                <FolderSearch size={16} />
+                {legacyBusy ? '확인 중…' : `자료 확보 · ${label(id)}`}
+              </button>
+            ))}
             {actionMsg && <p className={styles.actionMsg} role="status">{actionMsg}</p>}
 
             {/* 통합 화면에서는 노트·힌트를 A의 상단·오른쪽 칸에서 연다 */}

@@ -950,9 +950,42 @@ def run_npc_chat(
 
                 return proposal, result
 
-            # Always attempt natural-language generation first.
+            from crimescene.chat.npc_shared_evidence import (
+                build_public_evidence_retry_plan,
+            )
+
+            first_plan = contextual_plan
+
+            if (
+                evidence_dialogue is not None
+                and evidence_dialogue.comparison_only
+                and not claim_requirements
+                and resources is not None
+                and getattr(resources, "documents", ())
+            ):
+                first_plan = build_public_evidence_retry_plan(
+                    contextual_plan,
+                    state=state,
+                    character_id=character_id,
+                    comparison=evidence_dialogue,
+                    documents=resources.documents,
+                    evaluator=resources.evaluator,
+                    public_first=True,
+                )
+
+            public_first = first_plan is not contextual_plan
+
+            if public_first:
+                logging.getLogger(__name__).warning(
+                    "NPC_PUBLIC_POLICY_FIRST npc=%s",
+                    character_id,
+                )
+
             candidate, verified = generate_and_verify(
-                contextual_plan
+                first_plan,
+                history=(
+                    () if public_first else rag_result.history
+                ),
             )
 
             initial_candidate = candidate is not None
@@ -1073,6 +1106,7 @@ def run_npc_chat(
                 if (
                     evidence_dialogue is not None
                     and evidence_dialogue.evidence_ids == ("E01",)
+                    and not public_first
                     and not claim_requirements
                     and resources is not None
                 ):
@@ -1132,6 +1166,24 @@ def run_npc_chat(
                 or session_store.get_active_npc(state) != character_id
             ):
                 raise RuntimeError("NPC state changed")
+
+            if (
+                verified is None
+                and public_first
+                and not claim_requirements
+                and evidence_dialogue is not None
+                and evidence_dialogue.evidence_ids == ("E01",)
+            ):
+                from crimescene.chat.npc_shared_evidence import (
+                    build_public_schedule_readback,
+                )
+
+                verified = build_public_schedule_readback(
+                    first_plan,
+                )
+
+                if verified is not None:
+                    response_path = "PUBLIC_READBACK"
 
             if verified is None:
                 response_path = "REFUSAL"

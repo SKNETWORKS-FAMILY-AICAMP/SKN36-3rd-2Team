@@ -1066,6 +1066,15 @@ def run_case001_npc_dialogue_atomic(
             presented_evidence_ids=presented_evidence_ids,
         )
 
+    # Apply NPC unlocks only to an actual progression update.
+    # Read-only comparisons return before reaching this block.
+    if updated.revision > state.revision:
+        from crimescene.scenario.expanded_npc_unlock import (
+            apply_staged_npc_unlock,
+        )
+
+        updated = apply_staged_npc_unlock(updated)
+
     if stage_events is not None:
         updated = stage_events(updated)
 

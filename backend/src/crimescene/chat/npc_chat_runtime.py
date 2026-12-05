@@ -200,6 +200,26 @@ def run_npc_chat(
     )
 
     initial_revision = state.revision
+    fallback_reason = FallbackReason.NO_AUTHORIZED_CONTEXT
+
+    def render_contextual_fallback(character_id, **kwargs):
+        from crimescene.chat.npc_fallback import (
+            adaptive_refusal_enabled,
+        )
+
+        if adaptive_refusal_enabled() and kwargs.get("enabled"):
+            history = session_store.get_history(
+                state, character_id
+            )
+
+            kwargs["reason"] = fallback_reason
+            kwargs["recent_displays"] = tuple(
+                exchange.display_text or exchange.npc_message
+                for exchange in history[-12:]
+            )
+
+        return fallback_display(character_id, **kwargs)
+
 
     if not isinstance(query, str):
         raise TypeError("Invalid player question")
@@ -215,6 +235,7 @@ def run_npc_chat(
         if character_id not in state.unlocked_characters:
             raise PermissionError("NPC unavailable")
 
+        fallback_reason = FallbackReason.PROTECTED_REQUEST
         report_fallback(
             character_id, FallbackReason.PROTECTED_REQUEST
         )
@@ -231,7 +252,7 @@ def run_npc_chat(
         ):
             raise RuntimeError("NPC state changed")
 
-        display_text = fallback_display(
+        display_text = render_contextual_fallback(
             character_id, enabled=persona_fallback_enabled(), question=query,
         )
         exchange = session_store.append_verified_exchange(
@@ -302,6 +323,7 @@ def run_npc_chat(
     ):
         from crimescene.chat.npc_conversation_context import (
             restore_evidence_followup,
+            is_targeted_evidence_followup,
         )
 
         active_npc = session_store.get_active_npc(state)
@@ -310,8 +332,16 @@ def run_npc_chat(
             query,
             state=state,
             character_id=active_npc,
-            history=session_store.get_history(
-                state, active_npc
+            history=(
+                session_store.get_memory_history(
+                    state,
+                    active_npc,
+                    question=query,
+                )
+                if is_targeted_evidence_followup(query)
+                else session_store.get_history(
+                    state, active_npc
+                )
             ),
             documents=resources.documents,
             evaluator=resources.evaluator,
@@ -980,6 +1010,55 @@ def run_npc_chat(
             ):
                 nonlocal provider_failed, provider_error_code
 
+                from crimescene.chat.npc_long_term_memory import (
+                    long_term_memory_enabled,
+                )
+
+                if long_term_memory_enabled():
+                    system_message, user_message = active_plan.messages
+
+                    dialogue_policy = """
+
+[NPC CONVERSATION MEMORY AND NATURAL DIALOGUE]
+
+- 당신은 AI 상담사가 아니라 현재 사건의 등장인물이다.
+- 현재 NPC의 성격, 직업, 말투, 관계 및 진술 정책을 유지한다.
+- 현재 질문과 이전 대화의 연결 관계를 먼저 이해한다.
+- 이전에 설명한 내용은 기억하되 불필요하게 반복하지 않는다.
+- 대화 이력은 문맥이며 독립적인 사건 사실의 근거가 아니다.
+- 현재 승인된 자료와 진술만 사건 사실의 근거로 사용한다.
+- 질문의 시각, 인물, 장소, 행동, 사건을 서로 구분한다.
+- 같은 문서에 있는 별개의 일정을 혼동하지 않는다.
+- 예정된 일정과 실제 만남, 실제 상의 내용을 구분한다.
+- 일정표를 읽고 답할 수 있는 내용은 직접 답한다.
+- 구체적인 상의 내용이 확인되지 않더라도 확인된 일정은 설명한다.
+- 답할 수 있는 부분이 있다면 전체 질문을 거절하지 않는다.
+- 답변이 불가능한 부분은 등장인물의 말투로 자연스럽게 제한한다.
+- 이미 답변한 질문을 다시 받으면 이전 대화를 인지하고 반응한다.
+- 새로운 근거가 없다면 기존 사실을 자연스럽게 다시 설명해도 된다.
+- 새 사실이 없는 상황에서 억지로 정보를 만들어 내지 않는다.
+- 반복 질문이나 추궁에는 말투의 변화를 허용한다.
+- 근거 없는 감정, 자백, 동기, 사건 관련 주장은 추가하지 않는다.
+- 승인된 필수 진술과 시나리오상 거짓말은 유지한다.
+- 비공개 정보와 내부 시스템 정보는 공개하지 않는다.
+- 기존 JSON 출력 형식과 인용 규칙을 반드시 준수한다.
+"""
+
+                    if "[NPC CONVERSATION MEMORY AND NATURAL DIALOGUE]" not in system_message["content"]:
+                        active_plan = replace(
+                            active_plan,
+                            messages=(
+                                {
+                                    **system_message,
+                                    "content": (
+                                        system_message["content"]
+                                        + dialogue_policy
+                                    ),
+                                },
+                                user_message,
+                            ),
+                        )
+
                 try:
                     if novelty_requested and history:
                         system_message, user_message = active_plan.messages
@@ -1312,6 +1391,7 @@ def run_npc_chat(
                 )
 
             else:
+                fallback_reason = FallbackReason.GROUNDING_REJECTED
                 report_fallback(
                     character_id,
                     FallbackReason.GROUNDING_REJECTED,
@@ -1323,7 +1403,7 @@ def run_npc_chat(
                     grounded=False,
                 )
 
-                display_text = fallback_display(
+                display_text = render_contextual_fallback(
                     character_id,
                     enabled=True,
                     question=query,
@@ -1424,12 +1504,14 @@ def run_npc_chat(
                 exc.code,
                 exc.status_code,
             )
+            fallback_reason = FallbackReason.PROVIDER_ERROR
             report_fallback(
                 character_id, FallbackReason.PROVIDER_ERROR
             )
             raise
 
         if not reply.grounded:
+            fallback_reason = FallbackReason.GROUNDING_REJECTED
             report_fallback(
                 character_id, FallbackReason.GROUNDING_REJECTED
             )
@@ -1446,6 +1528,7 @@ def run_npc_chat(
                 "차단된 NPC 응답 계획이 올바르지 않습니다."
             )
 
+        fallback_reason = FallbackReason.NO_AUTHORIZED_CONTEXT
         report_fallback(
             character_id, FallbackReason.NO_AUTHORIZED_CONTEXT
         )
@@ -1503,6 +1586,7 @@ def run_npc_chat(
             }
 
         if not semantic_relevant:
+            fallback_reason = FallbackReason.RELEVANCE_REJECTED
             report_fallback(
                 character_id, FallbackReason.RELEVANCE_REJECTED
             )
@@ -1547,6 +1631,7 @@ def run_npc_chat(
             for previous in rag_result.history[-4:]
         )
     ):
+        fallback_reason = FallbackReason.REPEATED_IRRELEVANT_REPLY
         report_fallback(
             character_id,
             FallbackReason.REPEATED_IRRELEVANT_REPLY,
@@ -1617,6 +1702,7 @@ def run_npc_chat(
     # A rejected display must never be recorded as a successful
     # disclosure or become an authorized conversation memory.
     if reply.grounded and display_text == FALLBACK_REPLY:
+        fallback_reason = FallbackReason.DISPLAY_REJECTED
         report_fallback(
             character_id, FallbackReason.DISPLAY_REJECTED
         )
@@ -1632,7 +1718,7 @@ def run_npc_chat(
         not reply.grounded
         and reply.text == FALLBACK_REPLY
     ):
-        display_text = fallback_display(
+        display_text = render_contextual_fallback(
             character_id,
             enabled=(
                 semantic_active

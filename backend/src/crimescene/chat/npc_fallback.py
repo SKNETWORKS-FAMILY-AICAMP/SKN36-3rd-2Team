@@ -19,9 +19,52 @@ CONTEXT_ACKNOWLEDGEMENTS = (
 )
 
 
+
+
+REFUSAL_VARIANTS = {'C01': ('그 질문에 대해서는 더 드릴 말씀이 없습니다.', '지금 제가 말씀드릴 수 있는 범위는 여기까지입니다.', '그 부분은 쉽게 말씀드리기 어려운 문제군요.'),
+ 'C02': ('죄송하지만 그 질문에는 답하기 어렵습니다.', '그 부분은 조금 조심스럽네요.', '지금은 더 말씀드리기 어려워요.'),
+ 'C03': ('아, 그건 어떻게 말씀드려야 할지 모르겠네요.', '그 질문에는 선뜻 답하기 어렵습니다.', '죄송해요. 그 부분은 말씀드리기 곤란하네요.'),
+ 'C04': ('해당 질문에 대해서는 답변하기 어렵습니다.', '그 부분은 지금 설명드릴 수 없습니다.', '현재 말씀드릴 수 있는 내용은 제한적입니다.'),
+ 'C05': ('죄송하지만 그 이야기는 조금 조심스럽습니다.', '그 질문에는 지금 답해 드리기 어렵네요.', '그 부분은 더 말씀드리기 곤란합니다.'),
+ 'C06': ('그 질문에는 답변을 드리기 어렵습니다.', '지금은 그 부분까지 설명드릴 수 없습니다.', '그 이야기는 여기까지만 하겠습니다.'),
+ 'C07': ('아, 그건 좀 답하기 어려운데요.', '음, 그 부분은 뭐라고 말씀드리기 어렵네요.', '그 질문은 조금 곤란하네요.'),
+ 'C08': ('그 부분은 신중하게 말씀드려야 할 문제입니다.', '지금 그 질문에 답변하기는 어렵습니다.', '그 내용까지 말씀드리기는 곤란합니다.'),
+ 'C09': ('죄송합니다만, 그 질문에는 답변하기 어렵습니다.', '그 부분에 대해서는 말씀을 아끼겠습니다.', '지금은 더 설명드리기 어렵습니다.'),
+ 'C10': ('그 질문에는 답하지 않겠습니다.', '그 부분은 지금 말씀드릴 수 없습니다.', '그 내용은 여기까지만 하죠.')}
+
+REASON_VARIANTS = {'NO_AUTHORIZED_CONTEXT': {'C01': ('제가 확인해 드릴 수 있는 내용은 여기까지입니다.',),
+                           'C02': ('죄송하지만 지금은 그 부분을 설명하기 어렵네요.',),
+                           'C03': ('음, 그건 제가 정확히 말씀드리기 어렵겠네요.',),
+                           'C04': ('현재 확인할 수 있는 내용이 없습니다.',),
+                           'C05': ('그 부분은 제가 정확하게 답해 드리기 어려워요.',),
+                           'C06': ('확실하게 말씀드릴 수 있는 내용이 부족합니다.',),
+                           'C07': ('아, 그건 저도 뭐라고 답해야 할지 모르겠어요.',),
+                           'C08': ('그 부분은 섣불리 말씀드릴 수 없겠군요.',),
+                           'C09': ('죄송합니다만, 그 내용까지 설명하기는 어렵습니다.',),
+                           'C10': ('그 질문에 드릴 답은 지금 없습니다.',)},
+ 'RELEVANCE_REJECTED': {'C01': ('정확히 어느 부분을 묻는 것인지 말씀해 보시죠.',),
+                        'C02': ('어떤 이야기를 말씀하시는 건가요?',),
+                        'C03': ('아, 어떤 부분을 물으시는 건지 다시 말씀해 주실래요?',),
+                        'C04': ('질문을 조금 더 구체적으로 해 주십시오.',),
+                        'C05': ('어떤 부분이 궁금하신지 조금 더 말씀해 주세요.',),
+                        'C06': ('질문의 대상을 정확히 짚어 주시겠습니까?',),
+                        'C07': ('잠깐만요, 어떤 이야기 말씀하시는 거예요?',),
+                        'C08': ('어느 내용을 확인하려는 것인지 명확히 해 주시죠.',),
+                        'C09': ('실례지만 어떤 부분에 대한 질문인지 다시 말씀해 주시겠습니까?',),
+                        'C10': ('구체적으로 무엇을 묻는 겁니까?',)}}
+
 def contextual_refusals(character_id: str) -> frozenset[str]:
     refusal = natural_refusal(character_id)
-    return frozenset({refusal, *(f"{ack} {refusal}" for ack in CONTEXT_ACKNOWLEDGEMENTS)})
+    return frozenset({
+        refusal,
+        *(f"{ack} {refusal}" for ack in CONTEXT_ACKNOWLEDGEMENTS),
+        *REFUSAL_VARIANTS.get(character_id, ()),
+        *(
+            line
+            for pool in REASON_VARIANTS.values()
+            for line in pool.get(character_id, ())
+        ),
+    })
 
 
 class FallbackReason(StrEnum):
@@ -32,6 +75,48 @@ class FallbackReason(StrEnum):
     REPEATED_IRRELEVANT_REPLY = "REPEATED_IRRELEVANT_REPLY"
     DISPLAY_REJECTED = "DISPLAY_REJECTED"
     PROVIDER_ERROR = "PROVIDER_ERROR"
+
+
+
+def select_refusal_variant(
+    character_id: str,
+    *,
+    reason: FallbackReason,
+    recent_displays=(),
+) -> str:
+    """Choose a server-owned response without inventing case facts."""
+
+    if not isinstance(reason, FallbackReason):
+        raise TypeError("Invalid fallback reason")
+
+    if reason is FallbackReason.PROVIDER_ERROR:
+        return FALLBACK_REPLY
+
+    candidates = tuple(dict.fromkeys((
+        *REASON_VARIANTS.get(reason.value, {}).get(character_id, ()),
+        *REFUSAL_VARIANTS.get(character_id, ()),
+        natural_refusal(character_id),
+    )))
+
+    recent = tuple(recent_displays)[-12:]
+
+    # Prefer unused responses, then the least recently used response.
+    last_used = {
+        value: index
+        for index, value in enumerate(recent)
+        if isinstance(value, str)
+    }
+
+    return min(
+        candidates,
+        key=lambda value: last_used.get(value, -1),
+    )
+
+
+def adaptive_refusal_enabled() -> bool:
+    return os.getenv(
+        "CRIMESCENE_ENABLE_NPC_ADAPTIVE_REFUSAL", "false"
+    ).strip().lower() in {"1", "true", "yes"}
 
 
 def persona_fallback_enabled() -> bool:
@@ -57,7 +142,20 @@ def fallback_display(
     *,
     enabled: bool,
     question: str = "",
+    reason: FallbackReason | None = None,
+    recent_displays=(),
 ) -> str:
+    if (
+        enabled
+        and adaptive_refusal_enabled()
+        and reason is not None
+    ):
+        return select_refusal_variant(
+            character_id,
+            reason=reason,
+            recent_displays=recent_displays,
+        )
+
     if enabled:
         from crimescene.chat.npc_input_security import protected_request
 

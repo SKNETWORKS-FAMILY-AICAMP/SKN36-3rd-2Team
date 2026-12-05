@@ -1,4 +1,4 @@
-﻿import logging
+import logging
 from unittest.mock import Mock
 
 import pytest
@@ -40,9 +40,15 @@ def test_ten_distinct_fallbacks():
 
 
 @pytest.mark.parametrize("npc", NPC_IDS)
+@pytest.mark.parametrize("adaptive", [False, True])
 def test_independent_fallback_runtime(
-    environment, monkeypatch, caplog, npc
+    environment, monkeypatch, caplog, npc, adaptive
 ):
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_NPC_ADAPTIVE_REFUSAL",
+        "true" if adaptive else "false",
+    )
+
     monkeypatch.setenv(
         "CRIMESCENE_ENABLE_NPC_FALLBACK", "true"
     )
@@ -78,7 +84,18 @@ def test_independent_fallback_runtime(
             generate=generate,
         )
 
-    assert turn.display_text == natural_refusal(npc)
+    if adaptive:
+        from crimescene.chat.npc_fallback import (
+            FallbackReason,
+            select_refusal_variant,
+        )
+
+        assert turn.display_text == select_refusal_variant(
+            npc,
+            reason=FallbackReason.NO_AUTHORIZED_CONTEXT,
+        )
+    else:
+        assert turn.display_text == natural_refusal(npc)
     assert turn.reply.text == FALLBACK_REPLY
     assert not turn.reply.grounded
     assert turn.reply.source_ids == ()
@@ -87,6 +104,26 @@ def test_independent_fallback_runtime(
     assert "NO_AUTHORIZED_CONTEXT" in caplog.text
 
     generate.assert_not_called()
+
+    if adaptive:
+        second = runtime.run_npc_chat(
+            QUESTION,
+            state=state,
+            session_store=store,
+            resources=None,
+            generate=generate,
+        )
+
+        assert second.display_text != turn.display_text
+
+        history = store.get_history(state, npc)
+
+        assert len(history) == 2
+        assert history[0].display_text == turn.display_text
+        assert history[1].display_text == second.display_text
+
+        generate.assert_not_called()
+
 
 
 def test_provider_failure_preserves_http_error(

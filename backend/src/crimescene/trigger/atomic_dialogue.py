@@ -256,10 +256,12 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
         db_path: Path,
         *,
         max_exchanges_per_npc: int = 50,
+        retain_all_exchanges: bool = False,
     ) -> None:
         super().__init__(
             db_path,
             max_exchanges_per_npc=max_exchanges_per_npc,
+            retain_all_exchanges=retain_all_exchanges,
         )
 
         with self._connect() as db:
@@ -807,28 +809,29 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
             )
 
             # 3. NPC별 대화 기록 개수 제한
-            db.execute(
-                """
-                DELETE FROM npc_exchanges
-                WHERE session_id = ?
-                  AND character_id = ?
-                  AND id NOT IN (
-                    SELECT id
-                    FROM npc_exchanges
+            if not self._retain_all_exchanges:
+                db.execute(
+                    """
+                    DELETE FROM npc_exchanges
                     WHERE session_id = ?
                       AND character_id = ?
-                    ORDER BY id DESC
-                    LIMIT ?
-                  )
-                """,
-                (
-                    expected_state.session_id,
-                    turn.character_id,
-                    expected_state.session_id,
-                    turn.character_id,
-                    self._limit,
-                ),
-            )
+                      AND id NOT IN (
+                        SELECT id
+                        FROM npc_exchanges
+                        WHERE session_id = ?
+                          AND character_id = ?
+                        ORDER BY id DESC
+                        LIMIT ?
+                      )
+                    """,
+                    (
+                        expected_state.session_id,
+                        turn.character_id,
+                        expected_state.session_id,
+                        turn.character_id,
+                        self._limit,
+                    ),
+                )
 
             # 4. NPC 세션 revision 동기화
             db.execute(
@@ -891,9 +894,37 @@ class _StagedSessionRepository:
         session_id: str,
         character_id: str,
     ) -> tuple[NPCExchange, ...]:
+        if self._source.retains_all_exchanges:
+            selection = self._source.load_selection(session_id)
+
+            if selection is None:
+                return ()
+
+            return self._source.load_memory_history(
+                session_id,
+                character_id,
+                question="",
+                current_revision=selection[1],
+            )
+
         return self._source.load_history(
             session_id,
             character_id,
+        )
+
+    def load_memory_history(
+        self,
+        session_id: str,
+        character_id: str,
+        *,
+        question: str,
+        current_revision: int,
+    ) -> tuple[NPCExchange, ...]:
+        return self._source.load_memory_history(
+            session_id,
+            character_id,
+            question=question,
+            current_revision=current_revision,
         )
 
     def delete_session(

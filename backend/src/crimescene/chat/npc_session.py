@@ -336,6 +336,45 @@ class NPCSessionStore:
 
             return tuple(history) if history is not None else ()
 
+    def get_memory_history(
+        self,
+        state: GameState,
+        character_id: str,
+        *,
+        question: str,
+    ) -> tuple[NPCExchange, ...]:
+        self._validate_character(state, character_id)
+
+        if not isinstance(question, str):
+            raise TypeError("Question must be a string")
+
+        with self._lock:
+            if self._repository is not None:
+                selection = self._repository.load_selection(
+                    state.session_id
+                )
+
+                if selection is None:
+                    return ()
+
+                self._check_stored_revision(state, selection)
+
+                loader = getattr(
+                    self._repository,
+                    "load_memory_history",
+                    None,
+                )
+
+                if callable(loader):
+                    return loader(
+                        state.session_id,
+                        character_id,
+                        question=question,
+                        current_revision=state.revision,
+                    )
+
+            return self.get_history(state, character_id)
+
     def append_verified_exchange(
         self,
         state: GameState,

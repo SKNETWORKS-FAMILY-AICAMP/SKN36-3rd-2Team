@@ -310,13 +310,34 @@ def prepare_npc_chat_rag(
     search_question = question
     vector_query = None
 
+    from crimescene.chat.npc_long_term_memory import (
+        long_term_memory_enabled,
+    )
+
+    memory_history = None
+
+    if (
+        long_term_memory_enabled()
+        and state.content_version == "case001_1120"
+        and not smalltalk_only
+    ):
+        memory_history = session_store.get_memory_history(
+            state,
+            character_id,
+            question=question,
+        )
+
     if (
         use_memory_context
         and state.content_version == "case001_1120"
     ):
-        current_history = session_store.get_history(
-            state,
-            character_id,
+        current_history = (
+            memory_history
+            if memory_history is not None
+            else session_store.get_history(
+                state,
+                character_id,
+            )
         )
 
         expanded_question = build_memory_search_query(
@@ -553,9 +574,13 @@ def prepare_npc_chat_rag(
     # 10. 대화 이력 조회
     # --------------------------------------------------------
 
-    history = session_store.get_history(
-        state,
-        character_id,
+    history = (
+        memory_history
+        if memory_history is not None
+        else session_store.get_history(
+            state,
+            character_id,
+        )
     )
 
     if state.content_version == "case001_1120" and state.current_chapter == "CH01":

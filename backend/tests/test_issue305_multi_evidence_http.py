@@ -141,7 +141,12 @@ def test_reported_ch01_e11_e19_comparison(
     assert saved.flags == current.flags
     assert saved.evidence == current.evidence
     assert saved.disclosed_cards == current.disclosed_cards
-    assert len(seen) == 1
+    assert seen == ["두 자료에 대해 설명해 주세요."]
+
+    history = repository.load_history(sid, "C07")
+
+    assert len(history) == 1
+    assert history[0].user_message == "두 자료에 대해 설명해 주세요."
 
 
 @pytest.fixture
@@ -257,9 +262,20 @@ def test_pair_commits_one_dialogue(pair_runtime):
     assert saved.presented["C01"] == ["E01", "E02"]
     assert len(calls) == 1
 
-    assert "Check their relationship" in calls[0]
+    from crimescene.api.app import ChatRequest
 
-    assert len(repository.load_history(sid, "C01")) == 1
+    expected_question = ChatRequest(
+        question="Compare these records",
+        evidenceIds=["E01", "E02"],
+        note="Check their relationship",
+    ).dialogue_question
+
+    assert calls[0] == expected_question
+
+    history = repository.load_history(sid, "C01")
+
+    assert len(history) == 1
+    assert history[0].user_message == expected_question
 
     events = response.json()["game"]["events"]
 
@@ -382,10 +398,14 @@ def test_unrelated_pair_comparison_without_presentation(
     assert response.status_code == 200, response.text
     assert repository.load_state(sid).presented == {}
     assert len(calls) == 1
-    assert "각각 설명해 주세요" in calls[0]
-    assert "한쪽만 설명할 수 있으면" in calls[0]
-    assert "Test E01" in calls[0] and "Test E02" in calls[0]
-    assert len(repository.load_history(sid, "C01")) == 1
+    # Evidence IDs are carried by EvidenceDialogueContext,
+    # not injected into the player's stored question.
+    assert calls[0] == "Compare these records"
+
+    history = repository.load_history(sid, "C01")
+
+    assert len(history) == 1
+    assert history[0].user_message == "Compare these records"
 
     assert not any(
         event["type"] == "EVIDENCE_PRESENTED"

@@ -6,7 +6,11 @@ from dataclasses import dataclass
 
 from crimescene.chat.npc_chat_runtime import NPCChatTurn, run_npc_chat
 from crimescene.chat.npc_rag_service import NPCRAGResources
-from crimescene.chat.npc_session import NPCSessionStore
+from crimescene.chat.npc_session import (
+    MAX_MESSAGE_LENGTH,
+    NPCSessionStore,
+)
+from crimescene.scenario.acquisition_policy import AcquisitionPolicy
 from crimescene.scenario.e30_contact import (
     contact_pair_recipients,
 )
@@ -42,6 +46,7 @@ def build_case001_recipients(
     npc_cards: Iterable[Mapping[str, object]],
     evidence_rules: Mapping[str, EvidenceRule],
     presentation_stage_rules: tuple[PresentationStageRule, ...] = (),
+    approved_acquisition_routes: Mapping[str, AcquisitionPolicy] | None = None,
 ) -> dict[str, frozenset[str]]:
     """실제 지식 카드와 접근 정책에 명시된 증거 제시 대상만 허용한다.
 
@@ -116,6 +121,32 @@ def build_case001_recipients(
         ):
             recipients["E01"].add("C01")
 
+    # The published acquisition policy is independent of NPC knowledge.
+    # Authorize only the reviewed legacy E04 presentation dependency.
+    # This grants neither E04 itself nor any private knowledge card.
+    if approved_acquisition_routes is not None:
+        if not isinstance(approved_acquisition_routes, Mapping):
+            raise TypeError("Approved acquisition routes must be a mapping")
+
+        acquisition = approved_acquisition_routes.get("E04")
+
+        if (
+            isinstance(acquisition, AcquisitionPolicy)
+            and acquisition.evidence_id == "E04"
+            and len(acquisition.routes) == 1
+            and {"E01", "E04"}.issubset(evidence_rules)
+        ):
+            route = acquisition.routes[0]
+
+            if (
+                route.route_id == "E04-LEGACY"
+                and route.chapter == "CH01"
+                and route.action_flag == "ACT_LEGACY_E04_INSPECTED"
+                and route.policy.required_character == "C04"
+                and route.policy.required_presentations == ["C04:E01"]
+            ):
+                recipients["E01"].add("C04")
+
     return {
         evidence_id: frozenset(npc_ids) for evidence_id, npc_ids in recipients.items()
     }
@@ -132,10 +163,12 @@ def run_case001_npc_dialogue(
     presented_evidence_id: str | None = None,
     presented_evidence_ids: tuple[str, ...] = (),
     comparison_evidence_ids: tuple[str, ...] = (),
+    player_question: str | None = None,
     expected_character_id: str | None = None,
     contact_route_approved: bool = False,
     flag_config: Case001UnlockRules | None = None,
     presentation_stage_rules: tuple[PresentationStageRule, ...] = (),
+    approved_acquisition_routes: Mapping[str, AcquisitionPolicy] | None = None,
 ) -> Case001DialogueResult:
     """증거 제시 → 승인된 트리거 → 기존 보안 RAG → 실제 인용 카드 기록.
 
@@ -164,6 +197,37 @@ def run_case001_npc_dialogue(
         and active_npc != expected_character_id
     ):
         raise PermissionError("NPC selection changed")
+
+    dialogue_question = question
+
+    if player_question is not None:
+        selected_ids = (
+            comparison_evidence_ids
+            or presented_evidence_ids
+            or (
+                (presented_evidence_id,)
+                if presented_evidence_id is not None
+                else ()
+            )
+        )
+
+        if (
+            state.content_version != "case001_1120"
+            or not selected_ids
+            or set(selected_ids).intersection(
+                {"E26", "E27", "E29", "E30"}
+            )
+        ):
+            raise PermissionError("Invalid player question context")
+
+        if (
+            not isinstance(player_question, str)
+            or not player_question.strip()
+            or len(player_question.strip()) > MAX_MESSAGE_LENGTH
+        ):
+            raise ValueError("Invalid player question")
+
+        dialogue_question = player_question
 
     if comparison_evidence_ids:
         from crimescene.chat.npc_evidence_dialogue import (
@@ -203,7 +267,7 @@ def run_case001_npc_dialogue(
         comparison.validate(state, active_npc)
 
         turn = run_npc_chat(
-            question,
+            dialogue_question,
             state=state,
             session_store=session_store,
             resources=resources,
@@ -230,6 +294,16 @@ def run_case001_npc_dialogue(
                 state.content_version == "case001_1120"
                 and presented_evidence_id == "E01"
                 and presentation_stage_rules
+            )
+            else {}
+        ),
+        **(
+            {"approved_acquisition_routes": approved_acquisition_routes}
+            if (
+                state.content_version == "case001_1120"
+                and state.current_chapter == "CH01"
+                and presented_evidence_id == "E01"
+                and approved_acquisition_routes is not None
             )
             else {}
         ),
@@ -313,7 +387,7 @@ def run_case001_npc_dialogue(
         )
 
     turn = run_npc_chat(
-        question,
+        dialogue_question,
         state=event.state,
         session_store=session_store,
         resources=resources,

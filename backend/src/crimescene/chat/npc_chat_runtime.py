@@ -58,7 +58,10 @@ from crimescene.chat.npc_pressure_dialogue import (
     is_generic_pressure_question,
     pressure_dialogue_enabled,
 )
-from crimescene.chat.npc_question_normalization import RELATION_QUESTION
+from crimescene.chat.npc_question_normalization import (
+    RELATION_QUESTION,
+    normalize_npc_question,
+)
 from crimescene.chat.npc_rag_service import (
     NPCRAGResources,
     prepare_npc_chat_rag,
@@ -841,6 +844,12 @@ def run_npc_chat(
                 if response.source_id in approved_ids
             )
 
+            relationship_claim_turn = (
+                not evidence_turn
+                and bool(claim_requirements)
+                and normalize_npc_question(query) == RELATION_QUESTION
+            )
+
             if claim_requirements:
                 required_sources = [
                     {
@@ -882,9 +891,34 @@ def run_npc_chat(
                     ),
                 )
 
+            if relationship_claim_turn:
+                system, user = contextual_plan.messages
+
+                contextual_plan = replace(
+                    contextual_plan,
+                    messages=(
+                        {
+                            **system,
+                            "content": system["content"] + (
+                                "\n\n[RELATIONSHIP ANSWER]\n"
+                                "질문의 대상은 NPC와 신기범 사이의 관계다.\n"
+                                "승인 진술에서 확인된 관계를 먼저 답한다.\n"
+                                "업무, 동창, 과거 역할 등의 주체를 구분한다.\n"
+                                "자신의 직책을 피해자의 직책처럼 설명하지 않는다.\n"
+                                "관계가 명확하지 않다면 승인된 접점만 설명한다.\n"
+                                "개인적인 친밀도나 감정을 추측하지 않는다.\n"
+                                "내부 근거 부족이나 승인 정책을 말하지 않는다."
+                            ),
+                        },
+                        user,
+                    ),
+                )
+
             provider_failed = False
 
-            def generate_and_verify(active_plan):
+            def generate_and_verify(
+                active_plan, *, history=rag_result.history
+            ):
                 nonlocal provider_failed
 
                 try:
@@ -901,7 +935,7 @@ def run_npc_chat(
                 result = verify_synthesis(
                     active_plan,
                     proposal,
-                    history=rag_result.history,
+                    history=history,
                     current_revision=state.revision,
                     **(
                         {"allow_partial": True}
@@ -921,6 +955,12 @@ def run_npc_chat(
                 contextual_plan
             )
 
+            initial_candidate = candidate is not None
+            retry_attempted = False
+            response_path = (
+                "GENERATED" if verified is not None else "UNVERIFIED"
+            )
+
             if (
                 state.revision != initial_revision
                 or session_store.get_active_npc(state)
@@ -937,7 +977,8 @@ def run_npc_chat(
             ).get("requested_date")
 
             relationship_question = (
-                payload.get("player_question") == RELATION_QUESTION
+                not evidence_turn
+                and normalize_npc_question(query) == RELATION_QUESTION
             )
 
             comparison_question = (
@@ -1002,6 +1043,8 @@ def run_npc_chat(
                 and targeted_retry
                 and not provider_failed
             ):
+                retry_attempted = True
+
                 logging.getLogger(__name__).warning(
                     "NPC_GROUNDING_TARGETED_RETRY candidate=%s",
                     candidate is not None,
@@ -1025,7 +1068,56 @@ def run_npc_chat(
                     ),
                 )
 
-                _, verified = generate_and_verify(retry_plan)
+                # Keep mandatory story claims on their existing path.
+                # Retry ordinary E01 discussion using public documents only.
+                if (
+                    evidence_dialogue is not None
+                    and evidence_dialogue.evidence_ids == ("E01",)
+                    and not claim_requirements
+                    and resources is not None
+                ):
+                    from crimescene.chat.npc_shared_evidence import (
+                        build_public_evidence_retry_plan,
+                    )
+
+                    retry_plan = build_public_evidence_retry_plan(
+                        retry_plan,
+                        state=state,
+                        character_id=character_id,
+                        comparison=evidence_dialogue,
+                        documents=resources.documents,
+                        evaluator=resources.evaluator,
+                    )
+
+                if relationship_claim_turn:
+                    from crimescene.chat.npc_approved_responses import (
+                        build_relationship_retry_plan,
+                    )
+
+                    retry_plan = build_relationship_retry_plan(
+                        retry_plan,
+                        claim_requirements,
+                    )
+
+                # The retry plan may intentionally omit conversation
+                # history. Apply the same boundary to semantic validation.
+                retry_payload = json.loads(
+                    retry_plan.messages[1]["content"]
+                )
+
+                retry_history = (
+                    rag_result.history
+                    if "conversation_history" in retry_payload
+                    else ()
+                )
+
+                candidate, verified = generate_and_verify(
+                    retry_plan,
+                    history=retry_history,
+                )
+
+                if verified is not None:
+                    response_path = "GENERATED_RETRY"
 
             # Verbatim approved speech is a last-resort fallback.
             if verified is None and approved_fallback is not None:
@@ -1033,12 +1125,25 @@ def run_npc_chat(
                     "NPC_APPROVED_CLAIM_FALLBACK"
                 )
                 verified = approved_fallback
+                response_path = "APPROVED_FALLBACK"
 
             if (
                 state.revision != initial_revision
                 or session_store.get_active_npc(state) != character_id
             ):
                 raise RuntimeError("NPC state changed")
+
+            if verified is None:
+                response_path = "REFUSAL"
+
+            logging.getLogger(__name__).warning(
+                "NPC_GENERATIVE_PATH path=%s initial_candidate=%s "
+                "retry_attempted=%s provider_failed=%s",
+                response_path,
+                initial_candidate,
+                retry_attempted,
+                provider_failed,
+            )
 
             logging.getLogger(__name__).warning(
                 "NPC_GENERATIVE_RESULT candidate=%s verified=%s",

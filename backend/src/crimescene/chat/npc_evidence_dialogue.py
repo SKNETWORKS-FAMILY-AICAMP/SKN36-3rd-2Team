@@ -224,6 +224,12 @@ def build_evidence_dialogue_prompt(
             "Explain relevant facts from the shared public document.\n"
             "Distinguish document facts from personal knowledge.\n"
             "Use only currently authorized sources.\n"
+            "플레이어가 보여 준 문서는 NPC도 함께 읽을 수 있다.\n"
+            "직접 경험하지 않은 사실도 문서의 기록으로 설명할 수 있다.\n"
+            "개인적 기억이 없다는 이유로 공개 문서 설명을 거절하지 않는다.\n"
+            "일정을 아느냐는 질문에는 관련된 기록부터 설명한다.\n"
+            "예정된 일정과 실제 발생한 행동을 구분한다.\n"
+            "확인할 수 없는 부분만 모른다고 답한다.\n"
             "Do not infer guilt, confession or hidden facts.\n"
             "Answer supported parts without inventing missing facts."
         )
@@ -314,6 +320,9 @@ def build_evidence_dialogue_prompt(
         "Explain relevant facts from currently authorized sources.",
         "Distinguish document facts from personal experience.",
         "Answer supported parts even if other facts are unavailable.",
+        "공개 자료는 NPC 개인의 사전 지식이 없어도 설명할 수 있다.",
+        "자료에 기록된 예정 사항과 실제 경험을 구분한다.",
+        "질문에 관련된 공개 사실부터 자연스럽게 답한다.",
         "이전 진술은 현재 승인 원문으로 재검증된 기록만 참고한다.",
         "증거 제시만으로 자백, 거짓말, 모순 또는 유죄를 추정하지 않는다.",
         "증거 제시 이력은 새로운 정보 공개 권한이 아니다.",

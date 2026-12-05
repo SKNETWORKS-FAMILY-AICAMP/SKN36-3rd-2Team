@@ -351,3 +351,108 @@ def approved_response_fallback(
     # No model-created text is exempted from semantic verification.
     # Only verbatim speech from the independently approved release is accepted.
     return VerifiedSynthesis(candidate) if candidate is not None else None
+
+
+def build_relationship_retry_plan(
+    plan: NPCReplyPlan,
+    claim_requirements: tuple[tuple[str, str, bool], ...],
+) -> NPCReplyPlan:
+    """Retry a direct relationship question with existing approved claims."""
+
+    from dataclasses import replace
+    from crimescene.retriever.npc_output_guard import (
+        _is_plan_bound_to_context,
+    )
+
+    if not isinstance(plan, NPCReplyPlan):
+        raise TypeError("NPCReplyPlan required")
+
+    context = plan.authorized_context
+
+    if (
+        not claim_requirements
+        or context is None
+        or not _is_plan_bound_to_context(plan, context)
+    ):
+        return plan
+
+    system, user = plan.messages
+    original = json.loads(user["content"])
+
+    if normalize_npc_question(
+        original["player_question"]
+    ) != RELATION_QUESTION:
+        return plan
+
+    required_ids = {
+        source_id
+        for source_id, _, _ in claim_requirements
+    }
+
+    if len(required_ids) != len(claim_requirements):
+        return plan
+
+    items = []
+
+    for source_id, speech, mandatory in claim_requirements:
+        matches = [
+            item
+            for item in context.items
+            if (
+                item.source_id == source_id
+                and item.content == speech
+                and item.truth_status == "character_claim"
+            )
+        ]
+
+        if len(matches) != 1:
+            return plan
+
+        items.append(matches[0])
+
+    narrowed = AuthorizedMultisourceContext(
+        items=tuple(items),
+        text=_render_context(items),
+    )
+
+    payload = {
+        "player_question": original["player_question"],
+        "verified_context": narrowed.text,
+    }
+
+    if "game_time" in original:
+        payload["game_time"] = original["game_time"]
+
+    result = replace(
+        plan,
+        messages=(
+            {
+                **system,
+                "content": system["content"] + (
+                    "\n\n[RELATIONSHIP RETRY]\n"
+                    "피해자와의 관계를 먼저 설명한다.\n"
+                    "직책과 피해자와의 관계를 혼동하지 않는다.\n"
+                    "승인 진술에 명시된 관계만 사용한다.\n"
+                    "정확한 관계가 명시되지 않았다면 실제로 "
+                    "확인 가능한 역할이나 접점만 설명한다.\n"
+                    "친밀도, 감정, 과거 만남을 만들어내지 않는다.\n"
+                    "내부 근거나 정책의 존재를 설명하지 않는다.\n"
+                    "자연스러운 1인칭으로 답한다."
+                ),
+            },
+            {
+                **user,
+                "content": json.dumps(
+                    payload,
+                    ensure_ascii=False,
+                ),
+            },
+        ),
+        source_ids=tuple(item.source_id for item in items),
+        authorized_context=narrowed,
+    )
+
+    if not _is_plan_bound_to_context(result, narrowed):
+        raise RuntimeError("Relationship retry binding mismatch")
+
+    return result

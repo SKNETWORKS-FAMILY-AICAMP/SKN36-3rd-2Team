@@ -35,7 +35,10 @@ from crimescene.chat.npc_generative_storage import (
     pack_verified_display,
     signing_key_configured,
 )
-from crimescene.chat.npc_generative_synthesis import propose_synthesis
+from crimescene.chat.npc_generative_synthesis import (
+    propose_synthesis,
+    generate_character_verdict,
+)
 from crimescene.chat.npc_generative_validator import verify_synthesis
 from crimescene.chat.npc_history_context import (
     build_contextual_npc_reply_plan,
@@ -938,6 +941,12 @@ def run_npc_chat(
                     history=history,
                     current_revision=state.revision,
                     **(
+                        {"generate": generate_character_verdict}
+                        if "[CHARACTER EVIDENCE DIALOGUE V4]"
+                        in active_plan.messages[0]["content"]
+                        else {}
+                    ),
+                    **(
                         {"allow_partial": True}
                         if partial_policy and not claim_requirements
                         else {}
@@ -951,41 +960,42 @@ def run_npc_chat(
                 return proposal, result
 
             from crimescene.chat.npc_shared_evidence import (
-                build_public_evidence_retry_plan,
+                build_character_evidence_plan,
             )
 
             first_plan = contextual_plan
 
             if (
                 evidence_dialogue is not None
-                and evidence_dialogue.comparison_only
-                and not claim_requirements
                 and resources is not None
                 and getattr(resources, "documents", ())
             ):
-                first_plan = build_public_evidence_retry_plan(
+                persona = getattr(
+                    resources, "personas", {},
+                ).get(character_id)
+
+                first_plan = build_character_evidence_plan(
                     contextual_plan,
                     state=state,
                     character_id=character_id,
                     comparison=evidence_dialogue,
                     documents=resources.documents,
                     evaluator=resources.evaluator,
-                    public_first=True,
+                    persona=persona,
+                    emotion=emotion,
+                    claim_requirements=claim_requirements,
                 )
 
-            public_first = first_plan is not contextual_plan
+            character_dialogue = first_plan is not contextual_plan
 
-            if public_first:
+            if character_dialogue:
                 logging.getLogger(__name__).warning(
-                    "NPC_PUBLIC_POLICY_FIRST npc=%s",
+                    "NPC_CHARACTER_DIALOGUE_FIRST npc=%s",
                     character_id,
                 )
 
             candidate, verified = generate_and_verify(
-                first_plan,
-                history=(
-                    () if public_first else rag_result.history
-                ),
+                first_plan
             )
 
             initial_candidate = candidate is not None
@@ -1083,10 +1093,10 @@ def run_npc_chat(
                     candidate is not None,
                 )
 
-                system_message, user_message = contextual_plan.messages
+                system_message, user_message = first_plan.messages
 
                 retry_plan = replace(
-                    contextual_plan,
+                    first_plan,
                     messages=(
                         {
                             **system_message,
@@ -1100,28 +1110,6 @@ def run_npc_chat(
                         user_message,
                     ),
                 )
-
-                # Keep mandatory story claims on their existing path.
-                # Retry ordinary E01 discussion using public documents only.
-                if (
-                    evidence_dialogue is not None
-                    and evidence_dialogue.evidence_ids == ("E01",)
-                    and not public_first
-                    and not claim_requirements
-                    and resources is not None
-                ):
-                    from crimescene.chat.npc_shared_evidence import (
-                        build_public_evidence_retry_plan,
-                    )
-
-                    retry_plan = build_public_evidence_retry_plan(
-                        retry_plan,
-                        state=state,
-                        character_id=character_id,
-                        comparison=evidence_dialogue,
-                        documents=resources.documents,
-                        evaluator=resources.evaluator,
-                    )
 
                 if relationship_claim_turn:
                     from crimescene.chat.npc_approved_responses import (
@@ -1166,24 +1154,6 @@ def run_npc_chat(
                 or session_store.get_active_npc(state) != character_id
             ):
                 raise RuntimeError("NPC state changed")
-
-            if (
-                verified is None
-                and public_first
-                and not claim_requirements
-                and evidence_dialogue is not None
-                and evidence_dialogue.evidence_ids == ("E01",)
-            ):
-                from crimescene.chat.npc_shared_evidence import (
-                    build_public_schedule_readback,
-                )
-
-                verified = build_public_schedule_readback(
-                    first_plan,
-                )
-
-                if verified is not None:
-                    response_path = "PUBLIC_READBACK"
 
             if verified is None:
                 response_path = "REFUSAL"

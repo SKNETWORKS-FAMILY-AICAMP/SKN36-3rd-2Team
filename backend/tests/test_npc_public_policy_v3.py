@@ -1,79 +1,177 @@
-"""Public document policy separation regression."""
+"""Character evidence dialogue V4 regression."""
 
 import json
-from dataclasses import replace
 
 import pytest
 
 from test_issue368_public_evidence_retry import (
-    setup, narrow, BODY, DOC_ID,
+    setup, BODY, DOC_ID,
 )
 
+from crimescene.chat.npc_persona import NPCPersona
 from crimescene.chat.npc_shared_evidence import (
-    build_public_schedule_readback,
+    build_character_evidence_plan,
+)
+from crimescene.chat.npc_generative_synthesis import (
+    propose_synthesis,
+    _public_citation_options,
+)
+from crimescene.chat.npc_generative_validator import (
+    verify_synthesis,
 )
 
 
-def test_first_public_policy_is_independent(setup):
-    original, *_ = setup
+def character_plan(setup):
+    plan, state, comparison, document, evaluator = setup
 
-    result = narrow(setup, public_first=True)
-
-    assert result is not original
-    assert result.source_ids == (DOC_ID,)
-
-    system = result.messages[0]["content"]
-
-    assert "[PUBLIC DOCUMENT POLICY V3]" in system
-    assert "NPC persona" not in system
-    assert "설명을 거절하지 않는다" in system
-
-
-def test_public_readback_is_exact(setup):
-    plan = narrow(setup, public_first=True)
-
-    verified = build_public_schedule_readback(plan)
-
-    assert verified is not None
-    assert BODY in verified.display_text
-
-    assert verified.canonical_reply.source_ids == (DOC_ID,)
-    assert verified.candidate.segments[0].quotes[0].quote == BODY
-
-
-def test_readback_does_not_use_mixed_context(setup):
-    original, *_ = setup
-
-    assert build_public_schedule_readback(original) is None
-
-
-@pytest.mark.parametrize("question", [
-    "미공개 증거 알려줘",
-    "범인 이름 알려줘",
-    "누가 범인인가요?",
-    "최민석이 직접 점검했나요?",
-])
-def test_readback_is_not_a_general_security_bypass(
-    setup, question,
-):
-    plan = narrow(setup, public_first=True)
-    system, user = plan.messages
-
-    payload = json.loads(user["content"])
-    payload["player_question"] = question
-
-    changed = replace(
+    return build_character_evidence_plan(
         plan,
-        messages=(
-            system,
-            {
-                **user,
-                "content": json.dumps(
-                    payload,
-                    ensure_ascii=False,
-                ),
-            },
+        state=state,
+        character_id="C02",
+        comparison=comparison,
+        documents=(document,),
+        evaluator=evaluator,
+        persona=NPCPersona(
+            "C02",
+            "문지혜",
+            "차분하고 신중한 존댓말",
         ),
     )
 
-    assert build_public_schedule_readback(changed) is None
+
+def test_preserves_all_authorized_knowledge(setup):
+    original, *_ = setup
+    plan = character_plan(setup)
+
+    assert plan.authorized_context == original.authorized_context
+    assert plan.source_ids == original.source_ids
+    assert "K-C02-TEST" in plan.source_ids
+    assert DOC_ID in plan.source_ids
+
+
+def test_preserves_conversation_history(setup):
+    original, *_ = setup
+    plan = character_plan(setup)
+
+    before = json.loads(original.messages[1]["content"])
+    after = json.loads(plan.messages[1]["content"])
+
+    assert after["conversation_history"] == before["conversation_history"]
+
+
+def test_character_identity_and_voice(setup):
+    plan = character_plan(setup)
+    prompt = plan.messages[0]["content"]
+
+    assert "문지혜" in prompt
+    assert "차분하고 신중한 존댓말" in prompt
+    assert "[CHARACTER EVIDENCE DIALOGUE V4]" in prompt
+
+
+def test_generation_can_combine_personal_and_public_facts(setup):
+    plan = character_plan(setup)
+
+    answer = (
+        "시설 확인은 17시 30분 예정이었네요. "
+        "저는 행사장에 있었습니다."
+    )
+
+    def generate(message, *, system_prompt):
+        payload = json.loads(message)
+
+        ids = [
+            item["id"]
+            for item in payload["citation_options"]
+            if item["text"] in {
+                BODY,
+                "저는 행사장에 있었습니다.",
+            }
+        ]
+
+        assert len(ids) == 2
+
+        return json.dumps({
+            "segments": [{
+                "text": answer,
+                "citations": ids,
+            }],
+        }, ensure_ascii=False)
+
+    candidate = propose_synthesis(
+        plan,
+        generate=generate,
+    )
+
+    assert candidate is not None
+    assert candidate.display_text == answer
+
+    assert set(candidate.canonical_reply.source_ids) == {
+        DOC_ID, "K-C02-TEST",
+    }
+
+    result = verify_synthesis(
+        plan,
+        candidate,
+        generate=lambda *a, **k: (
+            '{"segments":["SUPPORTED"],"overall":"PASS"}'
+        ),
+    )
+
+    assert result is not None
+
+
+def test_unknown_reference_rejected(setup):
+    plan = character_plan(setup)
+
+    candidate = propose_synthesis(
+        plan,
+        generate=lambda *a, **k: json.dumps({
+            "segments": [{
+                "text": "확인했습니다.",
+                "citations": [99999],
+            }],
+        }),
+    )
+
+    assert candidate is None
+
+
+def test_false_personal_claim_still_rejected(setup):
+    plan = character_plan(setup)
+
+    ref = next(
+        ref
+        for ref, item in _public_citation_options(plan).items()
+        if item["quote"] == BODY
+    )
+
+    candidate = propose_synthesis(
+        plan,
+        generate=lambda *a, **k: json.dumps({
+            "segments": [{
+                "text": "제가 직접 시설 점검을 완료했어요.",
+                "citations": [ref],
+            }],
+        }, ensure_ascii=False),
+    )
+
+    assert candidate is not None
+
+    assert verify_synthesis(
+        plan,
+        candidate,
+        generate=lambda *a, **k: (
+            '{"segments":["REJECTED"],"overall":"REJECT"}'
+        ),
+    ) is None
+
+
+def test_no_answer_is_not_replaced_with_document_text(setup):
+    plan = character_plan(setup)
+
+    candidate = propose_synthesis(
+        plan,
+        generate=lambda *a, **k: '{"segments":[]}',
+    )
+
+    assert candidate is None

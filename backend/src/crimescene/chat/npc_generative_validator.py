@@ -232,6 +232,7 @@ def _build_validation_payload(
     candidate: SynthesisCandidate,
     history: Sequence[NPCExchange],
     current_revision: int,
+    history_binding: tuple[str, str] | None = None,
 ) -> dict | None:
 
     context = plan.authorized_context
@@ -356,6 +357,7 @@ def _build_validation_payload(
         verified = _revalidate_previous_reply(
             exchange,
             context,
+            history_binding=history_binding,
         )
 
         if verified is not None:
@@ -454,6 +456,7 @@ def verify_synthesis(
     current_revision: int = 0,
     generate: Callable[..., str] | None = None,
     allow_partial: bool = False,
+    history_binding: tuple[str, str] | None = None,
     claim_requirements: tuple[tuple[str, str, bool], ...] = (),
 ) -> VerifiedSynthesis | None:
 
@@ -488,6 +491,7 @@ def verify_synthesis(
         candidate,
         history,
         current_revision,
+        history_binding,
     )
 
     if payload is None:
@@ -501,6 +505,7 @@ def verify_synthesis(
                 )
                 if single is not None and _build_validation_payload(
                     plan, single, history, current_revision,
+                    history_binding,
                 ) is not None:
                     retained.append(entry)
             if retained and len(retained) < len(entries):
@@ -511,6 +516,7 @@ def verify_synthesis(
                     return verify_synthesis(
                         plan, partial, history=history,
                         current_revision=current_revision, generate=generate,
+                        history_binding=history_binding,
                         allow_partial=False,
                     )
         return None
@@ -691,6 +697,7 @@ JSON 객체 하나만 반환한다.
                         history=history,
                         current_revision=current_revision,
                         generate=provider,
+                        history_binding=history_binding,
                         allow_partial=False,
                     )
 

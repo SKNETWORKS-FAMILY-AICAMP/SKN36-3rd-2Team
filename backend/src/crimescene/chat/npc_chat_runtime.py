@@ -291,6 +291,34 @@ def run_npc_chat(
             evidence_dialogue.validate(state, active_npc)
             evidence_turn = True
 
+    if (
+        not evidence_turn
+        and semantic_state_allowed(state)
+        and generative_enabled(state.session_id)
+        and resources is not None
+        and getattr(resources, "documents", ())
+    ):
+        from crimescene.chat.npc_conversation_context import (
+            restore_evidence_followup,
+        )
+
+        active_npc = session_store.get_active_npc(state)
+
+        recovered = restore_evidence_followup(
+            query,
+            state=state,
+            character_id=active_npc,
+            history=session_store.get_history(
+                state, active_npc
+            ),
+            documents=resources.documents,
+            evaluator=resources.evaluator,
+        )
+
+        if recovered is not None:
+            evidence_dialogue = recovered
+            evidence_turn = True
+
     social_intent = (
         None
         if evidence_turn
@@ -694,7 +722,13 @@ def run_npc_chat(
             rag_result.history,
             current_revision=state.revision,
             **(
-                {"generative_history": True}
+                {
+                    "generative_history": True,
+                    "history_binding": (
+                        state.session_id,
+                        character_id,
+                    ),
+                }
                 if generative_active else {}
             ),
         )
@@ -940,6 +974,10 @@ def run_npc_chat(
                     proposal,
                     history=history,
                     current_revision=state.revision,
+                    history_binding=(
+                        state.session_id,
+                        character_id,
+                    ),
                     **(
                         {"generate": generate_character_verdict}
                         if "[CHARACTER EVIDENCE DIALOGUE V4]"

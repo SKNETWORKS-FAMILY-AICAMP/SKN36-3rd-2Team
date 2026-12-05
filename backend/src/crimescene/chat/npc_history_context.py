@@ -173,6 +173,20 @@ def build_contextual_npc_reply_plan(
             else history
         )
 
+    if generative_history:
+        from crimescene.chat.npc_long_term_memory import (
+            long_term_memory_enabled,
+            select_prompt_history,
+        )
+
+        if long_term_memory_enabled():
+            selected_history = select_prompt_history(
+                payload["player_question"],
+                history,
+                current_revision=current_revision,
+                history_binding=history_binding,
+            )
+
     for exchange in selected_history:
         if not isinstance(exchange, NPCExchange):
             raise TypeError("NPCExchange 객체가 필요합니다.")

@@ -533,3 +533,161 @@ def test_legacy_verdict_remains_compatible(previous_turn):
             '{"segments":["SUPPORTED"],"overall":"PASS"}'
         ),
     ) is not None
+
+
+@pytest.fixture
+def long_term_evidence_context(previous_turn, monkeypatch):
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_NPC_LONG_TERM_MEMORY",
+        "true",
+    )
+
+    _, state, _, _, exchange, _ = previous_turn
+
+    state = state.model_copy(update={
+        "presented": {
+            **state.presented,
+            "C02": ["E01"],
+        },
+        "revision": state.revision + 2,
+    })
+
+    return state, exchange
+
+
+def test_step5_targeted_followup_after_refusal(
+    previous_turn, long_term_evidence_context,
+):
+    from crimescene.retriever.npc_response_gate import (
+        FALLBACK_REPLY,
+    )
+
+    state, exchange = long_term_evidence_context
+
+    refusal = NPCExchange(
+        user_message="어떤 내용인가요?",
+        npc_message=FALLBACK_REPLY,
+        source_ids=(),
+        state_revision=state.revision - 1,
+    )
+
+    before = state.model_dump()
+
+    result = recover(
+        previous_turn,
+        state=state,
+        question="17시 30분 시설 확인 일정은 무엇인가요?",
+        history=(exchange, refusal),
+    )
+
+    assert result is not None
+    assert result.evidence_ids == ("E01",)
+    assert result.comparison_only is True
+    assert result.first_presentation is False
+    assert state.model_dump() == before
+
+
+@pytest.mark.parametrize("condition", [
+    "different_clock",
+    "different_session",
+    "different_npc",
+    "uncollected",
+    "not_presented",
+    "tampered",
+    "future_revision",
+])
+def test_step5_targeted_followup_security(
+    previous_turn,
+    long_term_evidence_context,
+    condition,
+):
+    from dataclasses import replace
+
+    state, exchange = long_term_evidence_context
+
+    question = "17시 30분 시설 확인 일정은 무엇인가요?"
+    character_id = "C02"
+
+    if condition == "different_clock":
+        question = "18시 30분 시설 확인 일정은 무엇인가요?"
+
+    elif condition == "different_session":
+        state = state.model_copy(
+            update={"session_id": "OTHER"}
+        )
+
+    elif condition == "different_npc":
+        character_id = "C03"
+        state = state.model_copy(update={
+            "unlocked_characters": ["C02", "C03"],
+            "presented": {"C03": ["E01"]},
+        })
+
+    elif condition == "uncollected":
+        state = state.model_copy(
+            update={"evidence": {}}
+        )
+
+    elif condition == "not_presented":
+        state = state.model_copy(
+            update={"presented": {}}
+        )
+
+    elif condition == "tampered":
+        exchange = replace(
+            exchange,
+            display_text=exchange.display_text + "tampered",
+        )
+
+    elif condition == "future_revision":
+        exchange = replace(
+            exchange,
+            state_revision=state.revision + 1,
+        )
+
+    assert recover(
+        previous_turn,
+        state=state,
+        character_id=character_id,
+        question=question,
+        history=(exchange,),
+    ) is None
+
+
+def test_step5_bridge_across_sequential_revisions(
+    previous_turn, monkeypatch,
+):
+    from dataclasses import replace
+
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_NPC_LONG_TERM_MEMORY",
+        "true",
+    )
+
+    _, state, *_ = previous_turn
+
+    exchange, bridge = make_signed_bridge(
+        previous_turn, monkeypatch,
+    )
+
+    bridge = replace(
+        bridge,
+        state_revision=state.revision + 1,
+    )
+
+    state = state.model_copy(
+        update={"revision": state.revision + 2}
+    )
+
+    before = state.model_dump()
+
+    result = recover(
+        previous_turn,
+        state=state,
+        history=(exchange, bridge),
+    )
+
+    assert result is not None
+    assert result.evidence_ids == ("E01",)
+    assert result.comparison_only is True
+    assert state.model_dump() == before

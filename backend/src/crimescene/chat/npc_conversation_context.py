@@ -60,6 +60,161 @@ def is_evidence_followup(question: str) -> bool:
     )
 
 
+
+def is_targeted_evidence_followup(question: str) -> bool:
+    """Recognize concrete references without broadening access."""
+
+    from crimescene.chat.npc_long_term_memory import (
+        long_term_memory_enabled,
+        memory_terms,
+    )
+
+    if not long_term_memory_enabled():
+        return False
+
+    if (
+        not isinstance(question, str)
+        or not 1 <= len(question.strip()) <= 200
+        or protected_request(question)
+        or not history_question_allowed(question)
+        or is_evidence_followup(question)
+    ):
+        return False
+
+    terms = memory_terms(question)
+
+    if any(term.startswith("clock:") for term in terms):
+        return True
+
+    return bool(
+        terms
+        and re.search(
+            r"아까|앞서|방금|이전에|일정|면담|상의|신고|회의|기록|문서",
+            question,
+        )
+    )
+
+
+def select_targeted_evidence_anchor(
+    question,
+    *,
+    state,
+    character_id,
+    history,
+    documents,
+):
+    """Select authenticated history; current authorization is checked later."""
+
+    from crimescene.chat.npc_long_term_memory import (
+        memory_terms,
+        memory_relevance,
+    )
+
+    terms = memory_terms(question)
+
+    if not terms:
+        return None
+
+    clocks = {
+        term for term in terms
+        if term.startswith("clock:")
+    }
+
+    presented = set(state.presented.get(character_id, ()))
+
+    matches = []
+
+    for previous in reversed(history):
+        if (
+            type(previous.state_revision) is not int
+            or not 0 <= previous.state_revision <= state.revision
+            or not previous.source_ids
+            or not history_question_allowed(previous.user_message)
+        ):
+            continue
+
+        speech = read_signed_display(
+            previous.npc_message,
+            previous.source_ids,
+            character_id,
+            previous.display_text,
+            binding=(
+                state.session_id,
+                previous.state_revision,
+                previous.user_message.strip(),
+            ),
+        )
+
+        if speech is None:
+            continue
+
+        speech_terms = memory_terms(speech, max_chars=1202)
+
+        if clocks and not clocks.issubset(speech_terms):
+            continue
+
+        score = memory_relevance(
+            terms,
+            speech,
+            max_chars=1202,
+        )
+
+        if score < (7 if clocks else 3):
+            continue
+
+        quotes = parse_canonical_quotes(
+            previous.npc_message,
+            previous.source_ids,
+        )
+
+        if not quotes:
+            continue
+
+        referenced = {
+            quote.source_id for quote in quotes
+        }
+
+        evidence_ids = {
+            eid
+            for document in documents
+            if document.doc_id in referenced
+            and document.case_id == state.case_id
+            and document.content_version == state.content_version
+            and document.family == "evidence"
+            and document.access_scope == "collected_evidence"
+            for eid in document.source_evidence_ids
+        }
+
+        if (
+            not 1 <= len(evidence_ids) <= 2
+            or evidence_ids & PROTECTED_IDS
+            or not evidence_ids.issubset(presented)
+        ):
+            continue
+
+        matches.append((
+            score,
+            previous,
+            frozenset(evidence_ids),
+        ))
+
+    if not matches:
+        return None
+
+    best_score = max(item[0] for item in matches)
+
+    best = [
+        item for item in matches
+        if item[0] == best_score
+    ]
+
+    # Do not guess when equally relevant evidence is ambiguous.
+    if len({item[2] for item in best}) != 1:
+        return None
+
+    return best[0][1]
+
+
 def restore_evidence_followup(
     question,
     *,
@@ -71,8 +226,14 @@ def restore_evidence_followup(
 ):
     """Restore a bounded chain of verified evidence follow-ups."""
 
+    from crimescene.chat.npc_long_term_memory import (
+        long_term_memory_enabled,
+    )
+
+    targeted = is_targeted_evidence_followup(question)
+
     if (
-        not is_evidence_followup(question)
+        not (is_evidence_followup(question) or targeted)
         or not history
         or state.content_version != "case001_1120"
         or state.phase != GamePhase.INVESTIGATION
@@ -82,7 +243,23 @@ def restore_evidence_followup(
         return None
 
     documents = tuple(documents)
+
+    if targeted:
+        anchor = select_targeted_evidence_anchor(
+            question,
+            state=state,
+            character_id=character_id,
+            history=history,
+            documents=documents,
+        )
+
+        if anchor is None:
+            return None
+
+        history = (anchor,)
+
     skipped = 0
+    bridge_revision = state.revision
 
     for previous in reversed(
         history[-MAX_EVIDENCE_CONTEXT_TURNS:]
@@ -96,7 +273,18 @@ def restore_evidence_followup(
             return None
 
         # Do not search across revision boundaries after a bridge.
-        if skipped and previous.state_revision != state.revision:
+        revision_matches = (
+            previous.state_revision == state.revision
+            or (
+                long_term_memory_enabled()
+                and previous.state_revision in {
+                    bridge_revision,
+                    bridge_revision - 1,
+                }
+            )
+        )
+
+        if skipped and not revision_matches:
             return None
 
         speech = read_signed_display(
@@ -149,11 +337,12 @@ def restore_evidence_followup(
 
         # Only bridge a signed continuation of the same topic.
         if (
-            previous.state_revision != state.revision
+            not revision_matches
             or not is_evidence_followup(previous.user_message)
         ):
             return None
 
+        bridge_revision = previous.state_revision
         skipped += 1
 
     else:

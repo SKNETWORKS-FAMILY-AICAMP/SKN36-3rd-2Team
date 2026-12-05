@@ -26,6 +26,7 @@ class SQLiteNPCSessionRepository:
         db_path: Path,
         *,
         max_exchanges_per_npc: int = 50,
+        retain_all_exchanges: bool = False,
     ) -> None:
         if not isinstance(db_path, Path):
             raise TypeError("DB 경로는 Path 객체여야 합니다.")
@@ -39,11 +40,19 @@ class SQLiteNPCSessionRepository:
             raise ValueError("대화 기록 제한은 1 이상이어야 합니다.")
 
         self._path = db_path
+        if type(retain_all_exchanges) is not bool:
+            raise TypeError("retain_all_exchanges must be bool")
+
         self._limit = max_exchanges_per_npc
+        self._retain_all_exchanges = retain_all_exchanges
 
         db_path.parent.mkdir(parents=True, exist_ok=True)
 
         self._initialize()
+
+    @property
+    def retains_all_exchanges(self) -> bool:
+        return self._retain_all_exchanges
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -323,28 +332,29 @@ class SQLiteNPCSessionRepository:
             )
 
             # NPC별 최신 N개 기록만 유지한다.
-            connection.execute(
-                """
-                DELETE FROM npc_exchanges
-                WHERE session_id = ?
-                  AND character_id = ?
-                  AND id NOT IN (
-                      SELECT id
-                      FROM npc_exchanges
-                      WHERE session_id = ?
-                        AND character_id = ?
-                      ORDER BY id DESC
-                      LIMIT ?
-                  )
-                """,
-                (
-                    session_id,
-                    character_id,
-                    session_id,
-                    character_id,
-                    self._limit,
-                ),
-            )
+            if not self._retain_all_exchanges:
+                connection.execute(
+                    """
+                    DELETE FROM npc_exchanges
+                    WHERE session_id = ?
+                      AND character_id = ?
+                      AND id NOT IN (
+                          SELECT id
+                          FROM npc_exchanges
+                          WHERE session_id = ?
+                            AND character_id = ?
+                          ORDER BY id DESC
+                          LIMIT ?
+                      )
+                    """,
+                    (
+                        session_id,
+                        character_id,
+                        session_id,
+                        character_id,
+                        self._limit,
+                    ),
+                )
 
             connection.execute(
                 """
@@ -377,11 +387,179 @@ class SQLiteNPCSessionRepository:
                 FROM npc_exchanges
                 WHERE session_id = ?
                   AND character_id = ?
-                ORDER BY id ASC
+                ORDER BY id DESC
+                LIMIT ?
                 """,
-                (session_id, character_id),
+                (session_id, character_id, self._limit),
             ).fetchall()
 
+        return self._decode_history(reversed(rows))
+
+    def load_memory_history(
+        self,
+        session_id: str,
+        character_id: str,
+        *,
+        question: str,
+        current_revision: int,
+    ) -> tuple[NPCExchange, ...]:
+        """Retrieve bounded context from the full conversation archive."""
+
+        import heapq
+
+        from crimescene.chat.npc_long_term_memory import (
+            memory_terms,
+            exchange_memory_relevance,
+        )
+
+        self._validate_session_id(session_id)
+        self._validate_character(character_id)
+        self._validate_revision(current_revision)
+
+        if not isinstance(question, str):
+            raise TypeError("Question must be a string")
+
+        query_terms = memory_terms(question)
+
+        columns = (
+            "id, user_message, npc_message, source_ids_json, "
+            "state_revision, display_text"
+        )
+
+        with self._connect() as connection:
+            # All reads use the same SQLite snapshot.
+            connection.execute("BEGIN")
+
+            recent = connection.execute(
+                f"""
+                SELECT {columns}
+                FROM npc_exchanges
+                WHERE session_id = ?
+                  AND character_id = ?
+                  AND state_revision <= ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (
+                    session_id,
+                    character_id,
+                    current_revision,
+                    self._limit,
+                ),
+            ).fetchall()
+
+            if not recent:
+                return ()
+
+            selected = {row["id"]: row for row in recent}
+
+            if not query_terms:
+                oldest = connection.execute(
+                    f"""
+                    SELECT {columns}
+                    FROM npc_exchanges
+                    WHERE session_id = ?
+                      AND character_id = ?
+                      AND state_revision <= ?
+                    ORDER BY id ASC
+                    LIMIT 1
+                    """,
+                    (
+                        session_id,
+                        character_id,
+                        current_revision,
+                    ),
+                ).fetchone()
+
+                if oldest is not None:
+                    selected[oldest["id"]] = oldest
+
+                return self._decode_history(
+                    selected[row_id]
+                    for row_id in sorted(selected)
+                )
+
+            candidates = []
+            oldest_id = None
+
+            # Scan only historical questions for the same NPC/session.
+            cursor = connection.execute(
+                f"""
+                SELECT {columns}
+                FROM npc_exchanges
+                WHERE session_id = ?
+                  AND character_id = ?
+                  AND state_revision <= ?
+                  AND id < ?
+                ORDER BY id ASC
+                """,
+                (
+                    session_id,
+                    character_id,
+                    current_revision,
+                    recent[-1]["id"],
+                ),
+            )
+
+            for row in cursor:
+                if oldest_id is None:
+                    oldest_id = row["id"]
+
+                exchange = self._decode_history((row,))[0]
+
+                score = exchange_memory_relevance(
+                    query_terms,
+                    exchange,
+                    history_binding=(session_id, character_id),
+                )
+
+                if score < 2:
+                    continue
+
+                candidate = (score, row["id"])
+
+                if len(candidates) < 8:
+                    heapq.heappush(candidates, candidate)
+                elif candidate > candidates[0]:
+                    heapq.heapreplace(candidates, candidate)
+
+            extra_ids = {
+                row_id for _, row_id in candidates
+            }
+
+            if oldest_id is not None:
+                extra_ids.add(oldest_id)
+
+            if extra_ids:
+                placeholders = ",".join("?" for _ in extra_ids)
+
+                rows = connection.execute(
+                    f"""
+                    SELECT {columns}
+                    FROM npc_exchanges
+                    WHERE session_id = ?
+                      AND character_id = ?
+                      AND state_revision <= ?
+                      AND id IN ({placeholders})
+                    """,
+                    (
+                        session_id,
+                        character_id,
+                        current_revision,
+                        *sorted(extra_ids),
+                    ),
+                ).fetchall()
+
+                selected.update(
+                    (row["id"], row) for row in rows
+                )
+
+            return self._decode_history(
+                selected[row_id]
+                for row_id in sorted(selected)
+            )
+
+    def _decode_history(self, rows) -> tuple[NPCExchange, ...]:
         history = []
 
         for row in rows:

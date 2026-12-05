@@ -752,3 +752,73 @@ def test_regular_repository_rejects_forged_display(tmp_path):
         )
 
     assert repo.load_history(state.session_id, "C01") == ()
+
+
+@pytest.mark.parametrize("retain_all", [True, False])
+def test_step5_atomic_archive_retention(tmp_path, retain_all):
+    path = tmp_path / "archive.sqlite3"
+
+    repo = SQLiteCase001Repository(
+        path,
+        retain_all_exchanges=retain_all,
+    )
+
+    state = make_state()
+
+    repo.save_selection(
+        state.session_id,
+        "C01",
+        state.revision,
+    )
+
+    repo.register_state(state)
+
+    for _ in range(80):
+        state = repo.commit_turn(
+            expected_state=state,
+            updated_state=state,
+            turn=make_turn(state),
+        )
+
+    assert state.revision == 80
+
+    with sqlite3.connect(path) as db:
+        count = db.execute(
+            """
+            SELECT COUNT(*)
+            FROM npc_exchanges
+            WHERE session_id = ?
+              AND character_id = ?
+            """,
+            (state.session_id, "C01"),
+        ).fetchone()[0]
+
+    assert count == (80 if retain_all else 50)
+
+    reopened = SQLiteCase001Repository(
+        path,
+        retain_all_exchanges=retain_all,
+    )
+
+    assert reopened.load_state(state.session_id) == state
+
+    recent = reopened.load_history(
+        state.session_id, "C01"
+    )
+
+    assert len(recent) == 50
+    assert recent[0].state_revision == 30
+    assert recent[-1].state_revision == 79
+
+    memory = reopened.load_memory_history(
+        state.session_id,
+        "C01",
+        question="",
+        current_revision=state.revision,
+    )
+
+    assert memory[0].state_revision == (
+        0 if retain_all else 30
+    )
+
+    assert memory[-1].state_revision == 79

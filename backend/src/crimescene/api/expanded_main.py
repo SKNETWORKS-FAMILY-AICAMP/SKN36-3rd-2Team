@@ -405,7 +405,10 @@ async def expanded_lifespan(
 
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-repository = SQLiteCase001Repository(DB_PATH)
+repository = SQLiteCase001Repository(
+    DB_PATH,
+    retain_all_exchanges=True,
+)
 
 app = create_app(
     repository,

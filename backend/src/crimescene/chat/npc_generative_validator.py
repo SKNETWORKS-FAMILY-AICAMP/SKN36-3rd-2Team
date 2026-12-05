@@ -377,6 +377,19 @@ def _build_validation_payload(
         else history
     )
 
+    from crimescene.chat.npc_long_term_memory import (
+        long_term_memory_enabled,
+        select_prompt_history,
+    )
+
+    if long_term_memory_enabled():
+        selected_history = select_prompt_history(
+            question,
+            history,
+            current_revision=current_revision,
+            history_binding=history_binding,
+        )
+
     for exchange in selected_history:
         if not isinstance(exchange, NPCExchange):
             continue
@@ -613,6 +626,28 @@ source_context가 해당 자료의 전체 승인 내용이다.
 
 JSON 객체 하나만 반환한다.
 """.strip()
+
+    validation_prompt += """
+
+[QUESTION TARGET AND PARTIAL ANSWER POLICY]
+
+- 현재 질문이 요구하는 인물, 시각, 사건, 행동, 장소 및
+  답변의 종류를 먼저 구분한다.
+- 같은 문서에 포함된 별개의 일정이나 사건은 서로 대체하지 않는다.
+- 질문이 특정 시각의 예정 사항을 묻는다면 그 시각에 해당하는
+  일정에 답해야 한다. 다른 면담이나 사건을 대신 설명하면 REJECT한다.
+- 예정된 일정, 실제 만남 여부, 실제 대화 내용은 각각 다른 주장이다.
+- 일정의 존재만으로 만남이 실제 발생했다고 단정하지 않는다.
+- 일정표만 있고 구체적인 대화 내용이 확인되지 않는다면
+  확인된 일정까지 설명하고 나머지는 불확실하게 남겨도 된다.
+- 이전 질문이 생략된 주어와 대상을 복원하는 데 도움이 된다면
+  대화 이력을 활용한다.
+- 이전 진술과 공식 근거가 충돌할 때는 승인된 현재 근거와
+  캐릭터의 진술 정책을 우선한다.
+- 일부 정보가 부족하다는 이유로 직접 답할 수 있는 부분까지
+  불필요하게 거절하지 않는다.
+- 승인된 필수 진술과 비공개 정보 보호 규칙은 변경하지 않는다.
+"""
 
     if claim_requirements:
         context = plan.authorized_context

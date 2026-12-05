@@ -16,6 +16,12 @@ from crimescene.chat.llm_quota import (
     QuotaError,
     reserve_openai_call,
 )
+from crimescene.chat.llm_turn_budget import (
+    check_turn_budget,
+    openai_call_slot,
+    record_openai_attempt,
+    record_openai_response,
+)
 from crimescene.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -126,7 +132,15 @@ def _openai_generate(
         options["response_format"] = NPC_QUOTES_SCHEMA
 
     try:
-        reserve_openai_call(messages)
+        check_turn_budget()
+
+        with openai_call_slot():
+            reserve_openai_call(messages)
+            record_openai_attempt()
+
+            start = perf_counter()
+            reply = client.chat.completions.create(**options)
+
     except QuotaError as exc:
         logger.warning(
             "NPC_OPENAI_QUOTA_REJECTED code=%s status_code=503",
@@ -138,9 +152,6 @@ def _openai_generate(
             code=exc.code,
         ) from None
 
-    start = perf_counter()
-    try:
-        reply = client.chat.completions.create(**options)
     except APIError as exc:
         upstream_status = getattr(exc, "status_code", None)
         if type(upstream_status) is not int:
@@ -202,6 +213,7 @@ def _openai_generate(
         ) from None
 
     usage = reply.usage
+    record_openai_response(usage)
     logger.info(
         "NPC_LLM_TIMING provider=openai model=%s wall_sec=%.2f "
         "prompt_tokens=%s output_tokens=%s",

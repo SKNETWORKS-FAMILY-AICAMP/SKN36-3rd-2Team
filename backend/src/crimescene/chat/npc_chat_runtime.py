@@ -45,6 +45,10 @@ from crimescene.chat.npc_history_context import (
     build_contextual_npc_reply_plan,
 )
 from crimescene.chat.npc_input_security import protected_request
+from crimescene.chat.npc_evidence_memory import (
+    build_last_evidence_reply,
+    is_last_evidence_question,
+)
 from crimescene.chat.npc_memory_recall import (
     build_memory_recall_from_history,
     is_memory_recall_question,
@@ -318,6 +322,8 @@ def run_npc_chat(
         not evidence_turn
         and semantic_state_allowed(state)
         and generative_enabled(state.session_id)
+        and not is_memory_recall_question(query)
+        and not is_last_evidence_question(query)
         and resources is not None
         and getattr(resources, "documents", ())
     ):
@@ -361,7 +367,10 @@ def run_npc_chat(
         state.case_id == "CASE-001"
         and state.content_version == "case001_1120"
         and not evidence_turn
-        and is_memory_recall_question(query)
+        and (
+            is_memory_recall_question(query)
+            or is_last_evidence_question(query)
+        )
     )
 
     pressure_requested = (
@@ -402,6 +411,16 @@ def run_npc_chat(
                 character_id=character_id,
                 emotion=emotion,
             )
+
+        elif recall_requested and is_last_evidence_question(query):
+            social_text = build_last_evidence_reply(
+                state,
+                character_id,
+                query,
+                *session_store.get_last_presentation_record(
+                    state, character_id
+                ),
+            ) or FALLBACK_REPLY
 
         elif recall_requested:
             social_text = (
@@ -913,10 +932,23 @@ def run_npc_chat(
                 if response.source_id in approved_ids
             )
 
-            relationship_claim_turn = (
+            from crimescene.chat.npc_question_normalization import (
+                is_occupation_question,
+            )
+
+            profile_relationship_question = (
                 not evidence_turn
-                and bool(claim_requirements)
                 and normalize_npc_question(query) == RELATION_QUESTION
+            )
+
+            occupation_question = (
+                not evidence_turn
+                and is_occupation_question(query)
+            )
+
+            relationship_claim_turn = (
+                profile_relationship_question
+                and bool(claim_requirements)
             )
 
             if claim_requirements:
@@ -960,7 +992,7 @@ def run_npc_chat(
                     ),
                 )
 
-            if relationship_claim_turn:
+            if profile_relationship_question or occupation_question:
                 system, user = contextual_plan.messages
 
                 contextual_plan = replace(
@@ -969,6 +1001,16 @@ def run_npc_chat(
                         {
                             **system,
                             "content": system["content"] + (
+                                (
+                                    "\n\n[OCCUPATION ANSWER]\n"
+                                    "현재 NPC 본인의 직업이나 담당 업무를 "
+                                    "질문 시점에 맞게 먼저 설명한다. "
+                                    "과거 직업과 현재 직책을 구분한다. "
+                                    "다른 인물의 업무나 사건 행적은 "
+                                    "직업 답변을 대신할 수 없다. "
+                                    "승인된 업무 정보만 답한다."
+                                )
+                                if occupation_question else (
                                 "\n\n[RELATIONSHIP ANSWER]\n"
                                 "질문의 대상은 NPC와 신기범 사이의 관계다.\n"
                                 "승인 진술에서 확인된 관계를 먼저 답한다.\n"
@@ -976,7 +1018,9 @@ def run_npc_chat(
                                 "자신의 직책을 피해자의 직책처럼 설명하지 않는다.\n"
                                 "관계가 명확하지 않다면 승인된 접점만 설명한다.\n"
                                 "개인적인 친밀도나 감정을 추측하지 않는다.\n"
+                                "직업 소개만으로 관계 질문을 답하지 않는다."
                                 "내부 근거 부족이나 승인 정책을 말하지 않는다."
+                                )
                             ),
                         },
                         user,
@@ -1186,8 +1230,30 @@ def run_npc_chat(
                     character_id,
                 )
 
+            first_history = rag_result.history
+
+            if relationship_claim_turn:
+                from crimescene.chat.npc_approved_responses import (
+                    build_relationship_retry_plan,
+                )
+
+                narrowed = build_relationship_retry_plan(
+                    first_plan,
+                    claim_requirements,
+                )
+
+                if narrowed is not first_plan:
+                    first_plan = narrowed
+                    first_history = ()
+
+                    logging.getLogger(__name__).warning(
+                        "NPC_APPROVED_RELATIONSHIP_FIRST npc=%s",
+                        character_id,
+                    )
+
             candidate, verified = generate_and_verify(
-                first_plan
+                first_plan,
+                history=first_history,
             )
 
             initial_candidate = candidate is not None
@@ -1225,6 +1291,7 @@ def run_npc_chat(
                 claim_requirements
                 or requested_date
                 or relationship_question
+                or occupation_question
                 or comparison_question
                 or schedule_presentation_turn
             )
@@ -1239,6 +1306,13 @@ def run_npc_chat(
                     "바꿀 수 있습니다. "
                     "관련 없는 관계나 행적을 추가하지 마세요. "
                     "내부 진술 유형과 출처 ID는 대사에 넣지 마세요."
+                )
+            elif occupation_question:
+                retry_guidance = (
+                    "질문은 현재 NPC 본인의 직업 및 담당 업무에 관한 것입니다. "
+                    "현재 직책과 과거 직업을 구분하세요. "
+                    "승인된 근거 중 질문에 직접 대응하는 사실만 답하세요. "
+                    "관계, 알리바이, 사건 행적으로 답을 대신하지 마세요."
                 )
             elif (
                 schedule_presentation_turn

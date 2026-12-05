@@ -155,3 +155,59 @@ def test_provider_failure_preserves_http_error(
     generate.assert_called_once()
 
     assert store.get_history(state, "C01") == ()
+
+
+def test_live_first_question_recall_runtime(
+    environment, monkeypatch,
+):
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_NPC_LONG_TERM_MEMORY", "true"
+    )
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_NPC_FALLBACK", "true"
+    )
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_SEMANTIC_DIALOGUE", "false"
+    )
+
+    state, _, prepare = environment
+
+    state = state.model_copy(update={
+        "content_version": "case001_1120",
+        "phase": GamePhase.INVESTIGATION,
+        "unlocked_characters": ["C01"],
+    })
+
+    store = NPCSessionStore()
+    store.select_npc(state, "C01")
+
+    prepare.return_value = NPCChatRAGResult(
+        character_id="C01",
+        history=(),
+        reply_plan=make_blocked_plan(),
+    )
+
+    generate = Mock()
+
+    runtime.run_npc_chat(
+        "평소 어떤 업무를 담당하셨나요?",
+        state=state,
+        session_store=store,
+        resources=None,
+        generate=generate,
+    )
+
+    turn = runtime.run_npc_chat(
+        "제가 처음에 무슨 질문을 했나요?",
+        state=state,
+        session_store=store,
+        resources=None,
+        generate=generate,
+    )
+
+    assert "제가 어떤 업무를 담당하는지" in turn.display_text
+    assert not turn.reply.grounded
+    assert turn.reply.source_ids == ()
+    assert len(store.get_history(state, "C01")) == 2
+
+    generate.assert_not_called()

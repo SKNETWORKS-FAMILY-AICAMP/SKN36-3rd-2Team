@@ -111,6 +111,35 @@ class SQLiteNPCSessionRepository:
                 )
             }
 
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS npc_last_presentations (
+                    session_id TEXT NOT NULL,
+                    character_id TEXT NOT NULL,
+                    evidence_ids_json TEXT NOT NULL,
+                    state_revision INTEGER NOT NULL,
+                    PRIMARY KEY (session_id, character_id),
+                    FOREIGN KEY (session_id)
+                        REFERENCES npc_sessions(session_id)
+                        ON DELETE CASCADE
+                )
+                """
+            )
+
+            presentation_columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(npc_last_presentations)"
+                )
+            }
+
+            if "evidence_names_json" not in presentation_columns:
+                connection.execute(
+                    "ALTER TABLE npc_last_presentations "
+                    "ADD COLUMN evidence_names_json TEXT "
+                    "NOT NULL DEFAULT '[]'"
+                )
+
             # Preserve existing rows and support repeated initialization.
             if "display_text" not in columns:
                 connection.execute(
@@ -558,6 +587,91 @@ class SQLiteNPCSessionRepository:
                 selected[row_id]
                 for row_id in sorted(selected)
             )
+
+    @staticmethod
+    def _read_last_presentation_record(
+        connection,
+        session_id: str,
+        character_id: str,
+        current_revision: int,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        row = connection.execute(
+            """
+            SELECT evidence_ids_json, evidence_names_json
+            FROM npc_last_presentations
+            WHERE session_id = ?
+              AND character_id = ?
+              AND state_revision <= ?
+            """,
+            (session_id, character_id, current_revision),
+        ).fetchone()
+
+        if row is None:
+            return (), ()
+
+        values = json.loads(row["evidence_ids_json"])
+
+        if (
+            not isinstance(values, list)
+            or not 1 <= len(values) <= 2
+            or any(
+                not isinstance(value, str)
+                or not value.strip()
+                for value in values
+            )
+            or len(values) != len(set(values))
+        ):
+            raise ValueError("Invalid evidence presentation memory")
+
+        names = json.loads(row["evidence_names_json"])
+
+        if (
+            not isinstance(names, list)
+            or len(names) != len(values)
+            or any(
+                not isinstance(name, str)
+                or not 1 <= len(name) <= 120
+                or not name.isprintable()
+                for name in names
+            )
+        ):
+            names = []
+
+        return tuple(values), tuple(names)
+
+    def load_last_presentation_record(
+        self,
+        session_id: str,
+        character_id: str,
+        *,
+        current_revision: int,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        self._validate_revision(current_revision)
+
+        with self._connect() as connection:
+            return self._read_last_presentation_record(
+                connection,
+                session_id,
+                character_id,
+                current_revision,
+            )
+
+    def load_last_presentation(
+        self,
+        session_id: str,
+        character_id: str,
+        *,
+        current_revision: int,
+    ) -> tuple[str, ...]:
+        self._validate_revision(current_revision)
+
+        with self._connect() as connection:
+            return self._read_last_presentation_record(
+                connection,
+                session_id,
+                character_id,
+                current_revision,
+            )[0]
 
     def _decode_history(self, rows) -> tuple[NPCExchange, ...]:
         history = []

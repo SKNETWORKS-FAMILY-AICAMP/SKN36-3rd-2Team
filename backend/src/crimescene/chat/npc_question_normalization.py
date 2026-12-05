@@ -11,6 +11,59 @@ _RELATION = re.compile(
 )
 RELATION_QUESTION = "신기범과 어떤 관계였나요?"
 
+
+_OCCUPATION_QUESTION = re.compile(
+    r"(?:(?:당신|선생님)(?:은|의)?\s*)?"
+    r"(?:직업|직책|직무|담당\s*업무|담당하는\s*일|"
+    r"하시는\s*일|맡은\s*일|맡으신\s*일)"
+    r"(?:이|가|은|는)?\s*"
+    r"(?:뭐(?:예요|에요|야|죠)?|무엇(?:인가요|입니까|이죠)?|"
+    r"뭔가요|뭡니까|뭔데요)[.!?~]*"
+)
+
+_EXPLICIT_RELATION_ALIAS = re.compile(
+    r"신기범(?:\s*(?:씨|님))?\s*"
+    r"(?:"
+    r"(?:과|와|하고|이랑|랑)\s*"
+    r"(?:무슨|어떤)\s*(?:사이|관계)"
+    r"(?:인가요|였나요|예요|에요|세요|였어요|입니까|"
+    r"였습니까|야|죠|인가|였어)?"
+    r"|"
+    r"(?:을|를|과|와)\s*어떻게\s*"
+    r"(?:알게\s*되셨나요|알게\s*됐나요|"
+    r"알고\s*계셨나요|알고\s*있었나요|알았나요)"
+    r")[.!?~]*"
+)
+
+
+def _bounded_profile_question(question: str) -> str:
+    if not isinstance(question, str):
+        return ""
+
+    if len(question) > 120 or any(
+        char in question for char in ("\r", "\n", "\x00")
+    ):
+        return ""
+
+    return " ".join(question.split())
+
+
+def is_occupation_question(question: str) -> bool:
+    value = _bounded_profile_question(question)
+
+    return bool(
+        _OCCUPATION_QUESTION.fullmatch(value)
+    )
+
+
+def _is_explicit_relation_alias(question: str) -> bool:
+    return bool(
+        _EXPLICIT_RELATION_ALIAS.fullmatch(
+            _bounded_profile_question(question)
+        )
+    )
+
+
 _WHO_MEETING = re.compile(
     r"(?P<day>어제|그제|오늘|사건 당일|사건 전날)\s*"
     r"누구(?:를|와|하고|랑)?\s*"
@@ -50,6 +103,9 @@ ALIBI_ACTIVITY_QUESTION = "그날 무엇을 했나요?"
 
 def normalize_npc_question(question: str) -> str:
     """전체 일치한 질문만 변환한다. 복합 요청·보호 입력은 그대로 둔다."""
+    if _is_explicit_relation_alias(question):
+        return RELATION_QUESTION
+
     if not history_question_allowed(question):
         return question
     text = " ".join(question.split())

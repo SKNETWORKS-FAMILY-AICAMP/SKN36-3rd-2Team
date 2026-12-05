@@ -290,6 +290,16 @@ def _build_validation_payload(
     )
 
     if normalize_npc_question(question) == RELATION_QUESTION:
+        from crimescene.chat.npc_question_normalization import (
+            is_profile_only_relationship_reply,
+        )
+
+        if is_profile_only_relationship_reply(
+            question,
+            candidate.display_text,
+        ):
+            return None
+
         if re.search(
             r"(?:말씀드릴|답변할|설명할)\s*(?:만한\s*)?근거"
             r"|(?:승인|접근)\s*정책"

@@ -381,6 +381,23 @@ def prepare_npc_chat_rag(
         if len(candidate) <= 4000:
             vector_query = candidate
 
+    if (
+        state.content_version == "case001_1120"
+        and evidence_dialogue is None
+        and not smalltalk_only
+    ):
+        from crimescene.chat.npc_question_normalization import (
+            profile_search_suffix,
+        )
+
+        profile_suffix = profile_search_suffix(question)
+
+        if profile_suffix:
+            candidate_query = f"{question} {profile_suffix}"
+
+            if len(candidate_query) <= 4000:
+                vector_query = candidate_query
+
     if evidence_dialogue is not None:
         expanded = build_evidence_search_query(
             question,

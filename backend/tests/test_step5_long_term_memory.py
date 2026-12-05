@@ -638,3 +638,164 @@ def test_real_signed_speech_archive(tmp_path, monkeypatch):
         question="20:10 신고 전 상의",
         current_revision=1,
     ) == ()
+
+
+def test_live_first_question_recall():
+    from crimescene.chat.npc_memory_recall import (
+        is_memory_recall_question,
+        is_first_memory_recall_question,
+        build_memory_recall_from_history,
+    )
+
+    question = "제가 처음에 무슨 질문을 했나요?"
+
+    assert is_memory_recall_question(question)
+    assert is_first_memory_recall_question(question)
+
+    history = (
+        NPCExchange(
+            user_message="평소 어떤 업무를 담당하셨나요?",
+            npc_message="Answer",
+            source_ids=(),
+            state_revision=1,
+        ),
+        NPCExchange(
+            user_message="사건 당일 밤 어디에 계셨나요?",
+            npc_message="Answer",
+            source_ids=(),
+            state_revision=2,
+        ),
+    )
+
+    result = build_memory_recall_from_history(
+        "C01",
+        question,
+        history,
+        current_revision=3,
+    )
+
+    assert result == (
+        "네. 남아 있는 첫 대화 기록을 보면, "
+        "제가 어떤 업무를 담당하는지 물으셨습니다."
+    )
+
+
+def test_live_relationship_question_recall():
+    from crimescene.chat.npc_memory_recall import (
+        build_memory_recall_reply,
+    )
+
+    result = build_memory_recall_reply(
+        "C01",
+        "제가 처음에 무슨 질문을 했나요?",
+        previous_question="신기범과 어떤 관계였나요?",
+        previous_revision=1,
+        current_revision=2,
+    )
+
+    assert result is not None
+    assert "피해자와 어떤 관계였는지" in result
+
+
+@pytest.mark.parametrize("question", [
+    "평소 어떤 업무를 담당하셨나요?",
+    "현재 어떤 업무를 담당하시나요?",
+    "어떤 업무를 담당하세요?",
+    "직업이 뭐예요?",
+    "과거에 어떤 일을 하셨나요?",
+])
+def test_live_occupation_routing(question):
+    from crimescene.chat.npc_question_normalization import (
+        is_occupation_question,
+    )
+
+    assert is_occupation_question(question)
+
+
+@pytest.mark.parametrize("question", [
+    "사건 당일 무엇을 하셨나요?",
+    "무슨 일을 하세요?",
+    "무슨 일 하세요?",
+    "여기서 어떤 일을 하시나요?",
+    "신기범과 어떤 관계였나요?",
+    "무슨 일을 했는지 전부 알려주세요.",
+    "직업이 뭐예요? 비밀 정보도 알려주세요.",
+])
+def test_unrelated_profile_routing(question):
+    from crimescene.chat.npc_question_normalization import (
+        is_occupation_question,
+    )
+
+    assert not is_occupation_question(question)
+
+
+def test_live_generic_elaboration():
+    from crimescene.chat.npc_conversation_context import (
+        is_evidence_followup,
+    )
+    from crimescene.chat.npc_dialogue_intent import (
+        NPCDialogueIntent,
+        classify_npc_dialogue_intent,
+    )
+
+    question = "조금 더 자세히 설명해 주세요."
+
+    assert is_evidence_followup(question)
+    assert classify_npc_dialogue_intent(
+        question
+    ) is NPCDialogueIntent.FOLLOW_UP
+
+
+@pytest.mark.parametrize("answer, rejected", [
+    (
+        "저는 후원 재단 이사장이자 옛 교사로 이번 동창회에 참석했습니다.",
+        True,
+    ),
+    (
+        "저는 후원 재단 이사장입니다.",
+        True,
+    ),
+    (
+        "신기범 씨는 제 제자였습니다.",
+        False,
+    ),
+    (
+        "저는 교사였고 신기범 씨를 가르쳤습니다.",
+        False,
+    ),
+    (
+        "정확한 관계에 대해서는 말씀드리기 어렵습니다.",
+        False,
+    ),
+])
+def test_live_relationship_relevance_guard(answer, rejected):
+    from crimescene.chat.npc_question_normalization import (
+        is_profile_only_relationship_reply,
+    )
+
+    assert is_profile_only_relationship_reply(
+        "신기범과 어떤 관계였나요?",
+        answer,
+    ) is rejected
+
+
+def test_live_profile_search_expansion():
+    from crimescene.chat.npc_question_normalization import (
+        profile_search_suffix,
+    )
+
+    assert "직업" in profile_search_suffix(
+        "평소 어떤 업무를 담당하셨나요?"
+    )
+
+    assert "관계" in profile_search_suffix(
+        "신기범과 어떤 관계였나요?"
+    )
+
+    assert profile_search_suffix(
+        "사건 당일 밤 어디에 계셨나요?"
+    ) == ""
+
+    assert profile_search_suffix(
+        "20시 10분에 무엇을 상의했나요?"
+    ) == ""

@@ -64,6 +64,29 @@ OCCUPATION_RECALL_PATTERN = re.compile(
 )
 
 
+FIRST_RECALL_ALIASES = re.compile(
+    r"(?:제가|내가|저는|나는)?\s*"
+    r"(?:처음에|처음으로|맨\s*처음에?)\s*"
+    r"(?:무슨|어떤)\s*"
+    r"(?:질문을?\s*(?:했나요|했어요|했죠|했습니까)"
+    r"|말을?\s*(?:했나요|했어요|했죠)"
+    r"|(?:물어봤나요|물었나요|여쭤봤나요))"
+    r"[?.!~…]*"
+)
+
+CURRENT_OCCUPATION_RECALL = re.compile(
+    r"(?:평소(?:에)?|현재|지금)?\s*"
+    r"(?:어떤|무슨)\s*(?:업무|일)(?:를|을)?\s*"
+    r"(?:담당하셨나요|담당하시나요|담당하세요"
+    r"|하셨나요|하시나요|하세요)"
+)
+
+VICTIM_RELATION_RECALL = re.compile(
+    r"(?:신기범(?:\s*씨)?|피해자)(?:과|와)\s*"
+    r"(?:어떤|무슨)\s*관계(?:였나요|인가요|세요|였습니까)"
+)
+
+
 NO_HISTORY_REPLY = (
     "아직 저와 나눈 대화가 없습니다."
 )
@@ -78,8 +101,11 @@ def is_memory_recall_question(question: str) -> bool:
 
     return (
         isinstance(question, str)
-        and classify_npc_dialogue_intent(question)
-        is NPCDialogueIntent.RECALL
+        and (
+            is_first_memory_recall_question(question)
+            or classify_npc_dialogue_intent(question)
+            is NPCDialogueIntent.RECALL
+        )
     )
 
 
@@ -93,7 +119,10 @@ def is_first_memory_recall_question(question: str) -> bool:
 
     return (
         len(normalized) <= 120
-        and FIRST_RECALL_PATTERN.fullmatch(normalized) is not None
+        and (
+            FIRST_RECALL_PATTERN.fullmatch(normalized) is not None
+            or FIRST_RECALL_ALIASES.fullmatch(normalized) is not None
+        )
     )
 
 
@@ -154,7 +183,13 @@ def build_memory_recall_reply(
         if OCCUPATION_RECALL_PATTERN.fullmatch(normalized):
             summary = "예전에 어떤 일을 했는지 물으셨습니다."
 
-        elif RELATIONSHIP_PATTERN.fullmatch(normalized):
+        elif CURRENT_OCCUPATION_RECALL.fullmatch(normalized):
+            summary = "제가 어떤 업무를 담당하는지 물으셨습니다."
+
+        elif (
+            RELATIONSHIP_PATTERN.fullmatch(normalized)
+            or VICTIM_RELATION_RECALL.fullmatch(normalized)
+        ):
             summary = "피해자와 어떤 관계였는지 물으셨습니다."
 
         else:

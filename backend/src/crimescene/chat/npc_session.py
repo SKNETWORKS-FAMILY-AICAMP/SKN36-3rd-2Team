@@ -21,6 +21,10 @@ from threading import RLock
 from typing import Protocol
 
 from crimescene.chat.npc_persona import EXPECTED_CHARACTER_IDS
+from crimescene.chat.npc_evidence_memory import (
+    build_last_evidence_reply,
+    is_last_evidence_question,
+)
 from crimescene.chat.npc_memory_recall import (
     build_memory_recall_from_history,
     is_memory_recall_question,
@@ -336,6 +340,55 @@ class NPCSessionStore:
 
             return tuple(history) if history is not None else ()
 
+    def get_last_presentation_record(
+        self,
+        state: GameState,
+        character_id: str,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        if self.get_active_npc(state) != character_id:
+            raise PermissionError("현재 선택된 NPC가 아닙니다.")
+
+        loader = getattr(
+            self._repository,
+            "load_last_presentation_record",
+            None,
+        )
+
+        if not callable(loader):
+            return self.get_last_presentation(state, character_id), ()
+
+        return loader(
+            state.session_id,
+            character_id,
+            current_revision=state.revision,
+        )
+
+    def get_last_presentation(
+        self,
+        state: GameState,
+        character_id: str,
+    ) -> tuple[str, ...]:
+        if self.get_active_npc(state) != character_id:
+            raise PermissionError("현재 선택된 NPC가 아닙니다.")
+
+        if self._repository is None:
+            return ()
+
+        loader = getattr(
+            self._repository,
+            "load_last_presentation",
+            None,
+        )
+
+        if not callable(loader):
+            return ()
+
+        return loader(
+            state.session_id,
+            character_id,
+            current_revision=state.revision,
+        )
+
     def get_memory_history(
         self,
         state: GameState,
@@ -445,6 +498,26 @@ class NPCSessionStore:
             and is_memory_recall_question(question)
         )
 
+        evidence_recall = (
+            not reply.grounded
+            and not source_ids
+            and answer != FALLBACK_REPLY
+            and is_last_evidence_question(question)
+        )
+
+        if evidence_recall:
+            expected = build_last_evidence_reply(
+                state,
+                character_id,
+                question,
+                *self.get_last_presentation_record(
+                    state, character_id
+                ),
+            )
+
+            if expected is None or answer != expected:
+                raise ValueError("검증되지 않은 증거 기억 응답")
+
         memory_kind = (
             semantic_memory_kind(answer)
             if (
@@ -488,6 +561,7 @@ class NPCSessionStore:
             )
             and memory_kind is None
             and not memory_recall
+            and not evidence_recall
             and not is_approved_pressure_reply(
                 character_id,
                 question,

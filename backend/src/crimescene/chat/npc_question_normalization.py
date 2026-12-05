@@ -48,11 +48,25 @@ def _bounded_profile_question(question: str) -> str:
     return " ".join(question.split())
 
 
+_OCCUPATION_ACTION = re.compile(
+    r"(?:(?:당신|선생님)(?:은|의)?\s*)?"
+    r"(?:"
+    r"(?:평소(?:에)?|현재|지금|예전에|과거에)\s*"
+    r"(?:어떤|무슨)\s*(?:업무|일)"
+    r"|(?:어떤|무슨)\s*업무"
+    r")(?:를|을)?\s*"
+    r"(?:담당하셨나요|담당하시나요|담당하세요|"
+    r"하셨나요|하시나요|하세요|하셨어요|하십니까)"
+    r"[.!?~]*"
+)
+
+
 def is_occupation_question(question: str) -> bool:
     value = _bounded_profile_question(question)
 
     return bool(
         _OCCUPATION_QUESTION.fullmatch(value)
+        or _OCCUPATION_ACTION.fullmatch(value)
     )
 
 
@@ -142,3 +156,57 @@ def normalize_npc_question(question: str) -> str:
             return question
         predicate = "무엇을 했나요?"
     return f"{day} {person}{predicate}"
+
+
+def profile_search_suffix(question: str) -> str:
+    """Expand retrieval only; never expand disclosure rights."""
+
+    if not isinstance(question, str):
+        return ""
+
+    if not history_question_allowed(question):
+        return ""
+
+    if is_occupation_question(question):
+        return "직업 직책 소속 담당 업무 직무 과거 직업 현재 역할"
+
+    if normalize_npc_question(question) == RELATION_QUESTION:
+        return "피해자 관계 인연 접점 교류 업무상 관계"
+
+    return ""
+
+
+_SELF_PROFILE = re.compile(
+    r"저는|제가|제\s*(?:직업|직책|업무)"
+)
+
+_PROFILE_TERMS = re.compile(
+    r"직업|직책|이사장|교사|교수|학생|의사|"
+    r"직원|대표|담당자|근무|재단|회사"
+)
+
+_RELATION_CLUES = re.compile(
+    r"신기범|피해자|그분|그 사람|"
+    r"제자|스승|은사|동료|친구|선후배|"
+    r"동창(?!회)|관계|인연|함께|같이|"
+    r"알고\s*지냈|가르쳤|배웠|만났|교류"
+)
+
+
+def is_profile_only_relationship_reply(
+    question: str,
+    answer: str,
+) -> bool:
+    """Reject clear self-introductions, not legitimate relationships."""
+
+    if not isinstance(question, str) or not isinstance(answer, str):
+        return False
+
+    if normalize_npc_question(question) != RELATION_QUESTION:
+        return False
+
+    return bool(
+        _SELF_PROFILE.search(answer)
+        and _PROFILE_TERMS.search(answer)
+        and not _RELATION_CLUES.search(answer)
+    )

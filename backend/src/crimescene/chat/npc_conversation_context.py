@@ -40,6 +40,12 @@ EVIDENCE_REFERENCE_FOLLOWUP = re.compile(
 )
 
 
+EXPLICIT_ELABORATION = re.compile(
+    r"(?:조금|좀)\s*더\s*(?:자세히\s*)?"
+    r"(?:설명해|말해|이야기해|알려)\s*주세요[.!?~]*"
+)
+
+
 def is_evidence_followup(question: str) -> bool:
     if not isinstance(question, str):
         return False
@@ -56,6 +62,7 @@ def is_evidence_followup(question: str) -> bool:
 
     return bool(
         GENERIC_ELABORATION_PATTERN.fullmatch(question)
+        or EXPLICIT_ELABORATION.fullmatch(question)
         or EVIDENCE_REFERENCE_FOLLOWUP.fullmatch(question)
     )
 

@@ -691,3 +691,264 @@ def test_step5_bridge_across_sequential_revisions(
     assert result.evidence_ids == ("E01",)
     assert result.comparison_only is True
     assert state.model_dump() == before
+
+
+def test_live_elaboration_restores_evidence(
+    previous_turn, long_term_evidence_context,
+):
+    state, exchange = long_term_evidence_context
+
+    before = state.model_dump()
+
+    result = recover(
+        previous_turn,
+        state=state,
+        question="조금 더 자세히 설명해 주세요.",
+        history=(exchange,),
+    )
+
+    assert result is not None
+    assert result.evidence_ids == ("E01",)
+    assert result.comparison_only is True
+    assert result.first_presentation is False
+    assert state.model_dump() == before
+
+
+def test_live_evidence_memory_atomic(
+    previous_turn, tmp_path,
+):
+    from crimescene.chat.npc_chat_runtime import NPCChatTurn
+    from crimescene.chat.npc_evidence_memory import (
+        build_last_evidence_reply,
+        is_last_evidence_question,
+    )
+    from crimescene.retriever.npc_output_guard import NPCGroundedReply
+    from crimescene.retriever.npc_response_gate import FALLBACK_REPLY
+    from crimescene.trigger.atomic_dialogue import (
+        SQLiteCase001Repository,
+    )
+
+    _, state, _, _, _, _ = previous_turn
+
+    repo = SQLiteCase001Repository(
+        tmp_path / "evidence-memory.sqlite3",
+        retain_all_exchanges=True,
+    )
+
+    repo.save_selection(
+        state.session_id,
+        "C02",
+        state.revision,
+    )
+
+    repo.register_state(state)
+
+    def make_exchange(current_state, question):
+        return NPCChatTurn(
+            character_id="C02",
+            reply=NPCGroundedReply(
+                text=FALLBACK_REPLY,
+                source_ids=(),
+                grounded=False,
+            ),
+            exchange=NPCExchange(
+                user_message=question,
+                npc_message=FALLBACK_REPLY,
+                source_ids=(),
+                state_revision=current_state.revision,
+            ),
+        )
+
+    state = repo.commit_turn(
+        expected_state=state,
+        updated_state=state,
+        turn=make_exchange(state, "이 증거를 설명해 주세요."),
+        explicit_evidence_ids=("E01",),
+    )
+
+    # Ordinary conversation must not overwrite explicit presentation.
+    state = repo.commit_turn(
+        expected_state=state,
+        updated_state=state,
+        turn=make_exchange(state, "조금 더 설명해 주세요."),
+    )
+
+    ids = repo.load_last_presentation(
+        state.session_id,
+        "C02",
+        current_revision=state.revision,
+    )
+
+    assert ids == ("E01",)
+
+    question = "제가 마지막으로 제시한 증거는 무엇인가요?"
+
+    assert is_last_evidence_question(question)
+
+    assert build_last_evidence_reply(
+        state, "C02", question, ids
+    ) == "마지막으로 제시하신 증거는 E01입니다."
+
+    assert repo.load_last_presentation(
+        "OTHER",
+        "C02",
+        current_revision=state.revision,
+    ) == ()
+
+    assert repo.load_last_presentation(
+        state.session_id,
+        "C03",
+        current_revision=state.revision,
+    ) == ()
+
+    changed = state.model_copy(update={"evidence": {}})
+
+    assert build_last_evidence_reply(
+        changed, "C02", question, ids
+    ) == "확인할 수 있는 증거 제시 기록이 없습니다."
+
+    reopened = SQLiteCase001Repository(
+        tmp_path / "evidence-memory.sqlite3",
+        retain_all_exchanges=True,
+    )
+
+    assert reopened.load_last_presentation(
+        state.session_id,
+        "C02",
+        current_revision=state.revision,
+    ) == ("E01",)
+
+
+def test_live_evidence_recall_runtime_commit(
+    previous_turn, tmp_path, monkeypatch,
+):
+    from unittest.mock import Mock
+    from crimescene.scenario.schemas.evidence import EvidenceRule
+
+    from crimescene.chat.npc_chat_runtime import (
+        NPCChatTurn,
+        run_npc_chat,
+    )
+    from crimescene.chat.npc_session import NPCSessionStore
+    from crimescene.retriever.npc_output_guard import NPCGroundedReply
+    from crimescene.retriever.npc_response_gate import FALLBACK_REPLY
+    from crimescene.trigger.atomic_dialogue import (
+        SQLiteCase001Repository,
+        _StagedSessionRepository,
+    )
+
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_NPC_LONG_TERM_MEMORY", "true"
+    )
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_SEMANTIC_DIALOGUE", "true"
+    )
+
+    _, state, _, _, _, _ = previous_turn
+
+    repo = SQLiteCase001Repository(
+        tmp_path / "runtime-evidence-memory.sqlite3",
+        retain_all_exchanges=True,
+    )
+
+    repo.save_selection(
+        state.session_id, "C02", state.revision
+    )
+    repo.register_state(state)
+
+    def make_turn(current_state, question, answer):
+        return NPCChatTurn(
+            character_id="C02",
+            reply=NPCGroundedReply(
+                text=answer,
+                source_ids=(),
+                grounded=False,
+            ),
+            exchange=NPCExchange(
+                user_message=question,
+                npc_message=answer,
+                source_ids=(),
+                state_revision=current_state.revision,
+            ),
+        )
+
+    state = repo.commit_turn(
+        expected_state=state,
+        updated_state=state,
+        turn=make_turn(
+            state,
+            "이 증거를 설명해 주세요.",
+            FALLBACK_REPLY,
+        ),
+        explicit_evidence_ids=("E01",),
+        evidence_rules={
+            "E01": EvidenceRule(
+                name="신기범 일정표",
+                score=0,
+                holder="C02",
+                prerequisites=[],
+                presentation=[],
+                q=[],
+            ),
+        },
+    )
+
+    question = "제가 마지막으로 제시한 증거는 무엇인가요?"
+
+    store = NPCSessionStore(
+        repository=_StagedSessionRepository(repo)
+    )
+
+    generate = Mock()
+
+    turn = run_npc_chat(
+        question,
+        state=state,
+        session_store=store,
+        resources=None,
+        generate=generate,
+    )
+
+    assert turn.display_text == (
+        "마지막으로 제시하신 증거는 신기범 일정표입니다."
+    )
+    assert not turn.reply.grounded
+    assert turn.reply.source_ids == ()
+
+    generate.assert_not_called()
+
+    state = repo.commit_turn(
+        expected_state=state,
+        updated_state=state,
+        turn=turn,
+    )
+
+    assert len(
+        repo.load_history(state.session_id, "C02")
+    ) == 2
+
+    # Reject a forged memory reply at the transaction boundary.
+    forged = make_turn(
+        state,
+        question,
+        "마지막으로 제시하신 증거는 E29입니다.",
+    )
+
+    with pytest.raises(ValueError):
+        repo.commit_turn(
+            expected_state=state,
+            updated_state=state,
+            turn=forged,
+        )
+
+    assert repo.load_state(state.session_id) == state
+
+    assert len(
+        repo.load_history(state.session_id, "C02")
+    ) == 2
+
+    assert repo.load_last_presentation(
+        state.session_id,
+        "C02",
+        current_revision=state.revision,
+    ) == ("E01",)

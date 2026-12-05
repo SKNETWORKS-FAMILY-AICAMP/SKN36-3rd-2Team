@@ -953,6 +953,25 @@ def run_npc_chat(
                     ),
                 )
 
+            from crimescene.chat.npc_conversation_context import (
+                is_evidence_followup,
+            )
+
+            novelty_requested = (
+                not evidence_just_presented
+                and not claim_requirements
+                and (
+                    is_evidence_followup(query)
+                    or (
+                        semantic_active
+                        and semantic_route in {
+                            SemanticRoute.ELABORATE,
+                            SemanticRoute.FOLLOW_UP,
+                        }
+                    )
+                )
+            )
+
             provider_failed = False
             provider_error_code = None
 
@@ -962,6 +981,30 @@ def run_npc_chat(
                 nonlocal provider_failed, provider_error_code
 
                 try:
+                    if novelty_requested and history:
+                        system_message, user_message = active_plan.messages
+
+                        active_plan = replace(
+                            active_plan,
+                            messages=(
+                                {
+                                    **system_message,
+                                    "content": system_message["content"] + (
+                                        "\n\n[FOLLOWUP INFORMATION EXPANSION]\n"
+                                        "이전 검증 대사와 현재 질문을 비교하세요. "
+                                        "이미 설명한 사실의 표현만 바꾸어 반복하지 마세요. "
+                                        "현재 질문에 관련된 새로운 승인 사실이 있다면 "
+                                        "그 사실을 우선 설명하세요. "
+                                        "새로운 근거가 없다면 내용을 지어내지 말고 "
+                                        "알고 있는 범위에서 간결하게 답하세요. "
+                                        "필요한 재확인과 정정은 허용합니다. "
+                                        "기존 사실 검증과 접근 권한은 변경하지 않습니다."
+                                    ),
+                                },
+                                user_message,
+                            ),
+                        )
+
                     proposal = propose_synthesis(active_plan)
                 except LLMProviderError as exc:
                     provider_failed = True
@@ -1003,6 +1046,7 @@ def run_npc_chat(
                     active_plan,
                     proposal,
                     on_provider_error=record_validation_provider_error,
+                    assess_novelty=novelty_requested and bool(history),
                     history=history,
                     current_revision=state.revision,
                     history_binding=(

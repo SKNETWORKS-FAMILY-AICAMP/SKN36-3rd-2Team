@@ -1,5 +1,6 @@
 """Persistent OpenAI request quota for public operation."""
 
+import logging
 import os
 import sqlite3
 
@@ -8,8 +9,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+logger = logging.getLogger(__name__)
+
+
 class QuotaError(RuntimeError):
     """Quota exhausted or unavailable."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "LOCAL_QUOTA_UNAVAILABLE",
+    ) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def reserve_openai_call(
@@ -55,7 +68,10 @@ def reserve_openai_call(
         )
 
         if input_bytes > max_bytes:
-            raise QuotaError("Input limit exceeded")
+            raise QuotaError(
+                "Input limit exceeded",
+                code="INPUT_SIZE_EXCEEDED",
+            )
 
         day = datetime.now(timezone.utc).date().isoformat()
 
@@ -84,10 +100,18 @@ def reserve_openai_call(
                 """).fetchone()[0]
 
                 if daily_used >= daily:
-                    raise QuotaError("Daily quota exceeded")
+                    _log_usage("REJECTED", day, daily_used, total_used, daily, total)
+                    raise QuotaError(
+                        "Daily quota exceeded",
+                        code="LOCAL_DAILY_QUOTA_EXCEEDED",
+                    )
 
                 if total_used >= total:
-                    raise QuotaError("Total quota exceeded")
+                    _log_usage("REJECTED", day, daily_used, total_used, daily, total)
+                    raise QuotaError(
+                        "Total quota exceeded",
+                        code="LOCAL_TOTAL_QUOTA_EXCEEDED",
+                    )
 
                 conn.execute("""
                     INSERT INTO daily_usage(day, calls)
@@ -96,6 +120,31 @@ def reserve_openai_call(
                     DO UPDATE SET calls = calls + 1
                 """, (day,))
 
+            # Log only after commit, using the snapshot reserved under the lock.
+            _log_usage("RESERVED", day, daily_used + 1, total_used + 1, daily, total)
+
     except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
         # A broken configured quota must never permit a paid request.
         raise QuotaError("Quota unavailable") from exc
+
+
+def _log_usage(outcome, day, daily_used, total_used, daily_limit, total_limit):
+    # Numeric counters only: never include the DB path, messages or credentials.
+    fields = {
+        "quota_outcome": outcome,
+        "quota_day_utc": day,
+        "daily_used": daily_used,
+        "daily_remaining": max(0, daily_limit - daily_used),
+        "daily_limit": daily_limit,
+        "total_used": total_used,
+        "total_remaining": max(0, total_limit - total_used),
+        "total_limit": total_limit,
+    }
+    logger.log(
+        logging.INFO if outcome == "RESERVED" else logging.WARNING,
+        "NPC_OPENAI_QUOTA_USAGE outcome=%s day_utc=%s "
+        "daily_used=%s daily_remaining=%s daily_limit=%s "
+        "total_used=%s total_remaining=%s total_limit=%s",
+        *fields.values(),
+        extra=fields,
+    )

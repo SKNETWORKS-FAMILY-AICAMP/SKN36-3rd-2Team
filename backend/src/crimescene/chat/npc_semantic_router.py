@@ -586,8 +586,13 @@ def classify_semantic_route(
 
     except (LLMProviderError, ValueError, AttributeError) as exc:
         logger.warning(
-            "NPC_SEMANTIC_FAILURE kind=%s",
+            "NPC_SEMANTIC_FAILURE kind=%s code=%s",
             type(exc).__name__,
+            (
+                exc.code
+                if isinstance(exc, LLMProviderError)
+                else "INVALID_SEMANTIC_RESPONSE"
+            ),
         )
         # 분류 실패를 사건 정보 공개의 근거로 사용하지 않는다.
         return SemanticRoute.BLOCKED

@@ -952,26 +952,55 @@ def run_npc_chat(
                 )
 
             provider_failed = False
+            provider_error_code = None
 
             def generate_and_verify(
                 active_plan, *, history=rag_result.history
             ):
-                nonlocal provider_failed
+                nonlocal provider_failed, provider_error_code
 
                 try:
                     proposal = propose_synthesis(active_plan)
-                except LLMProviderError:
+                except LLMProviderError as exc:
+                    provider_failed = True
+                    provider_error_code = exc.code
+
+                    logging.getLogger(__name__).warning(
+                        "NPC_PROVIDER_FAILURE stage=generation "
+                        "code=%s status_code=%s fallback_available=%s",
+                        exc.code,
+                        exc.status_code,
+                        approved_fallback is not None,
+                    )
+
                     if approved_fallback is None:
                         raise
-                    provider_failed = True
+
                     return None, None
 
                 if proposal is None:
                     return None, None
 
+                def record_validation_provider_error(
+                    exc: LLMProviderError,
+                ) -> None:
+                    nonlocal provider_failed, provider_error_code
+
+                    provider_failed = True
+                    provider_error_code = exc.code
+
+                    logging.getLogger(__name__).warning(
+                        "NPC_PROVIDER_FAILURE stage=validation "
+                        "code=%s status_code=%s fallback_available=%s",
+                        exc.code,
+                        exc.status_code,
+                        approved_fallback is not None,
+                    )
+
                 result = verify_synthesis(
                     active_plan,
                     proposal,
+                    on_provider_error=record_validation_provider_error,
                     history=history,
                     current_revision=state.revision,
                     history_binding=(
@@ -1182,7 +1211,8 @@ def run_npc_chat(
             # Verbatim approved speech is a last-resort fallback.
             if verified is None and approved_fallback is not None:
                 logging.getLogger(__name__).warning(
-                    "NPC_APPROVED_CLAIM_FALLBACK"
+                    "NPC_APPROVED_CLAIM_FALLBACK reason=%s",
+                    provider_error_code or "GROUNDING_REJECTED",
                 )
                 verified = approved_fallback
                 response_path = "APPROVED_FALLBACK"
@@ -1198,11 +1228,13 @@ def run_npc_chat(
 
             logging.getLogger(__name__).warning(
                 "NPC_GENERATIVE_PATH path=%s initial_candidate=%s "
-                "retry_attempted=%s provider_failed=%s",
+                "retry_attempted=%s provider_failed=%s "
+                "provider_error_code=%s",
                 response_path,
                 initial_candidate,
                 retry_attempted,
                 provider_failed,
+                provider_error_code or "NONE",
             )
 
             logging.getLogger(__name__).warning(
@@ -1339,7 +1371,13 @@ def run_npc_chat(
                 ),
             )
 
-        except LLMProviderError:
+        except LLMProviderError as exc:
+            logging.getLogger(__name__).warning(
+                "NPC_PROVIDER_FAILURE stage=grounded_response "
+                "code=%s status_code=%s",
+                exc.code,
+                exc.status_code,
+            )
             report_fallback(
                 character_id, FallbackReason.PROVIDER_ERROR
             )

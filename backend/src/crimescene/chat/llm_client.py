@@ -24,9 +24,16 @@ logger = logging.getLogger(__name__)
 class LLMProviderError(RuntimeError):
     """사용자에게 노출해도 되는 공급자 실패 메시지와 HTTP 상태 코드."""
 
-    def __init__(self, message: str, *, status_code: int = 503) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = 503,
+        code: str = "LLM_PROVIDER_ERROR",
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.code = code
 
 
 def _provider() -> str:
@@ -120,34 +127,79 @@ def _openai_generate(
 
     try:
         reserve_openai_call(messages)
-    except QuotaError:
+    except QuotaError as exc:
+        logger.warning(
+            "NPC_OPENAI_QUOTA_REJECTED code=%s status_code=503",
+            exc.code,
+        )
         raise LLMProviderError(
             "AI service usage limit reached.",
             status_code=503,
+            code=exc.code,
         ) from None
 
     start = perf_counter()
     try:
         reply = client.chat.completions.create(**options)
-    except APITimeoutError as exc:
-        raise LLMProviderError(
-            "AI 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.",
-            status_code=504,
-        ) from exc
-    except APIConnectionError as exc:
-        raise LLMProviderError(
-            "AI 서비스에 연결할 수 없습니다.", status_code=503
-        ) from exc
-    except RateLimitError as exc:
-        raise LLMProviderError(
-            "AI 서비스 요청량 또는 사용 한도에 도달했습니다.", status_code=503
-        ) from exc
     except APIError as exc:
-        # 공급자 예외 원문은 프론트로 전달하거나 로그에 기록하지 않습니다.
-        logger.warning("NPC_OPENAI_ERROR kind=%s", type(exc).__name__)
+        upstream_status = getattr(exc, "status_code", None)
+        if type(upstream_status) is not int:
+            upstream_status = None
+
+        provider_code = getattr(exc, "code", None)
+
+        if isinstance(exc, APITimeoutError):
+            code = "PROVIDER_TIMEOUT"
+            status = 504
+            message = "AI 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요."
+
+        elif isinstance(exc, APIConnectionError):
+            code = "PROVIDER_CONNECTION_ERROR"
+            status = 503
+            message = "AI 서비스에 연결할 수 없습니다."
+
+        elif isinstance(exc, RateLimitError):
+            if provider_code == "insufficient_quota":
+                code = "PROVIDER_INSUFFICIENT_QUOTA"
+            elif provider_code in (
+                "rate_limit_exceeded",
+                "rate_limit_reached",
+            ):
+                code = "PROVIDER_RATE_LIMIT"
+            else:
+                code = "PROVIDER_RATE_LIMIT_UNKNOWN"
+
+            status = 503
+            message = "AI 서비스 요청량 또는 사용 한도에 도달했습니다."
+
+        else:
+            if upstream_status == 401:
+                code = "PROVIDER_AUTH_ERROR"
+            elif upstream_status == 403:
+                code = "PROVIDER_PERMISSION_ERROR"
+            elif upstream_status is not None and 500 <= upstream_status < 600:
+                code = "PROVIDER_SERVER_ERROR"
+            elif upstream_status is not None and 400 <= upstream_status < 500:
+                code = "PROVIDER_REQUEST_ERROR"
+            else:
+                code = "PROVIDER_UNKNOWN_ERROR"
+
+            status = 502
+            message = "AI 응답 생성에 실패했습니다. 서버 설정을 확인해 주세요."
+
+        # Never log provider error bodies, prompts, or credentials.
+        logger.warning(
+            "NPC_OPENAI_ERROR code=%s status_code=%s upstream_status=%s",
+            code,
+            status,
+            upstream_status,
+        )
+
         raise LLMProviderError(
-            "AI 응답 생성에 실패했습니다. 서버 설정을 확인해 주세요.", status_code=502
-        ) from exc
+            message,
+            status_code=status,
+            code=code,
+        ) from None
 
     usage = reply.usage
     logger.info(
@@ -159,7 +211,14 @@ def _openai_generate(
         getattr(usage, "completion_tokens", None),
     )
     if not reply.choices:
-        raise LLMProviderError("AI에서 비어 있는 응답을 받았습니다.", status_code=502)
+        logger.warning(
+            "NPC_OPENAI_ERROR code=PROVIDER_EMPTY_RESPONSE status_code=502"
+        )
+        raise LLMProviderError(
+            "AI에서 비어 있는 응답을 받았습니다.",
+            status_code=502,
+            code="PROVIDER_EMPTY_RESPONSE",
+        )
     return reply.choices[0].message.content or ""
 
 

@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -1757,6 +1758,11 @@ def create_app(
             ) from None
 
         except LLMProviderError as exc:
+            logging.getLogger(__name__).warning(
+                "NPC_HTTP_PROVIDER_FAILURE code=%s status_code=%s",
+                exc.code,
+                exc.status_code,
+            )
             raise HTTPException(
                 status_code=exc.status_code,
                 detail=str(exc),

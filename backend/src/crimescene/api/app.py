@@ -1650,6 +1650,22 @@ def create_app(
             if callable(approval):
                 contact_options["e30_contact_approval"] = approval
 
+        if (
+            state.content_version == "case001_1120"
+            and state.current_chapter == "CH01"
+            and evidence_ids == ("E01",)
+        ):
+            acquisition_routes = getattr(
+                request.app.state,
+                "approved_acquisition_routes",
+                None,
+            )
+
+            if acquisition_routes is not None:
+                contact_options["approved_acquisition_routes"] = (
+                    acquisition_routes
+                )
+
         npc_agent = NPCAgent(
             **contact_options,
             repository=repository,

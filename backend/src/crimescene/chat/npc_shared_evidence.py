@@ -180,3 +180,125 @@ def build_shared_evidence_items(
     )
 
     return tuple(items)
+
+
+def build_public_evidence_retry_plan(
+    plan,
+    *,
+    state: GameState,
+    character_id: str,
+    comparison: EvidenceDialogueContext,
+    documents: Sequence[PlayerDocument],
+    evaluator: PolicyEvaluator,
+):
+    """Retry using only previously authorized public E01 documents."""
+
+    import json
+    from dataclasses import replace
+
+    from crimescene.retriever.authorized_multisource_context import (
+        AuthorizedMultisourceContext,
+        _render_context,
+    )
+    from crimescene.retriever.npc_output_guard import (
+        _is_plan_bound_to_context,
+    )
+    from crimescene.retriever.npc_response_gate import NPCReplyPlan
+
+    if not isinstance(plan, NPCReplyPlan):
+        raise TypeError("NPCReplyPlan required")
+
+    if not isinstance(comparison, EvidenceDialogueContext):
+        raise TypeError("EvidenceDialogueContext required")
+
+    if comparison.evidence_ids != ("E01",):
+        return plan
+
+    comparison.validate(state, character_id)
+
+    context = plan.authorized_context
+
+    if (
+        context is None
+        or not _is_plan_bound_to_context(plan, context)
+    ):
+        return plan
+
+    # Revalidate document permissions against current GameState.
+    approved = build_shared_evidence_items(
+        state=state,
+        character_id=character_id,
+        comparison=comparison,
+        documents=documents,
+        evaluator=evaluator,
+    )
+
+    # Never grant additional sources during a retry.
+    items = tuple(
+        item
+        for item in context.items
+        if item in approved
+    )
+
+    if not items:
+        return plan
+
+    narrowed = AuthorizedMultisourceContext(
+        items=items,
+        text=_render_context(items),
+    )
+
+    system, user = plan.messages
+    original = json.loads(user["content"])
+
+    payload = {
+        "player_question": original["player_question"],
+        "verified_context": narrowed.text,
+    }
+
+    if "game_time" in original:
+        payload["game_time"] = original["game_time"]
+
+    guidance = (
+        "\n\n[PUBLIC EVIDENCE RETRY]\n"
+        "플레이어가 직접 보여 준 공개 자료를 함께 읽는 상황이다.\n"
+        "개인적인 기억이 없어도 문서에 기록된 내용을 설명할 수 있다.\n"
+        "질문에 관련된 사실을 하나 이상 확인할 수 있다면 "
+        "그 부분부터 자연스럽게 답한다.\n"
+        "일정을 아느냐는 질문에는 문서의 기록과 실제 경험을 구분한다.\n"
+        "자신의 일정이 없어도 다른 일정 기록을 설명할 수 있다.\n"
+        "예정 사항을 실제 발생한 행동으로 단정하지 않는다.\n"
+        "근거가 없는 부분만 모른다고 답한다.\n"
+        "현재 문서에 없는 정보나 비공개 사실을 추측하지 않는다.\n"
+        "원문 인용 및 의미 검증 규칙은 유지한다."
+    )
+
+    result = replace(
+        plan,
+        messages=(
+            {
+                **system,
+                "content": system["content"] + guidance,
+            },
+            {
+                **user,
+                "content": json.dumps(
+                    payload,
+                    ensure_ascii=False,
+                ),
+            },
+        ),
+        source_ids=tuple(item.source_id for item in items),
+        authorized_context=narrowed,
+    )
+
+    if not _is_plan_bound_to_context(result, narrowed):
+        raise RuntimeError("Public evidence retry binding mismatch")
+
+    logging.getLogger(__name__).warning(
+        "NPC_PUBLIC_EVIDENCE_RETRY npc=%s sources=%d",
+        character_id,
+        len(items),
+    )
+
+    return result

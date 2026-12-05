@@ -12,6 +12,7 @@ from crimescene.agents.contracts import (
 )
 from crimescene.chat.npc_rag_service import NPCRAGResources
 from crimescene.chat.npc_session import MAX_MESSAGE_LENGTH
+from crimescene.scenario.acquisition_policy import AcquisitionPolicy
 from crimescene.scenario.e30_contact import (
     approve_contact_route,
     contact_pair_recipients,
@@ -70,6 +71,7 @@ class NPCAgent:
         npc_acquisition: Callable[..., GameState] | None = None,
         reviewed_dialogue_bindings: tuple[ReviewedDialogueBinding, ...] = (),
         presentation_stage_rules: tuple[PresentationStageRule, ...] = (),
+        approved_acquisition_routes: Mapping[str, AcquisitionPolicy] | None = None,
         e30_contact_approval: Callable[[GameState], bool] | None = None,
     ) -> None:
         if not isinstance(repository, SQLiteCase001Repository):
@@ -101,6 +103,7 @@ class NPCAgent:
         self._npc_acquisition = npc_acquisition
         self._reviewed_dialogue_bindings = reviewed_dialogue_bindings
         self._presentation_stage_rules = presentation_stage_rules
+        self._approved_acquisition_routes = approved_acquisition_routes
         self._e30_contact_approval = e30_contact_approval
 
     @property
@@ -254,8 +257,19 @@ class NPCAgent:
             if evidence_id not in context.collected_evidence_ids:
                 raise PermissionError("수집하지 않은 증거입니다.")
 
-            # 기존 증거 반응 및 NPC별 제시 허용 정책 유지
+            # Approved acquisition dependencies may authorize presentation.
+            acquisition_options = (
+                {"approved_acquisition_routes": self._approved_acquisition_routes}
+                if (
+                    context.content_version == "case001_1120"
+                    and evidence_id == "E01"
+                    and self._approved_acquisition_routes is not None
+                )
+                else {}
+            )
+
             recipients = build_case001_recipients(
+                **acquisition_options,
                 policies=self._policies,
                 npc_cards=self._resources.npc_cards,
                 evidence_rules=self._resources.evidence_rules,
@@ -322,8 +336,42 @@ class NPCAgent:
                 self._presentation_stage_rules
             )
 
+        if (
+            evidence_id == "E01"
+            and not pair_ids
+            and self._approved_acquisition_routes is not None
+        ):
+            stage_options["approved_acquisition_routes"] = (
+                self._approved_acquisition_routes
+            )
+
         if self._npc_acquisition is not None:
             stage_options["npc_acquisition"] = self._npc_acquisition
+
+        # Keep server-generated trigger text separate from player speech.
+        # Protected and legacy routes retain their existing contracts.
+        selected_ids = (
+            pair_ids
+            or (
+                (request.presented_evidence_id,)
+                if request.presented_evidence_id is not None
+                else ()
+            )
+        )
+
+        if (
+            context.content_version == "case001_1120"
+            and selected_ids
+            and not set(selected_ids).intersection(
+                {"E26", "E27", "E29", "E30"}
+            )
+            and (
+                evidence_id is not None
+                or pair_options.get("presented_evidence_ids")
+                or pair_options.get("comparison_evidence_ids")
+            )
+        ):
+            stage_options["player_question"] = request.message
 
         dialogue = run_case001_npc_dialogue_atomic(
             question,

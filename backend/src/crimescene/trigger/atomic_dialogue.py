@@ -1,7 +1,7 @@
 """CASE-001: NPC 대화와 GameState를 하나의 SQLite 트랜잭션으로 저장한다."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -33,6 +33,7 @@ from crimescene.chat.npc_semantic_memory import (
 )
 from crimescene.retriever.npc_output_guard import NPCGroundedReply
 from crimescene.retriever.npc_response_gate import FALLBACK_REPLY
+from crimescene.scenario.acquisition_policy import AcquisitionPolicy
 from crimescene.scenario.loaders.unlock_graph_loader import Case001UnlockRules
 from crimescene.scenario.schemas.access_policy import AccessPolicy
 from crimescene.scenario.schemas.game_state import GamePhase, GameState
@@ -914,6 +915,7 @@ def run_case001_npc_dialogue_atomic(
     presented_evidence_id: str | None = None,
     presented_evidence_ids: tuple[str, ...] = (),
     comparison_evidence_ids: tuple[str, ...] = (),
+    player_question: str | None = None,
     expected_revision: int | None = None,
     expected_character_id: str | None = None,
     contact_route_approved: bool = False,
@@ -922,6 +924,7 @@ def run_case001_npc_dialogue_atomic(
     npc_acquisition: Callable[..., GameState] | None = None,
     reviewed_dialogue_bindings: tuple[ReviewedDialogueBinding, ...] = (),
     presentation_stage_rules: tuple[PresentationStageRule, ...] = (),
+    approved_acquisition_routes: Mapping[str, AcquisitionPolicy] | None = None,
 ) -> Case001DialogueResult:
     """DB에서 신뢰 상태를 읽고 NPC 대화와 GameState를 원자적으로 저장한다."""
 
@@ -963,6 +966,9 @@ def run_case001_npc_dialogue_atomic(
             presentation_stage_rules
         )
 
+    if approved_acquisition_routes is not None:
+        flag_options["approved_acquisition_routes"] = approved_acquisition_routes
+
     if presented_evidence_ids:
         flag_options.update({
             "presented_evidence_ids": presented_evidence_ids,
@@ -977,6 +983,9 @@ def run_case001_npc_dialogue_atomic(
             "comparison_evidence_ids": comparison_evidence_ids,
             "expected_character_id": expected_character_id,
         })
+
+    if player_question is not None:
+        flag_options["player_question"] = player_question
 
     result = run_case001_npc_dialogue(
         question,

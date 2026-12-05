@@ -38,10 +38,12 @@ def test_daily_limit(quota_db):
     for _ in range(3):
         reserve_openai_call(MESSAGES)
 
-    with pytest.raises(QuotaError):
+    with pytest.raises(QuotaError) as caught:
         reserve_openai_call(MESSAGES)
 
     assert count(quota_db) == 3
+
+    assert caught.value.code == "LOCAL_DAILY_QUOTA_EXCEEDED"
 
 
 def test_total_limit(quota_db):
@@ -53,19 +55,23 @@ def test_total_limit(quota_db):
             ("2000-01-01", 4),
         )
 
-    with pytest.raises(QuotaError):
+    with pytest.raises(QuotaError) as caught:
         reserve_openai_call(MESSAGES)
 
     assert count(quota_db) == 5
 
+    assert caught.value.code == "LOCAL_TOTAL_QUOTA_EXCEEDED"
+
 
 def test_input_limit(quota_db):
-    with pytest.raises(QuotaError):
+    with pytest.raises(QuotaError) as caught:
         reserve_openai_call([
             {"role": "user", "content": "a" * 2048},
         ])
 
     assert not quota_db.exists()
+
+    assert caught.value.code == "INPUT_SIZE_EXCEEDED"
 
 
 def test_concurrent_limit(quota_db):
@@ -86,15 +92,19 @@ def test_concurrent_limit(quota_db):
 def test_invalid_configuration(quota_db, monkeypatch):
     monkeypatch.setenv("CRIMESCENE_OPENAI_DAILY_CALLS", "invalid")
 
-    with pytest.raises(QuotaError):
+    with pytest.raises(QuotaError) as caught:
         reserve_openai_call(MESSAGES)
+
+    assert caught.value.code == "LOCAL_QUOTA_UNAVAILABLE"
 
 
 def test_missing_configuration(quota_db, monkeypatch):
     monkeypatch.delenv("CRIMESCENE_OPENAI_TOTAL_CALLS")
 
-    with pytest.raises(QuotaError):
+    with pytest.raises(QuotaError) as caught:
         reserve_openai_call(MESSAGES)
+
+    assert caught.value.code == "LOCAL_QUOTA_UNAVAILABLE"
 
 
 def test_unavailable_database(quota_db, monkeypatch):
@@ -103,8 +113,10 @@ def test_unavailable_database(quota_db, monkeypatch):
         str(quota_db.parent / "missing" / "quota.sqlite3"),
     )
 
-    with pytest.raises(QuotaError):
+    with pytest.raises(QuotaError) as caught:
         reserve_openai_call(MESSAGES)
+
+    assert caught.value.code == "LOCAL_QUOTA_UNAVAILABLE"
 
 
 def test_persisted_usage(quota_db):

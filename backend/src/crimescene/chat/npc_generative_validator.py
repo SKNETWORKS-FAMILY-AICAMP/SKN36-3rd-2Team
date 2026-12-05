@@ -458,6 +458,7 @@ def verify_synthesis(
     allow_partial: bool = False,
     history_binding: tuple[str, str] | None = None,
     claim_requirements: tuple[tuple[str, str, bool], ...] = (),
+    on_provider_error: Callable[[LLMProviderError], None] | None = None,
 ) -> VerifiedSynthesis | None:
 
     if not isinstance(plan, NPCReplyPlan):
@@ -518,6 +519,7 @@ def verify_synthesis(
                         current_revision=current_revision, generate=generate,
                         history_binding=history_binding,
                         allow_partial=False,
+                        on_provider_error=on_provider_error,
                     )
         return None
 
@@ -657,8 +659,17 @@ JSON 객체 하나만 반환한다.
             serialized,
             system_prompt=validation_prompt,
         )
-    except LLMProviderError:
-        logger.warning("NPC_SYNTHESIS_VALIDATOR_UNAVAILABLE")
+    except LLMProviderError as exc:
+        logger.warning(
+            "NPC_SYNTHESIS_VALIDATOR_UNAVAILABLE "
+            "code=%s status_code=%s",
+            exc.code,
+            exc.status_code,
+        )
+
+        if on_provider_error is not None:
+            on_provider_error(exc)
+
         return None
 
     if not _accepted_verdict(
@@ -699,6 +710,7 @@ JSON 객체 하나만 반환한다.
                         generate=provider,
                         history_binding=history_binding,
                         allow_partial=False,
+                        on_provider_error=on_provider_error,
                     )
 
                     if verified is not None:

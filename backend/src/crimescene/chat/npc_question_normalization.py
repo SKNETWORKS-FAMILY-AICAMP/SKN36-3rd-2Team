@@ -7,7 +7,7 @@ from crimescene.chat.npc_input_security import history_question_allowed
 _RELATION = re.compile(
     r"(?:신기범(?:\s*씨)?|기범|피해자)\s*(?:과|와|이랑|랑|하고)\s*"
     r"(?:무슨|어떤)\s*(?:사이|관계)"
-    r"(?:야|였어|예요|인가요|였나요|였어요|입니까|였습니까|이죠|였죠)?[?!.~]*"
+    r"(?:야|였어|예요|인가요|였나요|였어요|입니까|였습니까|이죠|였죠|세요)?[?!.~]*"
 )
 RELATION_QUESTION = "신기범과 어떤 관계였나요?"
 

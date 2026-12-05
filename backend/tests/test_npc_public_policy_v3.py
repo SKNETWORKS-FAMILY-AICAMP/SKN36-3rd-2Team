@@ -14,7 +14,7 @@ from crimescene.chat.npc_shared_evidence import (
 )
 from crimescene.chat.npc_generative_synthesis import (
     propose_synthesis,
-    _public_citation_options,
+    _character_source_options,
 )
 from crimescene.chat.npc_generative_validator import (
     verify_synthesis,
@@ -81,20 +81,18 @@ def test_generation_can_combine_personal_and_public_facts(setup):
 
         ids = [
             item["id"]
-            for item in payload["citation_options"]
-            if item["text"] in {
-                BODY,
-                "저는 행사장에 있었습니다.",
+            for item in payload["verified_context"]
+            if item["source_id"] in {
+                DOC_ID,
+                "K-C02-TEST",
             }
         ]
 
         assert len(ids) == 2
 
         return json.dumps({
-            "segments": [{
-                "text": answer,
-                "citations": ids,
-            }],
+            "text": answer,
+            "citations": ids,
         }, ensure_ascii=False)
 
     candidate = propose_synthesis(
@@ -126,10 +124,8 @@ def test_unknown_reference_rejected(setup):
     candidate = propose_synthesis(
         plan,
         generate=lambda *a, **k: json.dumps({
-            "segments": [{
-                "text": "확인했습니다.",
-                "citations": [99999],
-            }],
+            "text": "확인했습니다.",
+            "citations": [99999],
         }),
     )
 
@@ -141,17 +137,15 @@ def test_false_personal_claim_still_rejected(setup):
 
     ref = next(
         ref
-        for ref, item in _public_citation_options(plan).items()
+        for ref, item in _character_source_options(plan).items()
         if item["quote"] == BODY
     )
 
     candidate = propose_synthesis(
         plan,
         generate=lambda *a, **k: json.dumps({
-            "segments": [{
-                "text": "제가 직접 시설 점검을 완료했어요.",
-                "citations": [ref],
-            }],
+            "text": "제가 직접 시설 점검을 완료했어요.",
+            "citations": [ref],
         }, ensure_ascii=False),
     )
 
@@ -171,7 +165,168 @@ def test_no_answer_is_not_replaced_with_document_text(setup):
 
     candidate = propose_synthesis(
         plan,
-        generate=lambda *a, **k: '{"segments":[]}',
+        generate=lambda *a, **k: '{"text":"","citations":[]}',
     )
 
     assert candidate is None
+
+
+
+def test_generated_dialogue_whitespace_is_not_a_refusal(setup):
+    plan = character_plan(setup)
+
+    ref = next(
+        ref
+        for ref, item in _character_source_options(plan).items()
+        if item["source_id"] == DOC_ID
+    )
+
+    candidate = propose_synthesis(
+        plan,
+        generate=lambda *a, **k: json.dumps({
+            "text": "\n17시 30분에 시설 확인 예정이었군요.\n",
+            "citations": [ref, ref],
+        }, ensure_ascii=False),
+    )
+
+    assert candidate is not None
+    assert candidate.display_text == (
+        "17시 30분에 시설 확인 예정이었군요."
+    )
+
+    assert candidate.canonical_reply.source_ids == (DOC_ID,)
+
+
+def test_multiple_document_lines_use_one_reference(setup):
+    from dataclasses import replace
+
+    from crimescene.retriever.authorized_multisource_context import (
+        AuthorizedMultisourceContext,
+        _render_context,
+    )
+
+    plan = character_plan(setup)
+
+    items = tuple(
+        replace(
+            item,
+            content=(
+                item.content
+                + "\n21시 00분 기록실 확인 예정"
+            ),
+        )
+        if item.source_id == DOC_ID
+        else item
+        for item in plan.authorized_context.items
+    )
+
+    context = AuthorizedMultisourceContext(
+        items=items,
+        text=_render_context(items),
+    )
+
+    system, user = plan.messages
+    payload = json.loads(user["content"])
+    payload["verified_context"] = context.text
+
+    plan = replace(
+        plan,
+        authorized_context=context,
+        messages=(
+            system,
+            {
+                **user,
+                "content": json.dumps(
+                    payload,
+                    ensure_ascii=False,
+                ),
+            },
+        ),
+    )
+
+    ref = next(
+        ref
+        for ref, item in _character_source_options(plan).items()
+        if item["source_id"] == DOC_ID
+    )
+
+    candidate = propose_synthesis(
+        plan,
+        generate=lambda *a, **k: json.dumps({
+            "text": (
+                "17시 30분엔 시설을 확인하고 "
+                "21시 00분에는 기록실을 "
+                "확인할 예정이었군요."
+            ),
+            "citations": [ref],
+        }, ensure_ascii=False),
+    )
+
+    assert candidate is not None
+
+    calls = []
+
+    def validate(message, **kwargs):
+        data = json.loads(message)
+        calls.append(data)
+
+        assert "21시 00분 기록실 확인 예정" in (
+            data["segments"][0]["quotes"][0]
+            ["source_context"][0]
+        )
+
+        return '{"segments":["SUPPORTED"],"overall":"PASS"}'
+
+    result = verify_synthesis(
+        plan,
+        candidate,
+        generate=validate,
+    )
+
+    assert result is not None
+    assert len(calls) == 1
+    assert len(candidate.segments[0].quotes) == 1
+
+
+def test_unlisted_time_still_rejected(setup):
+    plan = character_plan(setup)
+
+    ref = next(
+        ref
+        for ref, item in _character_source_options(plan).items()
+        if item["source_id"] == DOC_ID
+    )
+
+    candidate = propose_synthesis(
+        plan,
+        generate=lambda *a, **k: json.dumps({
+            "text": "23시 59분에 시설 확인 예정이었습니다.",
+            "citations": [ref],
+        }, ensure_ascii=False),
+    )
+
+    assert candidate is not None
+
+    result = verify_synthesis(
+        plan,
+        candidate,
+        generate=lambda *a, **k: pytest.fail(
+            "Unsupported time must be rejected before validation"
+        ),
+    )
+
+    assert result is None
+
+
+@pytest.mark.parametrize("question", [
+    "신기범과 무슨 사이세요?",
+    "피해자랑 어떤 관계세요?",
+    "신기범과 어떤 사이세요?",
+])
+def test_relation_honorific_normalization(question):
+    from crimescene.chat.npc_question_normalization import (
+        normalize_npc_question,
+        RELATION_QUESTION,
+    )
+
+    assert normalize_npc_question(question) == RELATION_QUESTION

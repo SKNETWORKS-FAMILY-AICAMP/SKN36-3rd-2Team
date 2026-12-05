@@ -100,9 +100,24 @@ def collect_evidence_atomic(
         )
 
     # 2. 증거 획득 후 NPC 해금 조건 평가
-    new_unlocks = find_unlockable_npcs(
-        collection.state,
-        unlock_rules,
+    from crimescene.scenario.expanded_npc_unlock import (
+        apply_staged_npc_unlock,
+        staged_npc_unlock_enabled,
+    )
+
+    staged_access = (
+        state.content_version == "case001_1120"
+        and staged_npc_unlock_enabled()
+    )
+
+    # Never mix legacy unlock rules with the expanded policy.
+    new_unlocks = (
+        ()
+        if staged_access
+        else find_unlockable_npcs(
+            collection.state,
+            unlock_rules,
+        )
     )
 
     # 3. 증거·점수·해금 정보를 하나의 상태로 구성
@@ -114,6 +129,15 @@ def collect_evidence_atomic(
                 *new_unlocks,
             ],
         }
+    )
+
+    if staged_access:
+        updated = apply_staged_npc_unlock(updated)
+
+    new_unlocks = tuple(
+        npc_id
+        for npc_id in updated.unlocked_characters
+        if npc_id not in state.unlocked_characters
     )
 
     # 4. 이벤트 큐를 저장 예정 GameState에 반영합니다.

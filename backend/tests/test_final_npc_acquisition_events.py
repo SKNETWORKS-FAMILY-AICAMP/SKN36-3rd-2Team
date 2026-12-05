@@ -1,4 +1,4 @@
-﻿from unittest.mock import Mock
+from unittest.mock import Mock
 
 import pytest
 
@@ -213,3 +213,91 @@ def test_single_presentation_records_present_provenance(acquisition_runtime, mon
     detail = client.get(f"/api/games/{sid}/evidence/E12")
     assert detail.status_code == 200
     assert detail.json()["acquiredBy"] == "present"
+
+
+def test_staged_dialogue_unlock_events(
+    acquisition_runtime, monkeypatch
+):
+    from crimescene.scenario.schemas.game_state import GameState
+
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_STAGED_NPC_UNLOCK", "true"
+    )
+
+    app, client, repo, sid, rules = acquisition_runtime
+    before = repo.load_state(sid)
+
+    prepared = GameState.model_validate({
+        **before.model_dump(),
+        "current_chapter": "CH01",
+        "unlocked_chapters": ["CH00", "CH01"],
+        "unlocked_characters": ["C01"],
+        "evidence": {},
+        "score": 0,
+        "revision": before.revision + 1,
+    })
+
+    repo.commit_state(
+        expected_state=before,
+        updated_state=prepared,
+    )
+
+    selected = client.post(
+        f"/api/games/{sid}/characters/C01/select"
+    )
+    assert selected.status_code == 200, selected.text
+
+    def acquire(state, turn):
+        if "E19" in state.evidence:
+            return state
+
+        return GameState.model_validate({
+            **state.model_dump(),
+            "evidence": {
+                **state.model_dump()["evidence"],
+                "E19": {"stage": "found"},
+            },
+            "score": state.score + rules["E19"].score,
+            "revision": state.revision + 1,
+        })
+
+    app.state.published_npc_acquisition = acquire
+    before = repo.load_state(sid)
+
+    response = submit(client, sid)
+    assert response.status_code == 200, response.text
+
+    game = response.json()["game"]
+    saved = repo.load_state(sid)
+
+    expected = {"C01", "C08", "C10"}
+
+    assert set(game["unlockedCharacters"]) == expected
+    assert set(saved.unlocked_characters) == expected
+
+    unlocked = [
+        event["characterId"]
+        for event in game["events"]
+        if event["type"] == "NPC_UNLOCKED"
+    ]
+
+    assert sorted(unlocked) == ["C08", "C10"]
+
+    assert {
+        "type": "EVIDENCE_COLLECTED",
+        "evidenceId": "E19",
+    } in game["events"]
+
+    assert saved.score == before.score + rules["E19"].score
+    assert saved.document_grants == before.document_grants
+    assert saved.disclosed_cards == before.disclosed_cards
+
+    second = submit(client, sid)
+    assert second.status_code == 200, second.text
+
+    assert not any(
+        event["type"] in {"NPC_UNLOCKED", "EVIDENCE_COLLECTED"}
+        for event in second.json()["game"]["events"]
+    )
+
+    assert repo.load_state(sid).score == saved.score

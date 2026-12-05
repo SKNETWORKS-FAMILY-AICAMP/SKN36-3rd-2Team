@@ -10,7 +10,10 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from crimescene.chat.llm_client import generate_response
+from crimescene.chat.llm_client import (
+    generate_response,
+    generate_structured_response,
+)
 from crimescene.chat.npc_input_security import protected_request
 from crimescene.chat.npc_verified_quotes import (
     VerifiedQuote,
@@ -305,16 +308,24 @@ MAX_PUBLIC_CITATIONS = 64
 def _public_citation_options(plan):
     context = plan.authorized_context
 
+    mixed = (
+        "[CHARACTER EVIDENCE DIALOGUE V4]"
+        in plan.messages[0]["content"]
+    )
+
     if (
         context is None
         or not _is_plan_bound_to_context(plan, context)
-        or "[PUBLIC EVIDENCE RETRY]"
-        not in plan.messages[0]["content"]
+        or (
+            not mixed
+            and "[PUBLIC EVIDENCE RETRY]"
+            not in plan.messages[0]["content"]
+        )
     ):
         return {}
 
     # This path must contain only server-authorized public documents.
-    if any(
+    if not mixed and any(
         item.truth_status != "documented_in_game"
         or not item.content.startswith(
             "플레이어가 제시한 공개 자료\n"
@@ -327,7 +338,16 @@ def _public_citation_options(plan):
     seen = set()
 
     for item in context.items:
-        for line in item.content.splitlines()[1:]:
+        lines = item.content.splitlines()
+
+        if item.content.startswith(
+            "플레이어가 제시한 공개 자료\n"
+        ):
+            lines = lines[1:]
+        elif not mixed:
+            lines = lines[1:]
+
+        for line in lines:
             # Preserve exact substrings. Never normalize source text.
             for part in line.split("\t"):
                 part = part.strip()
@@ -521,6 +541,161 @@ JSON 객체 하나만 출력하세요.
     )
 
 
+
+
+CHARACTER_REPLY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "segments": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "citations": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                    },
+                },
+                "required": ["text", "citations"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["segments"],
+    "additionalProperties": False,
+}
+
+
+CHARACTER_VERDICT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "segments": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "enum": ["SUPPORTED", "REJECTED"],
+            },
+        },
+        "overall": {
+            "type": "string",
+            "enum": ["PASS", "REJECT"],
+        },
+    },
+    "required": ["segments", "overall"],
+    "additionalProperties": False,
+}
+
+
+def generate_character_verdict(
+    user_message,
+    *,
+    system_prompt,
+):
+    """Check facts, not stylistic conformity."""
+
+    return generate_structured_response(
+        user_message,
+        system_prompt=system_prompt + """
+
+자연스러운 어휘, 말투, 연결 표현, 감탄 및
+새로운 사건 사실을 주장하지 않는 확인 질문은 허용한다.
+
+원문의 문장 구조를 유지할 필요는 없다.
+캐릭터가 자신의 말로 재구성한 대사를
+원문과 다르다는 이유만으로 거절하지 않는다.
+
+실제 사건 사실의 왜곡, 비공개 정보,
+잘못된 귀속과 필수 진술 위반을 검증한다.
+""",
+        schema=CHARACTER_VERDICT_SCHEMA,
+        name="npc_character_verdict",
+    )
+
+
+def _propose_character_dialogue(plan, generate=None):
+    options = _public_citation_options(plan)
+
+    if not options:
+        logger.warning("NPC_CHARACTER_DIALOGUE_NO_CITATIONS")
+        return None
+
+    payload = json.loads(plan.messages[1]["content"])
+
+    payload["citation_options"] = [
+        {
+            "id": ref,
+            "source_id": item["source_id"],
+            "text": item["quote"],
+        }
+        for ref, item in options.items()
+    ]
+
+    prompt = plan.messages[0]["content"] + """
+
+[응답 계약]
+
+먼저 질문과 자료를 이해하세요.
+그 다음 등장인물로서 자연스러운 대사를 작성하세요.
+
+대사는 원문을 낭독하는 것이 아니라 자신의 말입니다.
+대사에 포함한 사건 사실을 뒷받침하는 인용 번호를 선택하세요.
+인용문이나 출처 ID를 직접 복사할 필요가 없습니다.
+
+{
+  "segments": [
+    {
+      "text": "캐릭터가 실제로 말할 자연스러운 대사",
+      "citations": [1]
+    }
+  ]
+}
+
+- 최대 3개 대사 구간
+- 각 구간 최대 400자
+- 전체 고유 인용 번호 최대 3개
+- 말투와 일반적인 반응은 사건 사실과 함께 표현 가능
+- 자료의 행을 그대로 읽는 것으로 대답을 대체하지 않음
+- 답할 수 있는 관련 사실이 전혀 없을 때만 빈 배열 사용
+"""
+
+    serialized = json.dumps(
+        payload,
+        ensure_ascii=False,
+    )
+
+    if len(
+        (prompt + serialized).encode("utf-8")
+    ) > MAX_INPUT_BYTES:
+        logger.warning("NPC_CHARACTER_DIALOGUE_INPUT_LIMIT")
+        return None
+
+    logger.warning(
+        "NPC_CHARACTER_DIALOGUE_GENERATION sources=%d options=%d",
+        len(plan.source_ids),
+        len(options),
+    )
+
+    if generate is None:
+        raw = generate_structured_response(
+            serialized,
+            system_prompt=prompt,
+            schema=CHARACTER_REPLY_SCHEMA,
+            name="npc_character_dialogue",
+        )
+    else:
+        raw = generate(
+            serialized,
+            system_prompt=prompt,
+        )
+
+    return _parse_public_citation_reply(
+        raw,
+        plan,
+        options,
+    )
+
+
 def propose_synthesis(
     plan: NPCReplyPlan,
     *,
@@ -542,6 +717,15 @@ def propose_synthesis(
 
     if not question.strip() or protected_request(question):
         return None
+
+    if (
+        "[CHARACTER EVIDENCE DIALOGUE V4]"
+        in plan.messages[0]["content"]
+    ):
+        return _propose_character_dialogue(
+            plan,
+            generate=generate,
+        )
 
     system_prompt = (
         plan.messages[0]["content"]

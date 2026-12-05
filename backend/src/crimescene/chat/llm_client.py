@@ -1,3 +1,4 @@
+
 """NPC LLM 공급자 선택: Ollama(개발용) 또는 OpenAI(서비스용).
 
 RAG 허용 문서와 검증 조건은 이 파일에서 변경하지 않습니다.
@@ -75,7 +76,12 @@ NPC_QUOTES_SCHEMA: dict[str, Any] = {
 }
 
 
-def _openai_generate(messages: list[dict[str, str]], *, json_mode: bool) -> str:
+def _openai_generate(
+    messages: list[dict[str, str]],
+    *,
+    json_mode: bool,
+    response_format: dict[str, Any] | None = None,
+) -> str:
     key = settings.openai_api_key.get_secret_value().strip()
     if not key:
         raise LLMProviderError("OPENAI_API_KEY가 설정되지 않았습니다.")
@@ -107,7 +113,9 @@ def _openai_generate(messages: list[dict[str, str]], *, json_mode: bool) -> str:
         "max_completion_tokens": _max_tokens(),
         "store": False,
     }
-    if json_mode:
+    if response_format is not None:
+        options["response_format"] = response_format
+    elif json_mode:
         options["response_format"] = NPC_QUOTES_SCHEMA
 
     try:
@@ -225,4 +233,54 @@ def generate_npc_json(messages: list[dict[str, str]]) -> str:
         response.eval_count,
         (response.eval_duration or 0) / 1_000_000_000,
     )
+    return response.message.content or ""
+
+
+
+def generate_structured_response(
+    user_message: str,
+    *,
+    system_prompt: str,
+    schema: dict[str, Any],
+    name: str,
+) -> str:
+    """Generate structured data without exposing it to the player."""
+
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_message},
+    ]
+
+    if _provider() == "openai":
+        return _openai_generate(
+            messages,
+            json_mode=False,
+            response_format={
+                "type": "json_schema",
+                "json_schema": {
+                    "name": name,
+                    "strict": True,
+                    "schema": schema,
+                },
+            },
+        )
+
+    if not settings.ollama_model:
+        raise ValueError("OLLAMA_MODEL required")
+
+    response = Client(
+        host=settings.ollama_base_url,
+        timeout=120,
+    ).chat(
+        model=settings.ollama_model,
+        messages=messages,
+        format=schema,
+        think=False,
+        keep_alive="15m",
+        options={
+            "temperature": 0.3,
+            "num_predict": _max_tokens(),
+        },
+    )
+
     return response.message.content or ""

@@ -28,8 +28,6 @@ from test_npc_public_policy_v3 import character_plan
         "직무가 뭔가요?",
         "담당 업무가 뭡니까?",
         "맡으신 일이 무엇입니까?",
-        "무슨 일 하세요?",
-        "여기서 어떤 일을 하시나요?",
         "하시는 일이 뭐야?",
     ],
 )
@@ -114,3 +112,38 @@ def test_evidence_prompt_retains_dynamic_context(setup):
     assert "단계별 대화 지침:" in prompt
     assert "정보 공개 권한을 변경하지 않습니다" in prompt
     assert "피해자와의 관계를 물으면" in prompt
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "무슨 일을 하세요?",
+        "무슨 일 하세요?",
+        "여기서 어떤 일을 하시나요?",
+    ],
+)
+def test_ambiguous_activity_preserves_semantic_routing(
+    question, monkeypatch
+):
+    from unittest.mock import Mock
+
+    assert not is_occupation_question(question)
+
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_SEMANTIC_FAST_PATH", "true"
+    )
+
+    provider = Mock(return_value="INVESTIGATION")
+
+    monkeypatch.setattr(
+        router, "generate_response", provider
+    )
+
+    result = router.classify_semantic_route(
+        question,
+        (),
+        current_revision=0,
+    )
+
+    assert result is router.SemanticRoute.INVESTIGATION
+    provider.assert_called_once()

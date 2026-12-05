@@ -21,12 +21,6 @@ _OCCUPATION_QUESTION = re.compile(
     r"뭔가요|뭡니까|뭔데요)[.!?~]*"
 )
 
-_OCCUPATION_ACTIVITY = re.compile(
-    r"(?:여기서\s*)?(?:무슨|어떤)\s*일을?\s*"
-    r"(?:하세요|하시나요|하십니까|해요|해|하시는\s*건가요)"
-    r"[.!?~]*"
-)
-
 _EXPLICIT_RELATION_ALIAS = re.compile(
     r"신기범(?:\s*(?:씨|님))?\s*"
     r"(?:"
@@ -59,7 +53,6 @@ def is_occupation_question(question: str) -> bool:
 
     return bool(
         _OCCUPATION_QUESTION.fullmatch(value)
-        or _OCCUPATION_ACTIVITY.fullmatch(value)
     )
 
 

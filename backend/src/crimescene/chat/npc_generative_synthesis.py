@@ -18,6 +18,7 @@ from crimescene.chat.npc_input_security import protected_request
 from crimescene.chat.npc_verified_quotes import (
     VerifiedQuote,
     is_renderable_quote,
+    is_renderable_source_id,
 )
 from crimescene.retriever.npc_output_guard import (
     NPCGroundedReply,
@@ -543,28 +544,196 @@ JSON 객체 하나만 출력하세요.
 
 
 
+
 CHARACTER_REPLY_SCHEMA = {
     "type": "object",
     "properties": {
-        "segments": {
+        "text": {"type": "string"},
+        "citations": {
             "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "text": {"type": "string"},
-                    "citations": {
-                        "type": "array",
-                        "items": {"type": "integer"},
-                    },
-                },
-                "required": ["text", "citations"],
-                "additionalProperties": False,
-            },
+            "items": {"type": "integer"},
         },
     },
-    "required": ["segments"],
+    "required": ["text", "citations"],
     "additionalProperties": False,
 }
+
+
+def _character_source_options(plan):
+    """Bind each reference to one authorized source item."""
+
+    context = plan.authorized_context
+
+    if (
+        context is None
+        or not _is_plan_bound_to_context(plan, context)
+        or "[CHARACTER EVIDENCE DIALOGUE V4]"
+        not in plan.messages[0]["content"]
+    ):
+        return {}
+
+    options = {}
+    seen = set()
+
+    for item in context.items:
+
+        if not is_renderable_source_id(item.source_id):
+            continue
+
+        key = (
+            item.source_id,
+            item.content,
+            item.truth_status,
+        )
+
+        if key in seen:
+            continue
+
+        lines = item.content.splitlines()
+
+        # Exclude the server wrapper and title from
+        # internal anchor selection.
+        if item.content.startswith(
+            "플레이어가 제시한 공개 자료\n"
+        ):
+            lines = lines[2:]
+
+        anchor = None
+
+        for line in lines:
+            for part in line.split("\t"):
+                quote = part.strip()[:320].strip()
+
+                if (
+                    not 6 <= len(quote) <= 320
+                    or not is_renderable_quote(quote)
+                ):
+                    continue
+
+                # The stored anchor must resolve to a unique
+                # authorized source content and truth status.
+                matching = {
+                    (other.content, other.truth_status)
+                    for other in context.items
+                    if other.source_id == item.source_id
+                    and quote in other.content
+                }
+
+                if matching == {
+                    (item.content, item.truth_status)
+                }:
+                    anchor = quote
+                    break
+
+            if anchor is not None:
+                break
+
+        if anchor is None:
+            continue
+
+        seen.add(key)
+
+        options[len(options) + 1] = {
+            "source_id": item.source_id,
+            "quote": anchor,
+            "content": item.content,
+            "truth_status": item.truth_status,
+        }
+
+    return options
+
+
+def _parse_character_source_reply(raw, plan, options):
+    """Validate dialogue and bind selected sources server-side."""
+
+    import re
+
+    def reject(reason):
+        logger.warning(
+            "NPC_CHARACTER_SOURCE_REJECTED reason=%s",
+            reason,
+        )
+        return None
+
+    if not isinstance(raw, str) or len(raw) > MAX_OUTPUT_LENGTH:
+        return reject("INVALID_OUTPUT")
+
+    try:
+        data = json.loads(
+            raw,
+            object_pairs_hook=_reject_duplicate_json_keys,
+        )
+    except (ValueError, TypeError, RecursionError):
+        return reject("INVALID_JSON")
+
+    if not isinstance(data, dict) or set(data) != {
+        "text", "citations"
+    }:
+        return reject("INVALID_SCHEMA")
+
+    text = data["text"]
+    refs = data["citations"]
+
+    if not isinstance(text, str):
+        return reject("INVALID_TEXT")
+
+    # Normalize presentation whitespace only.
+    # Do not rewrite or truncate generated factual content.
+    text = re.sub(r"[\r\n\t]+", " ", text).strip()
+
+    if text == "" and refs == []:
+        logger.warning("NPC_CHARACTER_SOURCE_NO_ANSWER")
+        return None
+
+    if (
+        not 1 <= len(text) <= MAX_SEGMENT_LENGTH
+        or not is_renderable_quote(text)
+        or protected_request(text)
+    ):
+        return reject("INVALID_TEXT_FORMAT")
+
+    if not isinstance(refs, list) or not 1 <= len(refs) <= 100:
+        return reject("INVALID_REFERENCE_ARRAY")
+
+    if any(
+        type(ref) is not int or ref not in options
+        for ref in refs
+    ):
+        return reject("UNKNOWN_REFERENCE")
+
+    # Repeated references carry no additional information.
+    refs = list(dict.fromkeys(refs))
+
+    if not 1 <= len(refs) <= 3:
+        return reject("TOO_MANY_DISTINCT_SOURCES")
+
+    quotes = [
+        {
+            "source_id": options[ref]["source_id"],
+            "quote": options[ref]["quote"],
+        }
+        for ref in refs
+    ]
+
+    candidate = parse_synthesis_candidate(
+        json.dumps({
+            "segments": [{
+                "text": text,
+                "quotes": quotes,
+            }]
+        }, ensure_ascii=False),
+        plan,
+    )
+
+    if candidate is None:
+        return reject("CANONICAL_BINDING")
+
+    logger.warning(
+        "NPC_CHARACTER_SOURCE_CANDIDATE=VALID sources=%d",
+        len(refs),
+    )
+
+    return candidate
 
 
 CHARACTER_VERDICT_SCHEMA = {
@@ -613,50 +782,60 @@ def generate_character_verdict(
     )
 
 
+
 def _propose_character_dialogue(plan, generate=None):
-    options = _public_citation_options(plan)
+    from copy import deepcopy
+
+    options = _character_source_options(plan)
 
     if not options:
-        logger.warning("NPC_CHARACTER_DIALOGUE_NO_CITATIONS")
+        logger.warning("NPC_CHARACTER_SOURCE_UNAVAILABLE")
         return None
 
     payload = json.loads(plan.messages[1]["content"])
 
-    payload["citation_options"] = [
+    # Only the provider input representation changes.
+    # The server-owned authorized plan remains unchanged.
+    payload["verified_context"] = [
         {
             "id": ref,
             "source_id": item["source_id"],
-            "text": item["quote"],
+            "text": item["content"],
+            "truth_status": item["truth_status"],
         }
         for ref, item in options.items()
     ]
 
     prompt = plan.messages[0]["content"] + """
 
-[응답 계약]
+[자연어 대화 출력 계약]
 
-먼저 질문과 자료를 이해하세요.
-그 다음 등장인물로서 자연스러운 대사를 작성하세요.
+주어진 전체 자료와 이전 대화를 이해한 뒤,
+등장인물 자신이 실제로 할 법한 말로 대답하세요.
 
-대사는 원문을 낭독하는 것이 아니라 자신의 말입니다.
-대사에 포함한 사건 사실을 뒷받침하는 인용 번호를 선택하세요.
-인용문이나 출처 ID를 직접 복사할 필요가 없습니다.
+문장을 인용 단위로 나누지 마세요.
+문서 낭독, 분석 보고서, AI의 설명처럼 말하지 마세요.
+자신의 경험은 1인칭으로, 공개 문서는 확인한 기록으로
+자연스럽게 구분하세요.
 
-{
-  "segments": [
-    {
-      "text": "캐릭터가 실제로 말할 자연스러운 대사",
-      "citations": [1]
-    }
-  ]
-}
+전체 답변을 text 하나로 작성하세요.
+대답을 뒷받침하는 문서 또는 지식 카드의 번호만
+citations에 선택하세요.
 
-- 최대 3개 대사 구간
-- 각 구간 최대 400자
-- 전체 고유 인용 번호 최대 3개
-- 말투와 일반적인 반응은 사건 사실과 함께 표현 가능
-- 자료의 행을 그대로 읽는 것으로 대답을 대체하지 않음
-- 답할 수 있는 관련 사실이 전혀 없을 때만 빈 배열 사용
+같은 자료의 여러 문장을 사용하더라도
+자료 번호는 한 번만 선택하면 됩니다.
+
+말투, 망설임, 감탄, 확인 질문, 연결 표현은
+새로운 사건 사실을 만들지 않는 한 자유롭게 표현하세요.
+
+- text: 자연스러운 대사, 최대 400자
+- citations: 실제 사용한 자료 번호 최대 3개
+- 정확한 원문 구절을 복사할 필요 없음
+- 필수 진술에 해당하는 자료는 반드시 참조
+- 내부 번호나 정보 분류를 대사에 포함하지 않음
+- 관련 근거가 전혀 없을 때만 빈 text와 빈 citations 사용
+
+JSON 객체 하나만 반환하세요.
 """
 
     serialized = json.dumps(
@@ -667,12 +846,17 @@ def _propose_character_dialogue(plan, generate=None):
     if len(
         (prompt + serialized).encode("utf-8")
     ) > MAX_INPUT_BYTES:
-        logger.warning("NPC_CHARACTER_DIALOGUE_INPUT_LIMIT")
+        logger.warning("NPC_CHARACTER_SOURCE_INPUT_LIMIT")
         return None
 
+    schema = deepcopy(CHARACTER_REPLY_SCHEMA)
+
+    schema["properties"]["citations"]["items"]["enum"] = (
+        list(options)
+    )
+
     logger.warning(
-        "NPC_CHARACTER_DIALOGUE_GENERATION sources=%d options=%d",
-        len(plan.source_ids),
+        "NPC_CHARACTER_SOURCE_GENERATION options=%d",
         len(options),
     )
 
@@ -680,8 +864,8 @@ def _propose_character_dialogue(plan, generate=None):
         raw = generate_structured_response(
             serialized,
             system_prompt=prompt,
-            schema=CHARACTER_REPLY_SCHEMA,
-            name="npc_character_dialogue",
+            schema=schema,
+            name="npc_character_source_dialogue",
         )
     else:
         raw = generate(
@@ -689,11 +873,12 @@ def _propose_character_dialogue(plan, generate=None):
             system_prompt=prompt,
         )
 
-    return _parse_public_citation_reply(
+    return _parse_character_source_reply(
         raw,
         plan,
         options,
     )
+
 
 
 def propose_synthesis(

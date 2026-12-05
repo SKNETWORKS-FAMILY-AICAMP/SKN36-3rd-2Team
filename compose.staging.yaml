@@ -1,0 +1,57 @@
+﻿name: case001-staging
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.16.0
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    mem_limit: 1024m
+    memswap_limit: 1536m
+    cpus: 1.0
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  neo4j:
+    image: neo4j:5.26.32
+    ports:
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
+    environment:
+      NEO4J_AUTH_FILE: /run/secrets/neo4j_auth
+      NEO4J_server_memory_heap_initial__size: 512M
+      NEO4J_server_memory_heap_max__size: 512M
+      NEO4J_server_memory_pagecache_size: 256M
+    secrets:
+      - neo4j_auth
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+    mem_limit: 1536m
+    memswap_limit: 2048m
+    cpus: 1.0
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 60s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+secrets:
+  neo4j_auth:
+    file: /etc/case001/neo4j-auth.txt
+
+volumes:
+  qdrant_data:
+  neo4j_data:
+  neo4j_logs:

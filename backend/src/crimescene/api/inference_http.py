@@ -1,0 +1,347 @@
+"""Issue #165 - owner-scoped objective and inference API."""
+
+from collections.abc import Callable
+from types import MappingProxyType
+
+from fastapi import APIRouter, Cookie, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from crimescene.api.django_content_client import (
+    ContentServiceError,
+)
+from crimescene.scenario.investigation_progress import (
+    InferenceRule,
+    ObjectiveRule,
+    objective_status,
+    submit_inference,
+)
+from crimescene.scenario.schemas.game_state import (
+    GamePhase,
+    GameState,
+)
+from crimescene.trigger.atomic_dialogue import SQLiteCase001Repository
+
+
+# Issue #213: 플레이어에게 공개할 수 있는 목표 문구만 관리한다.
+# 원본 힌트, 증거 ID 및 내부 완료 조건은 반환하지 않는다.
+OBJECTIVE_DISPLAY_TEXT = MappingProxyType({
+    "OBJ_FIND_STUDENT_RECORD": (
+        "학생 기록 조사",
+        "사진에서 지워진 이름과 관련된 학생 기록을 확인하세요.",
+    ),
+    "OBJ_CHECK_SCHOLARSHIP": (
+        "장학금 기록 대조",
+        "확보한 회람 자료를 장학금 수령 기록과 비교하세요.",
+    ),
+    "OBJ_CHECK_SIGNOFF": (
+        "학적 변경 승인 확인",
+        "관련 승인 기록의 서명과 날짜를 확인하세요.",
+    ),
+    "OBJ_TALK_SEOMIRAN": (
+        "학적 변경 경위 조사",
+        "서미란에게 2016년 학적 변경 경위를 질문하세요.",
+    ),
+    "OBJ_CHECK_2016_VIDEO": (
+        "과거 영상 자료 조사",
+        "2016년 행사 당시의 촬영 자료를 확인하세요.",
+    ),
+    "OBJ_VERIFY_DEPARTURE": (
+        "당시 이탈 경위 조사",
+        "확보한 기록과 진술을 시간순으로 정리하고 이동 경로를 비교하세요.",
+    ),
+    "OBJ_CHECK_DRAFT_EMAIL": (
+        "신기범의 일정 확인",
+        "현재 공개된 조사 장소에서 관련 자료를 찾고, 일정과 메일에 기록된 날짜와 시간을 대조하세요.",
+    ),
+    "OBJ_FIND_CARD_USER": (
+        "임시 카드 사용자 조사",
+        "카드 사용 기록과 다른 자료를 비교해 사용자를 좁혀 보세요.",
+    ),
+    "OBJ_FIND_SHUTDOWN_REASON": (
+        "CCTV 중단 원인 조사",
+        "영상 기록이 끊긴 시점과 같은 시간대의 다른 기록을 비교하세요.",
+    ),
+    "OBJ_RECONSTRUCT_ROUTE": (
+        "사건 당시 동선 재구성",
+        "계단 주변의 이동 시각과 경로를 비교하세요.",
+    ),
+    "OBJ_CHECK_REFLECTION": (
+        "사진 속 인물 조사",
+        "사진에 비친 인물의 알리바이를 확인하세요.",
+    ),
+})
+
+DEFAULT_OBJECTIVE_DISPLAY = (
+    "수사 목표",
+    "현재 공개된 자료와 인물을 조사하세요.",
+)
+
+
+def objective_display_text(
+    rule: ObjectiveRule,
+) -> tuple[str, str]:
+    """공개된 목표에 대해 승인된 표시 문구만 반환한다."""
+
+    title, description = OBJECTIVE_DISPLAY_TEXT.get(
+        rule.objective_id,
+        DEFAULT_OBJECTIVE_DISPLAY,
+    )
+
+    # 실제 사무실 조사 대상과 목표가 일치하는 경우만 안내한다.
+    # 내부 증거 ID나 미공개 해금 조건은 반환하지 않는다.
+    if (
+        rule.objective_id == "OBJ_CHECK_DRAFT_EMAIL"
+        and "E20" in rule.target_evidence
+    ):
+        description = (
+            "신기범 사무실이 공개되어 있다면 "
+            "2층 신기범 사무실의 컴퓨터 화면에서 "
+            "사무실 자료를 조사하세요. "
+            "확보한 일정과 메일의 날짜와 시간을 대조하세요."
+        )
+
+    return title, description
+
+
+class InferenceRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+    )
+
+    evidenceIds: list[str] = Field(
+        min_length=2,
+        max_length=3,
+    )
+
+    expectedRevision: int = Field(ge=0)
+
+
+class InferenceResponse(BaseModel):
+    accepted: bool
+    created: bool
+    inferenceIds: list[str]
+    revision: int
+
+
+class ObjectiveItem(BaseModel):
+    objectiveId: str
+    status: str
+    chapter: str
+    title: str
+    description: str
+
+
+class ObjectiveResponse(BaseModel):
+    items: list[ObjectiveItem]
+
+
+def create_inference_router(
+    *,
+    repository: SQLiteCase001Repository,
+    load_owned_request: Callable,
+    stage_events: Callable[[GameState], GameState],
+) -> APIRouter:
+    router = APIRouter()
+
+    @router.get(
+        "/api/games/{session_id}/objectives",
+        response_model=ObjectiveResponse,
+    )
+    def list_objectives(
+        session_id: str,
+        request: Request,
+        response: Response,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> ObjectiveResponse:
+        state = load_owned_request(
+            session_id,
+            request,
+            case001_owner,
+        )
+
+        rules = getattr(
+            request.app.state,
+            "approved_objective_rules",
+            (),
+        )
+
+        if (
+            not isinstance(rules, tuple)
+            or any(
+                not isinstance(rule, ObjectiveRule)
+                for rule in rules
+            )
+        ):
+            raise HTTPException(503, "Objectives unavailable")
+
+        items = []
+
+        for rule in rules:
+            status = objective_status(state, rule)
+
+            if status == "LOCKED":
+                continue
+
+            title, description = objective_display_text(rule)
+
+            items.append(
+                ObjectiveItem(
+                    objectiveId=rule.objective_id,
+                    status=status,
+                    chapter=rule.chapter,
+                    title=title,
+                    description=description,
+                )
+            )
+
+        # Display-only guidance must never unlock content.
+        chapter = state.current_chapter
+
+        guidance = {
+            "CH00": (
+                "수사 시작",
+                "프롤로그를 완료했습니다. 다음 챕터로 이동하여 수사를 시작하세요.",
+            ),
+            "CH01": (
+                "CH01 초기 수사",
+                "공개된 장소와 인물을 조사하고 확보한 자료를 비교하세요.",
+            ),
+            "CH02": (
+                "CH02 수사 진행",
+                "현재 공개된 장소와 인물을 조사하고 관련 자료를 비교하세요.",
+            ),
+            "CH03": (
+                "CH03 수사 진행",
+                "현재 확보한 기록과 진술을 비교하고 추가 단서를 조사하세요.",
+            ),
+        }
+
+        has_chapter_rules = any(
+            rule.chapter == (
+                "CH01" if chapter == "CH00" else chapter
+            )
+            for rule in rules
+        )
+
+        if (
+            state.case_id == "CASE-001"
+            and state.content_version == "case001_1120"
+            and state.phase == GamePhase.INVESTIGATION
+            and state.outcome in (None, "ONGOING")
+            and chapter in guidance
+            and chapter in state.unlocked_chapters
+            and has_chapter_rules
+            and not any(item.chapter == chapter for item in items)
+        ):
+            title, description = guidance[chapter]
+
+            items.append(
+                ObjectiveItem(
+                    objectiveId=f"GUIDANCE_{chapter}_INITIAL",
+                    status="ACTIVE",
+                    chapter=chapter,
+                    title=title,
+                    description=description,
+                )
+            )
+
+        response.headers["Cache-Control"] = "private, no-store"
+
+        return ObjectiveResponse(items=items)
+
+    @router.post(
+        "/api/games/{session_id}/inferences",
+        response_model=InferenceResponse,
+    )
+    def infer(
+        session_id: str,
+        body: InferenceRequest,
+        request: Request,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> InferenceResponse:
+        state = load_owned_request(
+            session_id,
+            request,
+            case001_owner,
+        )
+
+        if state.revision != body.expectedRevision:
+            raise HTTPException(409, "Game state changed")
+
+        ids = frozenset(body.evidenceIds)
+
+        if len(ids) != len(body.evidenceIds):
+            raise HTTPException(422, "Duplicate evidence ID")
+
+        rules = getattr(
+            request.app.state,
+            "approved_inference_rules",
+            (),
+        )
+
+        if (
+            not isinstance(rules, tuple)
+            or any(
+                not isinstance(rule, InferenceRule)
+                for rule in rules
+            )
+        ):
+            raise HTTPException(503, "Inference unavailable")
+
+        try:
+            result = submit_inference(
+                state,
+                evidence_ids=ids,
+                rules=rules,
+                **(
+                    {
+                        "e26_section_a_approved": getattr(
+                            request.app.state,
+                            "e26_section_a_approved",
+                            False,
+                        )
+                    }
+                    if "E26" in ids
+                    else {}
+                ),
+            )
+
+        except PermissionError:
+            raise HTTPException(403, "Inference denied") from None
+
+        except (TypeError, ValueError):
+            raise HTTPException(422, "Invalid inference") from None
+
+        committed = state
+
+        try:
+            if result.created:
+                updated = stage_events(result.state)
+
+                committed = repository.commit_state(
+                    expected_state=state,
+                    updated_state=updated,
+                )
+
+            elif repository.load_state(session_id) != state:
+                raise ValueError("Game state changed")
+
+        except ContentServiceError:
+            raise HTTPException(
+                503, "Story approval unavailable"
+            ) from None
+
+        except ValueError:
+            raise HTTPException(
+                409, "Game state changed"
+            ) from None
+
+        return InferenceResponse(
+            accepted=result.accepted,
+            created=result.created,
+            inferenceIds=list(result.inference_ids),
+            revision=committed.revision,
+        )
+
+    return router

@@ -1,0 +1,695 @@
+.page { min-height: 100dvh; background: #090a0c; color: #d5c8b2; }
+.header { min-height: 75px; display: flex; align-items: center; gap: 18px; padding: 12px 22px; background: linear-gradient(110deg,#211a14,#151312 65%); border-bottom: 1px solid #3b3029; }
+.header h1 { margin: 4px 0 0; font-size: 20px; color: #c6a473; }
+.header small, .titlebar small { color: #a29b90; font-size: 12px; }
+.actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.layout { display: grid; grid-template-columns: 218px minmax(0, 1fr) 168px; min-height: calc(100dvh - 75px); }
+.sidebar,.tools { padding: 14px; background: linear-gradient(170deg,#211c18,#141518 55%); }
+.sidebar { border-right: 1px solid #3b3029; }
+.tools { border-left: 1px solid #3b3029; }
+.sidebar h3,.tools h3 { margin: 10px 0; font-size: 13px; color: #c6a473; }
+.page button:not(.embeddedPanel button, .dockedNotes button, :where(.toolDialog button:not(.toolDialog > .dialogHead > button))) { padding: 9px 13px; background: #211d19; color: inherit; border: 1px solid #80633d; border-radius: 9px; cursor: pointer; }
+.page button:not(.embeddedPanel button, .dockedNotes button, :where(.toolDialog button:not(.toolDialog > .dialogHead > button))):hover:not(:disabled),.page .active { background: #493827; border-color: #c6a473; }
+.page button:not(.embeddedPanel button, .dockedNotes button, :where(.toolDialog button:not(.toolDialog > .dialogHead > button))):focus-visible { outline: 2px solid #f0d9a8; outline-offset: 2px; }
+.page button:not(.embeddedPanel button, .dockedNotes button, :where(.toolDialog button:not(.toolDialog > .dialogHead > button))):disabled { opacity: .45; cursor: default; }
+.sidebar button,.tools button { display: block; width: 100%; margin: 7px 0; text-align: left; font-size: 13px; }
+.sidebar button small { display: block; font-size: 10px; margin-top: 3px; color: #a29b90; }
+.main { min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+.main h2 { margin: 0; font-size: 18px; }
+.notice,.preview { margin: 0; padding: 8px 12px; background: #211c16; border: 1px solid #3b3029; font-size: 12px; }
+.preview { color: #b5a78f; border-style: dashed; }
+.titlebar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+.scene { position: relative; width: 100%; max-width: max(300px,calc((100dvh - 255px) * 1.7778)); aspect-ratio: 16 / 9; margin: 0 auto; overflow: hidden; background: #29231e; border: 1px solid #3b3029; border-radius: 12px; }
+.background { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+.page .hotspot { position: absolute; transform: translate(-50%,-50%); display: flex; align-items: center; gap: 6px; max-width: 155px; padding: 5px 8px; background: #15120ce6; color: #f5e2bd; border-color: #b9945d; font-size: 11px; box-shadow: 0 0 14px #e4bd6d55; z-index: 1; white-space: normal; }
+.dot { width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; background: #f5d491; box-shadow: 0 0 9px 2px #ebc27b; }
+.hotLabel { text-align: left; }
+.records { padding: 10px 12px; background: #141518; border: 1px solid #3b3029; font-size: 13px; }
+.records summary { cursor: pointer; }
+.records p,.records ul { margin: 10px 0 0; }
+.dialog { width: min(950px,94vw); max-height: 88dvh; overflow: auto; padding: 18px; background: #1c1916; color: #d5c8b2; border: 1px solid #80633d; border-radius: 12px; box-shadow: 0 18px 60px #0009; }
+.dialog::backdrop { background: #000b; }
+.dialogHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.dialogHead h2 { margin: 0; font-size: 20px; color: #c6a473; }
+.detailImage { display: block; max-width: 100%; max-height: 58dvh; object-fit: contain; margin: 0 auto; border-radius: 6px; }
+.plans { display: grid; grid-template-columns: 1fr 1fr .65fr; gap: 10px; margin: 12px 0; }
+.plan { position: relative; min-height: 300px; border: 1px solid #80633d; border-radius: 10px; background: #171513; }
+.plan h3 { position: absolute; top: 3px; left: 10px; margin: 0; font-size: 12px; color: #c6a473; }
+.page .room { position: absolute; overflow: hidden; padding: 3px; border-style: dashed; font-size: 11px; line-height: 1.2; display: grid; place-items: center; }
+.page .roomPlace { border-style: solid; }
+.room img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .35; }
+.room span { position: relative; z-index: 1; text-shadow: 0 1px 3px #000; }
+@media(max-width: 900px) { .layout { grid-template-columns: 160px minmax(0,1fr) 130px; } .header { flex-wrap: wrap; } .plans { grid-template-columns: 1fr 1fr; } }
+@media(max-width: 640px) { .layout { grid-template-columns: 1fr; } .scene { max-width: 100%; } .plans { grid-template-columns: 1fr; } .page .hotspot { font-size: 10px; padding: 3px 4px; } }
+
+/* STEP 14: desktop layout and dialog sizing, scoped to Play. */
+.page { --play-header-z: 20; }
+.header { position: sticky; top: 0; z-index: var(--play-header-z); min-height: 56px; padding: 7px 18px; gap: 10px; }
+.header h1 { font-size: 18px; margin-top: 2px; }
+.header .actions button { padding: 7px 10px; font-size: 13px; white-space: nowrap; }
+.layout { min-height: calc(100dvh - 56px); }
+.sidebar,.tools { padding: 9px 12px; }
+.sidebar h3,.tools h3 { margin: 6px 0; }
+.sidebar button,.tools button { margin: 4px 0; padding: 5px 10px; line-height: 1.25; }
+.sidebar button small { margin-top: 2px; line-height: 1.15; }
+.sidebar button { scroll-margin-block: 76px 16px; }
+.main { padding: 10px 14px; gap: 7px; }
+.main > .preview,.main > .notice { padding: 5px 10px; line-height: 1.4; }
+.titlebar { min-height: 28px; }
+.titlebar button { padding: 5px 10px; font-size: 12px; }
+.scene { flex: 0 0 auto; max-width: min(100%, max(260px, calc((100dvh - 180px) * 1.7778))); }
+.page .hotspot { width: max-content; max-width: none; white-space: nowrap; }
+.hotLabel { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }
+.records { padding: 7px 10px; }
+.dialog { position: fixed; inset: 0; margin: auto; box-sizing: border-box; height: fit-content; max-height: 92dvh; padding: 15px; overflow: auto; }
+.mapDialog { width: min(950px, 94vw); }
+.hintDialog { width: min(560px, 94vw); }
+.detailDialog { width: min(690px, 94vw); }
+.dialogHead { margin-bottom: 10px; }
+.dialogHead h2 { font-size: 19px; }
+.dialogHead button { flex-shrink: 0; padding: 6px 10px; white-space: nowrap; }
+.dialog > p { margin: 7px 0; line-height: 1.45; font-size: 13px; }
+.dialog > h3 { margin: 14px 0 5px; font-size: 16px; }
+.dialog > ul { margin: 6px 0 10px; padding-left: 22px; }
+.dialog > button { margin: 3px 5px 3px 0; padding: 6px 10px; font-size: 13px; }
+.detailImage { width: auto; height: auto; max-width: 100%; max-height: min(52dvh, 450px); object-fit: contain; }
+.plans { margin: 8px 0; }
+.plan { min-height: clamp(200px, 49dvh, 300px); }
+/* Existing GameHelp markup: local overrides only, no shared-file edits. */
+.page :global(dialog[aria-labelledby="game-help-title"]) :global(button[aria-label="도움말 닫기"]) {
+  display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; width: 36px; height: 36px; min-width: 36px;
+  padding: 0; line-height: 1; flex: 0 0 36px;
+}
+.page :global(button[aria-label="도움말 닫기"] svg) { display: block; flex-shrink: 0; margin: 0; }
+.page :global(nav[aria-label="도움말 항목"]) {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+  padding: 4px 8px; overflow-x: hidden; flex-shrink: 0;
+}
+.page :global(nav[aria-label="도움말 항목"] button) {
+  min-width: 0; width: 100%; padding: 5px 7px; font-size: 12px;
+  justify-content: center; white-space: normal; word-break: keep-all;
+}
+@media (max-width: 640px) {
+  .header { position: static; }
+  .scene { max-width: 100%; }
+  .page :global(nav[aria-label="도움말 항목"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .detailImage { max-height: 48dvh; }
+}
+
+/* STEP 05: B 컴포넌트는 기존 스타일과 상태 관리를 유지합니다. */
+.embeddedPanel { min-width: 0; min-height: 0; overflow: hidden; }
+.interviewPanel { height: max(380px, calc(100dvh - 180px)); border-radius: 12px; }
+.toolDialog { width: min(1180px, 94vw); max-width: 94vw; }
+.toolPanel { height: min(70dvh, 760px); }
+.interviewList { max-height: min(42dvh, 360px); overflow-y: auto; }
+.interviewList button { overflow-wrap: anywhere; word-break: keep-all; }
+@media (max-width: 640px) {
+  .interviewPanel { height: max(460px, 72dvh); }
+  .toolPanel { height: 65dvh; }
+  .interviewList { max-height: 32dvh; }
+}
+
+/* STEP 12-5: 노트는 Play의 독립 열로 열고, 닫으면 기존 3열로 복원합니다. */
+.dockedNotes { min-width: 0; min-height: 0; }
+@media (min-width: 1051px) {
+  .layout.notesOpen {
+    grid-template-columns: 218px minmax(0, 1fr) 168px clamp(320px, var(--play-note-width, 560px), 40vw);
+  }
+}
+@media (max-width: 1050px) {
+  .dockedNotes { grid-column: 1 / -1; }
+}
+
+/* #232 STEP 4: 통합 수사 화면 레이아웃 개선 */
+
+/* 조사 장소 및 면담 대상 목록 */
+.page .sidebar button[aria-pressed] {
+  box-sizing: border-box;
+  min-height: 36px;
+  margin: 5px 0;
+  padding: 7px 10px;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
+
+.page .sidebar button[aria-pressed] small {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+/* 현재 선택된 장소 및 면담 대상 강조 */
+.page .sidebar button[aria-pressed="true"] {
+  background: #493827;
+  border-color: #c6a473;
+  color: #f5e2bd;
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 #c6a473;
+}
+
+.page .sidebar button[aria-pressed="true"] small {
+  color: #d5c8b2;
+}
+
+.interviewList {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #3b3029;
+}
+
+/* 데스크톱 기본 3열 화면 */
+@media (min-width: 641px) {
+  .page:has(> .layout:not(.notesOpen)) {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .page:has(> .layout:not(.notesOpen)) > .header {
+    flex: 0 0 auto;
+  }
+
+  .layout:not(.notesOpen) {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .layout:not(.notesOpen) > .sidebar,
+  .layout:not(.notesOpen) > .main,
+  .layout:not(.notesOpen) > .tools {
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+  }
+
+  /* 면담 대상 목록의 중첩 스크롤 제거 */
+  .layout:not(.notesOpen) .interviewList {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .layout:not(.notesOpen) .sidebar button {
+    scroll-margin-block: 8px;
+  }
+
+  .layout:not(.notesOpen) .main > * {
+    flex-shrink: 0;
+  }
+}
+
+/* 작은 데스크톱 화면 */
+@media (min-width: 901px) and (max-width: 1100px) {
+  .layout:not(.notesOpen) {
+    grid-template-columns: 190px minmax(0, 1fr) 148px;
+  }
+}
+
+/* #232 STEP 4-6: 해상도별 화면 높이 보정 */
+@media (min-width: 641px) {
+  /* 현장 이미지와 하단 기록 영역의 공간 확보 */
+  .layout:not(.notesOpen) .main > .scene {
+    max-width: min(
+      100%,
+      max(260px, calc((100dvh - 260px) * 1.7778))
+    );
+  }
+
+  /* 면담 화면을 중앙 영역의 남은 높이에 맞춤 */
+  .layout:not(.notesOpen) .main > .interviewPanel {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 380px;
+  }
+}
+
+/* #232 STEP 4: 면담 대상 목록 가독성 개선 */
+.page .sidebar .interviewList button[aria-pressed] {
+  min-height: 36px;
+  margin: 3px 0;
+  padding: 4px 10px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.page .sidebar .interviewList button small {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.25;
+  word-break: keep-all;
+}
+
+/* #232 STEP 5: 수사 기록을 독립 영역에 배치하고 조사 화면을 유지합니다. */
+@media (min-width: 641px) {
+  .page:has(> .layout.notesOpen) {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .page:has(> .layout.notesOpen) > .header {
+    flex: 0 0 auto;
+  }
+
+  .layout.notesOpen {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+}
+
+/* 작은 화면: 하단 기록 영역도 현재 화면 높이 안에 확보합니다. */
+@media (min-width: 641px) and (max-width: 1050px) {
+  .layout.notesOpen {
+    grid-template-rows: minmax(0, 1fr) clamp(180px, 26dvh, 240px);
+  }
+
+  .layout.notesOpen > .dockedNotes {
+    grid-column: 1 / -1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* NotesPanel의 작은 화면용 고정 높이를 실제 그리드 행 높이에 맞춥니다. */
+  .layout.notesOpen > .dockedNotes > aside {
+    height: 100%;
+    min-height: 0;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1050px) {
+  .layout.notesOpen {
+    grid-template-columns: 190px minmax(0, 1fr) 148px;
+  }
+}
+
+@media (min-width: 1051px) and (max-width: 1100px) {
+  .layout.notesOpen {
+    grid-template-columns: 190px minmax(0, 1fr) 148px clamp(320px, var(--play-note-width, 560px), 40vw);
+  }
+}
+
+@media (min-width: 641px) {
+  .layout.notesOpen > .sidebar,
+  .layout.notesOpen > .main,
+  .layout.notesOpen > .tools {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+  }
+
+  .layout.notesOpen .interviewList {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .layout.notesOpen .main > * {
+    flex-shrink: 0;
+  }
+
+  .layout.notesOpen .main > .scene {
+    max-width: min(100%, max(260px, calc((100dvh - 260px) * 1.7778)));
+  }
+
+  .layout.notesOpen .main > .interviewPanel {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 380px;
+  }
+}
+
+@media (max-width: 1050px) {
+  .layout.notesOpen > .tools button[aria-expanded="true"]::after {
+    content: '↓ 화면 아래';
+    display: block;
+    margin-top: 3px;
+    font-size: 11px;
+    color: #c6a473;
+  }
+}
+
+/* #232 STEP 5: 작은 데스크톱에서 수사 기록을 세로 패널로 배치합니다.
+   수사 도구를 기록 위로 이동하여 중앙 면담 공간을 확보합니다. */
+@media (min-width: 901px) and (max-width: 1050px) {
+  .layout.notesOpen {
+    grid-template-columns: 190px minmax(0, 1fr) clamp(320px, var(--play-note-width, 560px), 40vw);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .layout.notesOpen > .sidebar {
+    grid-column: 1;
+    grid-row: 1 / 3;
+  }
+
+  .layout.notesOpen > .main {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+
+  .layout.notesOpen > .tools {
+    grid-column: 3;
+    grid-row: 1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    align-content: start;
+    padding: 6px 8px;
+    overflow: visible;
+  }
+
+  .layout.notesOpen > .tools h3 {
+    grid-column: 1 / -1;
+    margin: 2px 0;
+  }
+
+  .page .layout.notesOpen > .tools button {
+    min-width: 0;
+    margin: 0;
+    padding: 6px 3px;
+    font-size: 12px;
+    text-align: center;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  .layout.notesOpen > .tools button[aria-expanded="true"]::after {
+    content: none;
+  }
+
+  .layout.notesOpen > .dockedNotes {
+    grid-column: 3;
+    grid-row: 2;
+    min-width: 0;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .layout.notesOpen > .dockedNotes > aside {
+    height: 100%;
+    min-height: 0;
+    border-left: 1px solid #80633d;
+  }
+
+  /* 기존 NotesPanel 너비 조절 기능을 다시 노출합니다. */
+  .layout.notesOpen > .dockedNotes > aside > [role="separator"] {
+    display: block;
+    left: 0;
+  }
+}
+
+/* #232 STEP 7: 수사 도구 외부 팝업 및 타임라인 연결 */
+.toolDialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1320px, 96vw);
+  max-width: 96vw;
+  height: min(88dvh, 760px);
+  max-height: 92dvh;
+  padding: 12px;
+  overflow: hidden;
+}
+.toolDialog > .dialogHead {
+  flex: 0 0 auto;
+  margin-bottom: 8px;
+}
+.toolDialog > .toolPanel {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+  min-width: 0;
+}
+.timelineDialog {
+  width: min(880px, 96vw);
+  height: min(80dvh, 680px);
+}
+/* 타임라인의 제목은 B의 embedded 화면에서 한 번만 표시합니다. */
+.timelineDialog > .dialogHead {
+  justify-content: flex-end;
+}
+@media (min-width: 901px) and (max-width: 1050px) {
+  /* 수사 기록을 열면 도구 4개를 두 줄로 배치합니다. */
+  .layout.notesOpen > .tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .toolDialog {
+    padding: 8px;
+    height: 88dvh;
+  }
+}
+
+/* #232 STEP 8: 서버 수사 목표 표시 */
+.objectiveList {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 12px;
+}
+.objectiveItem {
+  padding: 10px 12px;
+  background: #211c16;
+  border: 1px solid #3b3029;
+  border-radius: 8px;
+}
+.objectiveHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 14px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.objectiveHead small { color: #b5a78f; font-size: 11px; }
+.objectiveHead strong { color: #f5e2bd; }
+.objectiveActive,.objectiveDone {
+  margin-left: auto;
+  padding: 2px 7px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.objectiveActive { color: #f5d491; }
+.objectiveDone { color: #b5c6a4; }
+.objectiveItem p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 타임라인 팝업 헤더 통일 */
+.timelineDialog .dialogHead {
+  justify-content: space-between;
+}
+
+.timelineDialog .toolPanel > section > h2 {
+  display: none;
+}
+
+/* #269: 현장 탐색 정합성 개선 */
+
+/* 조사 대상을 과도하게 가리지 않는 핫스팟 */
+.page .scene button.hotspot {
+  padding: 4px 7px;
+  min-height: 26px;
+  gap: 5px;
+  font-size: 11px;
+  line-height: 1.2;
+  border-radius: 7px;
+}
+
+.scene .dot {
+  width: 7px;
+  height: 7px;
+  flex-basis: 7px;
+}
+
+/* 조사 버튼과 별도로 표시하는 층간 장소 이동 */
+.sceneNavigation {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  background: #211c16;
+  border: 1px solid #80633d;
+  border-radius: 8px;
+}
+
+.navigationLabel {
+  color: #c6a473;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.page .sceneNavigation button.navigationButton {
+  max-width: 100%;
+  padding: 6px 10px;
+  font-size: 12px;
+  text-align: left;
+  line-height: 1.35;
+  word-break: keep-all;
+  white-space: normal;
+}
+
+/* 설계도 장소 명칭의 잘림 및 불필요한 줄바꿈 방지 */
+.page .mapDialog button.room {
+  min-width: 0;
+  min-height: 0;
+  padding: 2px 3px;
+  font-size: 11px;
+  line-height: 1.15;
+}
+
+.page .mapDialog button.roomCompact {
+  padding: 1px;
+  font-size: 9px;
+}
+
+.mapDialog .room span {
+  display: block;
+  max-width: 100%;
+  text-align: center;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .page .scene button.hotspot {
+    padding: 3px 5px;
+    font-size: 10px;
+  }
+}
+
+/* #269: 조사 대상 기준 핫스팟 배치 */
+
+.page .scene button.hotspot {
+  --hotspot-anchor-offset: 12px;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 0;
+  min-height: 26px;
+  white-space: normal;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+/* 표시점은 왼쪽, 텍스트는 오른쪽 */
+.page .scene button.hotspotRight {
+  flex-direction: row;
+  transform: translate(
+    calc(0px - var(--hotspot-anchor-offset)),
+    -50%
+  );
+}
+
+/* 표시점은 오른쪽, 텍스트는 왼쪽 */
+.page .scene button.hotspotLeft {
+  flex-direction: row-reverse;
+  transform: translate(
+    calc(-100% + var(--hotspot-anchor-offset)),
+    -50%
+  );
+}
+
+.scene .hotspot .dot {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+}
+
+.scene .hotspot .hotLabel {
+  min-width: 0;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
+.scene .hotspotLeft .hotLabel {
+  text-align: right;
+}
+
+.scene .hotspotRight .hotLabel {
+  text-align: left;
+}
+
+@media (max-width: 640px) {
+  .page .scene button.hotspot {
+    --hotspot-anchor-offset: 10px;
+  }
+}
+
+/* #269: 사물별 유연한 핫스팟 배치 */
+
+/* 일반 사물: 버튼 중앙 기준 */
+.page .scene button.hotspotCenter {
+  flex-direction: row;
+  transform: translate(-50%, -50%);
+}
+
+/* 행사 포스터: 사물 바로 위에 배치 */
+.page .scene button.hotspotAbove {
+  flex-direction: row;
+  transform: translate(-50%, calc(-100% - 3px));
+}
+
+/* 작은 감지 센서: 버튼 전체를 센서 왼쪽에 배치 */
+.page .scene button.hotspotBefore {
+  flex-direction: row-reverse;
+  transform: translate(calc(-100% - 3px), -50%);
+}
+
+.scene .hotspotCenter .hotLabel,
+.scene .hotspotAbove .hotLabel {
+  text-align: center;
+}
+
+.scene .hotspotBefore .hotLabel {
+  text-align: right;
+}
+
+/* #296: 현재 수사 목표 및 다음 행동 안내 */
+.main > .goalNotice {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 0 0 auto;
+  padding: 8px 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.goalNotice strong {
+  color: #e4c89d;
+}
+
+@media (max-width: 640px) {
+  .main > .goalNotice {
+    padding: 6px 8px;
+    gap: 3px;
+  }
+}

@@ -36,6 +36,7 @@ export const ALBUM: AlbumEntry[] = [
 
 export const GROUP_PHOTO = asset('group/group2016.webp')
 export const POSTER_BG = asset('backgrounds/bg_poster.webp')
+export const MEETING_BG = asset('backgrounds/bg_meeting.webp')
 
 // ── NPC 공개 프로필 (대화 화면용) ─────────────────────────────
 // 직함/외형/말투는 공개 가능한 첫 문장 수준만 담는다. 행적·비밀·관계는 넣지 않는다.
@@ -70,17 +71,17 @@ export const npcTile = (id: string) =>
 /** 인물 입상(차분) 이미지. 아직 없으면 컴포넌트가 앨범 타일로 대체한다. */
 export const npcPortrait = (id: string) => asset(`characters/${id}_calm.webp`)
 
-/** 관계도 보드의 핀 위치(%). 관계를 암시하지 않도록 고르게 흩어 둔 배치. */
+/** 관계도 보드의 핀 위치(%). 관계를 암시하지 않도록 4·3·4줄로 고르게 둔 배치. 카드 크기는 보드 높이에 맞춰 줄어 줄끼리 겹치지 않는다 */
 export const BOARD_POS: Record<CharacterId | 'V01', { x: number; y: number; tilt: number }> = {
-  V01: { x: 50, y: 54, tilt: 0 },
-  C01: { x: 14, y: 12, tilt: -3 },
-  C02: { x: 38, y: 6, tilt: 2 },
-  C03: { x: 64, y: 14, tilt: -2 },
-  C04: { x: 86, y: 8, tilt: 3 },
-  C05: { x: 24, y: 40, tilt: 2 },
-  C06: { x: 50, y: 34, tilt: -3 },
-  C07: { x: 76, y: 42, tilt: 2 },
-  C08: { x: 12, y: 68, tilt: -2 },
-  C09: { x: 42, y: 66, tilt: 3 },
-  C10: { x: 70, y: 70, tilt: -3 },
+  C01: { x: 12, y: 5, tilt: -3 },
+  C02: { x: 37, y: 8, tilt: 2 },
+  C03: { x: 63, y: 4, tilt: -2 },
+  C04: { x: 88, y: 7, tilt: 3 },
+  C05: { x: 22, y: 38, tilt: 2 },
+  V01: { x: 50, y: 36, tilt: 0 },
+  C06: { x: 78, y: 38, tilt: -3 },
+  C07: { x: 12, y: 69, tilt: -2 },
+  C08: { x: 37, y: 66, tilt: 3 },
+  C09: { x: 63, y: 70, tilt: -3 },
+  C10: { x: 88, y: 67, tilt: 2 },
 }

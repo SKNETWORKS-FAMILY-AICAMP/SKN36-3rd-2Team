@@ -19,6 +19,7 @@ import {
 
 import { useGameStore } from '../../store/gameStore'
 import styles from './Relations.module.css'
+import type { EmbedProps } from '../embed'
 
 // 피해자 정보
 const VICTIM_ID = 'V01' as const
@@ -27,22 +28,6 @@ const VICTIM = {
   id: VICTIM_ID,
   name: '신기범',
   title: '사건 피해자',
-  age: '',
-  look: '',
-}
-
-// 모든 관계도 좌표를 한곳에서 관리합니다.
-// characters.ts에 V01이 없어도 정상 작동합니다.
-const BOARD_COORDS: Record<
-  string,
-  { x: number; y: number; tilt: number }
-> = {
-  ...BOARD_POS,
-  V01: {
-    x: 50,
-    y: 54,
-    tilt: 0,
-  },
 }
 
 const EMPTY_GRAPH: RelationGraph = {
@@ -53,9 +38,9 @@ const EMPTY_GRAPH: RelationGraph = {
 type SelectedId = CharacterId | typeof VICTIM_ID
 
 const hasBoardPosition = (id: string): boolean =>
-  Object.prototype.hasOwnProperty.call(BOARD_COORDS, id)
+  Object.prototype.hasOwnProperty.call(BOARD_POS, id)
 
-export default function Relations() {
+export default function Relations({ embedded = false, onNpcSelect }: EmbedProps = {}) {
   const navigate = useNavigate()
 
   const session = useGameStore((s) => s.session)
@@ -167,7 +152,7 @@ export default function Relations() {
 
   // 좌표가 없는 노드에 접근하지 않도록 기본값 처리
   const center = (id: string) =>
-    BOARD_COORDS[id] ?? {
+    BOARD_POS[id as keyof typeof BOARD_POS] ?? {
       x: 50,
       y: 50,
       tilt: 0,
@@ -175,9 +160,8 @@ export default function Relations() {
 
 
   return (
-    <div className={styles.page}>
-      <TopNav />
-      <Toasts />
+    <div className={`${styles.page} ${embedded ? styles.embedded : ''}`}>
+      {!embedded && <><TopNav /><Toasts /></>}
 
       <main className={styles.main}>
         <section
@@ -310,8 +294,8 @@ export default function Relations() {
                   sel === VICTIM_ID ? styles.sel : '',
                 ].join(' ')}
                 style={{
-                  left: `${BOARD_COORDS.V01.x}%`,
-                  top: `${BOARD_COORDS.V01.y}%`,
+                  left: `${BOARD_POS.V01.x}%`,
+                  top: `${BOARD_POS.V01.y}%`,
                   ['--tilt' as string]: '0deg',
                 }}
                 onClick={() => { setShowAll(false); setSel(VICTIM_ID) }}
@@ -421,22 +405,6 @@ export default function Relations() {
                 {picked.title}
               </p>
 
-              <dl>
-                {picked.age && (
-                  <div>
-                    <dt>나이대</dt>
-                    <dd>{picked.age}</dd>
-                  </div>
-                )}
-
-                {picked.look && (
-                  <div>
-                    <dt>외형</dt>
-                    <dd>{picked.look}</dd>
-                  </div>
-                )}
-              </dl>
-
               <h3>확인된 관계</h3>
 
               <ul className={styles.list}>
@@ -477,7 +445,7 @@ export default function Relations() {
                     type="button"
                     className={styles.talk}
                     onClick={() =>
-                      navigate(`/chat/${picked.id}`)
+                      onNpcSelect ? onNpcSelect(picked.id) : navigate(`/chat/${picked.id}`)
                     }
                   >
                     <MessageCircle size={16} />

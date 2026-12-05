@@ -1,0 +1,505 @@
+name: CASE-001 CI
+
+on:
+  pull_request:
+    branches:
+      - dev
+  push:
+    branches:
+      - dev
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    name: FastAPI CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: backend
+
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+      RUN_DAY6_LIVE_INTEGRATION: "0"
+      RUN_OLLAMA_INTEGRATION: "0"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: "0.12.2"
+          enable-cache: false
+
+      - name: Verify private content isolation
+        working-directory: .
+        run: |
+          test ! -e .local
+          test ! -e .env
+          test ! -e backend/.env
+          test ! -e backend/django_service/.env
+
+      - name: Install locked dependencies
+        run: |
+          uv sync --locked --python 3.13
+          uv --version
+          .venv/bin/python --version
+
+      - name: Run pytest
+        run: |
+          .venv/bin/python -m pytest \
+            -q \
+            --tb=short \
+            -rs
+
+  django:
+    name: Django CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: backend/django_service
+
+    env:
+      APP_ENV: development
+      DJANGO_SETTINGS_MODULE: config.settings
+      DJANGO_DEBUG: "false"
+      DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1,testserver"
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: "0.12.2"
+          enable-cache: false
+
+      - name: Verify private content isolation
+        working-directory: .
+        run: |
+          test ! -e .local
+          test ! -e .env
+          test ! -e backend/.env
+          test ! -e backend/django_service/.env
+
+      - name: Install locked dependencies
+        run: |
+          uv sync --locked --python 3.13
+          .venv/bin/python --version
+
+      - name: Generate temporary CI credentials
+        run: |
+          .venv/bin/python - <<'PY'
+          import os
+          import secrets
+
+          keys = (
+              "DJANGO_SECRET_KEY",
+              "DJANGO_CONTENT_SERVICE_TOKEN",
+          )
+
+          with open(os.environ["GITHUB_ENV"], "a") as output:
+              for key in keys:
+                  value = secrets.token_hex(32)
+                  print(f"::add-mask::{value}")
+                  output.write(f"{key}={value}\n")
+
+          print("Temporary CI credentials generated.")
+          PY
+
+      - name: Django system check
+        run: .venv/bin/python manage.py check
+
+      - name: Migration consistency check
+        run: |
+          .venv/bin/python manage.py makemigrations \
+            --check --dry-run
+
+      - name: Run Django tests
+        run: |
+          .venv/bin/python manage.py test \
+            --noinput \
+            --verbosity 1
+
+  frontend:
+    name: Frontend CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    env:
+      VITE_API_BASE_URL: /api
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22.22.0"
+          package-manager-cache: false
+
+      - name: Verify runtime
+        run: |
+          node --version
+          npm --version
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Production build
+        run: npm run build
+
+      - name: Verify build output
+        run: |
+          test -s dist/index.html
+          test -d dist/assets
+
+      - name: Spoiler check
+        run: npm run spoiler
+
+      - name: Production dependency security audit
+        run: npm audit --omit=dev --audit-level=high
+
+  package:
+    name: Package Staging Release
+    needs:
+      - backend
+      - django
+      - frontend
+      - deployment-tests
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    env:
+      VITE_API_BASE_URL: /api
+      PYTHONUTF8: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: "0.12.2"
+          enable-cache: false
+
+      - name: Install Python
+        run: uv python install 3.13
+
+      - name: Install Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22.22.0"
+          package-manager-cache: false
+
+      - name: Verify private content isolation
+        run: |
+          test ! -e .local
+          test ! -e .env
+          test ! -e backend/.env
+          test ! -e backend/django_service/.env
+
+          test -z "$(find frontend -maxdepth 1 \
+            -name '.env*' ! -name '.env.example' \
+            -print -quit)"
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npm run spoiler
+          npm audit --omit=dev --audit-level=high
+
+      - name: Package frontend
+        run: |
+          uv run --no-project --python 3.13 python \
+            deploy/scripts/package_frontend.py \
+            --repo "$GITHUB_WORKSPACE" \
+            --output "$RUNNER_TEMP/case001-packages/frontend"
+
+      - name: Package backend
+        run: |
+          uv run --no-project --python 3.13 python \
+            deploy/scripts/package_backend.py \
+            --repo "$GITHUB_WORKSPACE" \
+            --output "$RUNNER_TEMP/case001-packages/backend"
+
+      - name: Verify release package identity
+        run: |
+          uv run --no-project --python 3.13 python - <<'PY'
+          import hashlib
+          import json
+          import os
+
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "case001-packages"
+
+          manifests = []
+
+          for component in ("frontend", "backend"):
+              directory = root / component
+
+              archive = directory / (
+                  f"case001-staging-{component}.zip"
+              )
+
+              manifest = directory / (
+                  f"case001-staging-{component}.manifest.json"
+              )
+
+              data = json.loads(
+                  manifest.read_text(encoding="utf-8")
+              )
+
+              assert data["project"] == "CASE-001"
+              assert data["environment"] == "staging"
+              assert data["base_commit"] == os.environ["GITHUB_SHA"]
+              assert data["archive"] == archive.name
+              assert data["archive_size"] == archive.stat().st_size
+
+              assert hashlib.sha256(
+                  archive.read_bytes()
+              ).hexdigest() == data["archive_sha256"]
+
+              manifests.append(data)
+
+              print(
+                  component,
+                  "files:", data["file_count"],
+                  "integrity: PASS",
+              )
+
+          assert manifests[0]["source_tree"] == manifests[1]["source_tree"]
+
+          print("SOURCE IDENTITY: PASS")
+          print("RELEASE PACKAGES: PASS")
+          PY
+
+      - name: Verify release integrity and publish checksums
+        run: |
+          uv run --no-project --python 3.13 python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import subprocess
+          import sys
+
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "case001-packages"
+          workspace = Path(os.environ["GITHUB_WORKSPACE"])
+          commit = os.environ["GITHUB_SHA"]
+
+          tree = subprocess.check_output(
+              ["git", "rev-parse", "HEAD^{tree}"],
+              text=True,
+              cwd=workspace,
+          ).strip()
+
+          summary = [
+              "## CASE-001 Staging Release",
+              "",
+              f"- Source commit: `{commit}`",
+              f"- Source tree: `{tree}`",
+              "",
+              "| File | SHA256 |",
+              "|---|---|",
+          ]
+
+          for component in ("frontend", "backend"):
+              directory = root / component
+
+              archive = directory / (
+                  f"case001-staging-{component}.zip"
+              )
+
+              manifest = directory / (
+                  f"case001-staging-{component}.manifest.json"
+              )
+
+              digest = hashlib.sha256(
+                  manifest.read_bytes()
+              ).hexdigest()
+
+              metadata = json.loads(
+                  manifest.read_text(encoding="utf-8")
+              )
+
+              if metadata["source_tree"] != tree:
+                  raise RuntimeError("Source tree mismatch")
+
+              subprocess.run(
+                  [
+                      sys.executable,
+                      "-B",
+                      str(workspace / "deploy/scripts/verify_release.py"),
+                      "--component", component,
+                      "--archive", str(archive),
+                      "--manifest", str(manifest),
+                      "--manifest-sha256", digest,
+                      "--commit", commit,
+                  ],
+                  check=True,
+              )
+
+              archive_hash = hashlib.sha256(
+                  archive.read_bytes()
+              ).hexdigest()
+
+              summary.extend([
+                  f"| {archive.name} | `{archive_hash}` |",
+                  f"| {manifest.name} | `{digest}` |",
+              ])
+
+              print(f"{component.upper()} MANIFEST SHA256: {digest}")
+              print(f"{component.upper()} ARCHIVE SHA256: {archive_hash}")
+
+          summary.extend([
+              "",
+              "Release integrity verification: PASS",
+              "",
+              "Deploy only artifacts from trusted private dev runs.",
+          ])
+
+          with open(
+              os.environ["GITHUB_STEP_SUMMARY"],
+              "a",
+              encoding="utf-8",
+          ) as output:
+              output.write("\n".join(summary) + "\n")
+
+          print("SUCCESS: Release checksums published")
+          PY
+
+      - name: Upload private staging release
+        if: >-
+          github.event.repository.private == true &&
+          github.ref == 'refs/heads/dev' &&
+          (github.event_name == 'push' ||
+          github.event_name == 'workflow_dispatch')
+
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: case001-staging-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/case001-packages/frontend/case001-staging-frontend.zip
+            ${{ runner.temp }}/case001-packages/frontend/case001-staging-frontend.manifest.json
+            ${{ runner.temp }}/case001-packages/backend/case001-staging-backend.zip
+            ${{ runner.temp }}/case001-packages/backend/case001-staging-backend.manifest.json
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+
+  deployment-tests:
+    name: Deployment safety tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s deploy/tests -v
+
+  deploy:
+    name: Deploy AWS staging
+    needs: [backend, django, frontend, deployment-tests, package]
+    if: >-
+      github.repository == 'SKNETWORKS-FAMILY-AICAMP/SKN36-3rd-2Team' &&
+      github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: case001-aws-staging
+      cancel-in-progress: false
+    env:
+      VITE_API_BASE_URL: /api
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      AWS_REGION: ap-southeast-2
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate fixed account configuration
+        shell: bash
+        run: '[[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo "Set AWS_ACCOUNT_ID repository variable after AWS bootstrap"; exit 1; }'
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: '0.12.2'
+          enable-cache: false
+      - run: uv python install 3.13
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - name: Build verified source without public artifacts
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npm run spoiler
+          npm audit --omit=dev --audit-level=high
+      - name: Package exact workflow commit
+        run: |
+          uv run --no-project --python 3.13 python deploy/scripts/package_backend.py --repo "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/case001-cd/backend"
+          uv run --no-project --python 3.13 python deploy/scripts/package_frontend.py --repo "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/case001-cd/frontend"
+      - name: Authenticate with GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/case001-staging-deploy-role
+          aws-region: ap-southeast-2
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: case001-${{ github.run_id }}
+          role-duration-seconds: 7200
+          unset-current-credentials: true
+      - name: Validate CloudFront deployment policy
+        run: uv run --no-project --python 3.13 python deploy/scripts/publish_cloudfront.py --check-only
+      - name: Private S3 transfer and fixed SSM deployment
+        run: uv run --no-project --python 3.13 python deploy/scripts/publish_staging.py
+      - name: Publish verified frontend to CloudFront
+        run: uv run --no-project --python 3.13 python deploy/scripts/publish_cloudfront.py
+      - name: Deployment result
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          echo "CD job result: $RESULT" >> "$GITHUB_STEP_SUMMARY"
+          echo 'Cancellation/timeout does not prove remote rollback. Check the recorded SSM command and /var/lib/case001/deploy/status.json before retrying.' >> "$GITHUB_STEP_SUMMARY"

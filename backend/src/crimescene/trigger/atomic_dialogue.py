@@ -1,6 +1,7 @@
 """CASE-001: NPC 대화와 GameState를 하나의 SQLite 트랜잭션으로 저장한다."""
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,7 +14,23 @@ from crimescene.chat.npc_session import (
     NPCSessionStore,
 )
 from crimescene.chat.npc_session_repository import SQLiteNPCSessionRepository
+from crimescene.chat.npc_memory_recall import (
+    build_memory_recall_reply,
+    is_first_memory_recall_question,
+    is_memory_recall_question,
+)
+from crimescene.chat.npc_pressure_dialogue import (
+    is_approved_pressure_reply,
+)
 from crimescene.chat.npc_social_dialogue import is_approved_social_reply
+from crimescene.chat.npc_semantic_router import (
+    is_approved_semantic_social_reply,
+    semantic_state_allowed,
+)
+from crimescene.chat.npc_semantic_memory import (
+    semantic_memory_kind,
+    build_semantic_memory_reply,
+)
 from crimescene.retriever.npc_output_guard import NPCGroundedReply
 from crimescene.retriever.npc_response_gate import FALLBACK_REPLY
 from crimescene.scenario.loaders.unlock_graph_loader import Case001UnlockRules
@@ -24,6 +41,11 @@ from crimescene.trigger.case001_dialogue import (
     run_case001_npc_dialogue,
 )
 from crimescene.trigger.dialogue_lock import exclusive_per_session
+from crimescene.trigger.expanded_dialogue import (
+    ReviewedDialogueBinding,
+    apply_reviewed_dialogue,
+)
+from crimescene.trigger.npc_stage_rules import PresentationStageRule
 from crimescene.trigger.npc_trigger import NPCTriggerRule
 
 
@@ -124,6 +146,7 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
         *,
         expected_state: GameState,
         updated_state: GameState,
+        expected_active_character_id: str | None = None,
     ) -> GameState:
         """일반 게임 상태 변경을 revision 검사 후 원자적으로 저장합니다."""
 
@@ -137,6 +160,7 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
             expected_state.case_id != "CASE-001"
             or updated_state.case_id != expected_state.case_id
             or updated_state.session_id != expected_state.session_id
+            or updated_state.content_version != expected_state.content_version
         ):
             raise ValueError("사건 또는 세션 정보가 일치하지 않습니다.")
 
@@ -188,6 +212,13 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                 raise ValueError("NPC 세션 상태가 일치하지 않습니다.")
 
             # GameState와 NPC 세션 revision을 하나의 트랜잭션으로 갱신합니다.
+            if (
+                expected_active_character_id is not None
+                and selection["active_character_id"]
+                != expected_active_character_id
+            ):
+                raise ValueError("Active NPC changed")
+
             db.execute(
                 """
                 UPDATE game_states
@@ -211,6 +242,10 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                     updated_state.revision,
                     updated_state.session_id,
                 ),
+            )
+
+            self._record_timeline_discoveries(
+                db, expected_state, updated_state
             )
 
         return updated_state
@@ -239,6 +274,86 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                 )
                 """
             )
+
+        with self._connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS timeline_discoveries (
+                    session_id TEXT NOT NULL,
+                    evidence_id TEXT NOT NULL,
+                    chapter TEXT NOT NULL,
+                    discovered_revision INTEGER NOT NULL,
+                    discovery_order INTEGER NOT NULL,
+                    PRIMARY KEY (session_id, evidence_id),
+                    UNIQUE (session_id, discovery_order),
+                    FOREIGN KEY (session_id)
+                        REFERENCES game_states(session_id)
+                        ON DELETE CASCADE
+                )
+            """)
+
+    def _record_timeline_discoveries(self, db, before, after):
+        if after.content_version != "case001_1120":
+            return
+
+        acquired = sorted(
+            eid for eid, item in after.evidence.items()
+            if item.stage in {"found", "resolved"}
+            and eid not in before.evidence
+            and eid not in {"E07", "E26", "E27", "E29", "E30"}
+        )
+
+        if not acquired:
+            return
+
+        order = db.execute(
+            """SELECT COALESCE(MAX(discovery_order), 0)
+               FROM timeline_discoveries
+               WHERE session_id = ?""",
+            (after.session_id,),
+        ).fetchone()[0]
+
+        for eid in acquired:
+            # Preserve the first discovery even after evidence reacquisition.
+            existing = db.execute(
+                '''SELECT 1
+                   FROM timeline_discoveries
+                   WHERE session_id = ? AND evidence_id = ?''',
+                (after.session_id, eid),
+            ).fetchone()
+
+            if existing is not None:
+                continue
+
+            order += 1
+
+            db.execute(
+                """INSERT INTO timeline_discoveries (
+                       session_id, evidence_id, chapter,
+                       discovered_revision, discovery_order
+                   ) VALUES (?, ?, ?, ?, ?)""",
+                (
+                    after.session_id,
+                    eid,
+                    after.current_chapter,
+                    after.revision,
+                    order,
+                ),
+            )
+
+    def load_timeline_discoveries(self, session_id):
+        self._validate_session_id(session_id)
+
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT evidence_id, chapter,
+                          discovered_revision, discovery_order
+                   FROM timeline_discoveries
+                   WHERE session_id = ?
+                   ORDER BY discovery_order""",
+                (session_id,),
+            ).fetchall()
+
+        return tuple(dict(row) for row in rows)
 
     def register_state(self, state: GameState) -> None:
         """NPC 선택 완료 후 초기 GameState를 등록한다. 재등록은 멱등 처리한다."""
@@ -340,6 +455,7 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
             expected_state.case_id != "CASE-001"
             or updated_state.case_id != expected_state.case_id
             or updated_state.session_id != expected_state.session_id
+            or updated_state.content_version != expected_state.content_version
             or updated_state.revision < expected_state.revision
         ):
             raise ValueError("게임 상태의 사건·세션·revision이 잘못됐습니다.")
@@ -389,6 +505,42 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
         if reply.grounded and not reply.source_ids:
             raise ValueError("검증된 응답에는 출처가 필요합니다.")
 
+        if exchange.display_text is not None:
+            from crimescene.chat.npc_history_display import (
+                is_valid_stored_display,
+                render_stored_npc_message,
+            )
+
+            display_binding = (
+                expected_state.session_id,
+                exchange.state_revision,
+                exchange.user_message,
+            )
+
+            if (
+                expected_state.content_version != "case001_1120"
+                or not isinstance(exchange.display_text, str)
+                or len(exchange.display_text) > MAX_REPLY_LENGTH
+                or render_stored_npc_message(
+                    exchange.npc_message,
+                    exchange.source_ids,
+                    character_id=turn.character_id,
+                    stored_display=exchange.display_text,
+                    binding=display_binding,
+                ) != turn.display_text
+                or not is_valid_stored_display(
+                    exchange.npc_message,
+                    exchange.source_ids,
+                    turn.character_id,
+                    exchange.display_text,
+                    binding=display_binding,
+                )
+            ):
+                raise ValueError("검증되지 않은 화면 응답입니다.")
+
+        memory_recall = False
+        memory_kind = None
+
         if not reply.grounded:
             is_safe_social = is_approved_social_reply(
                 turn.character_id,
@@ -396,8 +548,61 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                 reply.text,
             )
 
+            memory_recall = (
+                not reply.source_ids
+                and reply.text != FALLBACK_REPLY
+                and expected_state.case_id == "CASE-001"
+                and expected_state.content_version == "case001_1120"
+                and is_memory_recall_question(exchange.user_message)
+            )
+
+            memory_kind = (
+                semantic_memory_kind(reply.text)
+                if (
+                    not reply.source_ids
+                    and semantic_state_allowed(expected_state)
+                )
+                else None
+            )
+
+            if (
+                memory_kind is not None
+                and turn.display_text != reply.text
+            ):
+                raise ValueError("Memory display mismatch")
+
+            is_safe_semantic = is_approved_semantic_social_reply(
+                turn.character_id,
+                reply.text,
+                state=expected_state,
+            )
+
+            if (
+                is_safe_semantic
+                and turn.display_text != reply.text
+            ):
+                raise ValueError("Semantic display mismatch")
+
+            is_safe_pressure = is_approved_pressure_reply(
+                turn.character_id,
+                exchange.user_message,
+                reply.text,
+                state=expected_state,
+            )
+
+            if is_safe_pressure:
+                if turn.display_text != reply.text:
+                    raise ValueError(
+                        "Pressure display mismatch"
+                    )
+
             if reply.source_ids or (
-                reply.text != FALLBACK_REPLY and not is_safe_social
+                reply.text != FALLBACK_REPLY
+                and not is_safe_social
+                and not is_safe_semantic
+                and memory_kind is None
+                and not memory_recall
+                and not is_safe_pressure
             ):
                 raise ValueError("검증되지 않은 NPC 응답은 저장할 수 없습니다.")
 
@@ -448,6 +653,112 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
             ):
                 raise ValueError("NPC 선택 상태 또는 revision이 변경됐습니다.")
 
+            # 의미 기반 기억도 동일한 트랜잭션에서 검증한다.
+            if memory_kind is not None:
+
+                order = "ASC" if memory_kind == "first" else "DESC"
+
+                previous_memory = db.execute(
+                    f"""
+                    SELECT
+                        user_message,
+                        npc_message,
+                        source_ids_json,
+                        state_revision
+                    FROM npc_exchanges
+                    WHERE session_id = ?
+                      AND character_id = ?
+                    ORDER BY id {order}
+                    LIMIT 1
+                    """,
+                    (
+                        expected_state.session_id,
+                        turn.character_id,
+                    ),
+                ).fetchone()
+
+                expected_memory = build_semantic_memory_reply(
+                    turn.character_id,
+                    kind=memory_kind,
+                    previous_question=(
+                        previous_memory["user_message"]
+                        if previous_memory is not None
+                        else None
+                    ),
+                    previous_revision=(
+                        previous_memory["state_revision"]
+                        if previous_memory is not None
+                        else None
+                    ),
+                    previous_answer=(
+                        previous_memory["npc_message"]
+                        if previous_memory is not None
+                        else None
+                    ),
+                    previous_source_ids=(
+                        json.loads(previous_memory["source_ids_json"])
+                        if previous_memory is not None
+                        else ()
+                    ),
+                    current_revision=expected_state.revision,
+                )
+
+                if (
+                    expected_memory is None
+                    or reply.text != expected_memory
+                ):
+                    raise ValueError(
+                        "검증되지 않은 의미 기반 기억 응답"
+                    )
+
+            # 동일 트랜잭션에서 저장된 기억을 재검증한다.
+            if memory_recall:
+                order = (
+                    "ASC"
+                    if is_first_memory_recall_question(
+                        exchange.user_message
+                    )
+                    else "DESC"
+                )
+
+                # 정렬 방향은 서버가 결정한 고정 상수만 사용한다.
+                previous = db.execute(
+                    f'''
+                    SELECT user_message, state_revision
+                    FROM npc_exchanges
+                    WHERE session_id = ?
+                      AND character_id = ?
+                    ORDER BY id {order}
+                    LIMIT 1
+                    ''',
+                    (
+                        expected_state.session_id,
+                        turn.character_id,
+                    ),
+                ).fetchone()
+
+                expected_reply = build_memory_recall_reply(
+                    turn.character_id,
+                    exchange.user_message,
+                    previous_question=(
+                        previous["user_message"]
+                        if previous is not None else None
+                    ),
+                    previous_revision=(
+                        previous["state_revision"]
+                        if previous is not None else None
+                    ),
+                    current_revision=expected_state.revision,
+                )
+
+                if (
+                    expected_reply is None
+                    or reply.text != expected_reply
+                ):
+                    raise ValueError(
+                        "검증되지 않은 기억 응답입니다."
+                    )
+
             # 1. 게임 상태 저장
             db.execute(
                 """
@@ -462,6 +773,10 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                 ),
             )
 
+            self._record_timeline_discoveries(
+                db, expected_state, committed_state
+            )
+
             # 2. 검증된 NPC 대화 저장
             db.execute(
                 """
@@ -471,9 +786,10 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                     user_message,
                     npc_message,
                     source_ids_json,
-                    state_revision
+                    state_revision,
+                    display_text
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     expected_state.session_id,
@@ -485,6 +801,7 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                         ensure_ascii=False,
                     ),
                     exchange.state_revision,
+                    exchange.display_text,
                 ),
             )
 
@@ -595,7 +912,16 @@ def run_case001_npc_dialogue_atomic(
     policies: dict[str, AccessPolicy],
     trigger_rules: tuple[NPCTriggerRule, ...],
     presented_evidence_id: str | None = None,
+    presented_evidence_ids: tuple[str, ...] = (),
+    comparison_evidence_ids: tuple[str, ...] = (),
+    expected_revision: int | None = None,
+    expected_character_id: str | None = None,
+    contact_route_approved: bool = False,
     flag_config: Case001UnlockRules | None = None,
+    stage_events: Callable[[GameState], GameState] | None = None,
+    npc_acquisition: Callable[..., GameState] | None = None,
+    reviewed_dialogue_bindings: tuple[ReviewedDialogueBinding, ...] = (),
+    presentation_stage_rules: tuple[PresentationStageRule, ...] = (),
 ) -> Case001DialogueResult:
     """DB에서 신뢰 상태를 읽고 NPC 대화와 GameState를 원자적으로 저장한다."""
 
@@ -605,13 +931,52 @@ def run_case001_npc_dialogue_atomic(
     # 서버 DB에 저장된 최신 상태만 사용한다.
     state = repository.load_state(session_id)
 
+    if comparison_evidence_ids and (
+        presented_evidence_id is not None
+        or presented_evidence_ids
+        or contact_route_approved
+    ):
+        raise PermissionError("Ambiguous comparison request")
+
     # 기존 #23 대화 검증은 유지하면서 DB 쓰기만 지연한다.
+    if presented_evidence_ids or comparison_evidence_ids:
+        if (
+            expected_revision is None
+            or expected_character_id is None
+            or state.revision != expected_revision
+            or repository.load_selection(session_id) != (
+                expected_character_id,
+                expected_revision,
+            )
+        ):
+            raise ValueError("Game state changed")
+
     staged = _StagedSessionRepository(repository)
 
     store = NPCSessionStore(repository=staged)
 
     # 기존 #24 테스트의 모킹 함수와 호환성을 유지합니다.
     flag_options = {"flag_config": flag_config} if flag_config is not None else {}
+
+    if presentation_stage_rules:
+        flag_options["presentation_stage_rules"] = (
+            presentation_stage_rules
+        )
+
+    if presented_evidence_ids:
+        flag_options.update({
+            "presented_evidence_ids": presented_evidence_ids,
+            "expected_character_id": expected_character_id,
+        })
+
+        if contact_route_approved:
+            flag_options["contact_route_approved"] = True
+
+    if comparison_evidence_ids:
+        flag_options.update({
+            "comparison_evidence_ids": comparison_evidence_ids,
+            "expected_character_id": expected_character_id,
+        })
 
     result = run_case001_npc_dialogue(
         question,
@@ -627,13 +992,96 @@ def run_case001_npc_dialogue_atomic(
     if staged.pending is None or staged.pending != result.turn.exchange:
         raise RuntimeError("검증된 NPC 대화가 임시 저장되지 않았습니다.")
 
+    # Read-only comparison must not grant evidence or progression.
+    if comparison_evidence_ids:
+        if result.state != state:
+            raise RuntimeError("Comparison changed game state")
+
+        if result.presentation_created or result.trigger_ids:
+            raise RuntimeError("Comparison created progression events")
+
+        committed = repository.commit_turn(
+            expected_state=state,
+            updated_state=state,
+            turn=result.turn,
+        )
+
+        return replace(result, state=committed)
+
+    # 검증된 NPC 대화 결과를 기준으로 이벤트 큐를 평가합니다.
+    updated = result.state
+
+    if reviewed_dialogue_bindings:
+        updated = apply_reviewed_dialogue(
+            updated,
+            active_character_id=result.turn.character_id,
+            trigger_ids=result.trigger_ids,
+            source_ids=result.turn.reply.source_ids,
+            grounded=result.turn.reply.grounded,
+            presented_evidence_id=presented_evidence_id,
+            bindings=reviewed_dialogue_bindings,
+            **(
+                {"presented_evidence_ids": presented_evidence_ids}
+                if presented_evidence_ids else {}
+            ),
+        )
+
+    if npc_acquisition is not None:
+        from crimescene.scenario.evidence_collection import (
+            annotate_dialogue_acquisition,
+        )
+
+        previously_collected = frozenset(updated.evidence)
+
+        updated = npc_acquisition(updated, result.turn)
+
+        # 승인된 NPC 획득 처리에서 새로 생성된 증거만 기록한다.
+        updated = annotate_dialogue_acquisition(
+            updated,
+            previously_collected=previously_collected,
+            character_id=result.turn.character_id,
+            presented_evidence_ids=(
+                presented_evidence_ids
+                or ((presented_evidence_id,) if presented_evidence_id else ())
+            ),
+        )
+
+    if presented_evidence_ids and contact_route_approved is True:
+        from crimescene.scenario.e30_contact import (
+            record_contact_request,
+        )
+
+        updated = record_contact_request(
+            updated,
+            active_character_id=result.turn.character_id,
+            presented_evidence_ids=presented_evidence_ids,
+        )
+
+    if stage_events is not None:
+        updated = stage_events(updated)
+
+    # 대화 기록, GameState, 이벤트 큐를 함께 저장합니다.
     committed = repository.commit_turn(
         expected_state=state,
-        updated_state=result.state,
+        updated_state=updated,
         turn=result.turn,
     )
 
     return replace(
         result,
         state=committed,
+        collected_evidence_ids=tuple(
+            sorted(
+                eid
+                for eid, item in committed.evidence.items()
+                if item.stage in {"found", "resolved"}
+                and eid not in state.evidence
+            )
+        ),
+        unlocked_npc_ids=tuple(
+            sorted(
+                set(committed.unlocked_characters)
+                - set(state.unlocked_characters)
+            )
+        ),
     )

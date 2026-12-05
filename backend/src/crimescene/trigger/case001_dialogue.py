@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from crimescene.chat.npc_chat_runtime import NPCChatTurn, run_npc_chat
 from crimescene.chat.npc_rag_service import NPCRAGResources
 from crimescene.chat.npc_session import NPCSessionStore
+from crimescene.scenario.e30_contact import (
+    contact_pair_recipients,
+)
 from crimescene.scenario.loaders.unlock_graph_loader import Case001UnlockRules
 from crimescene.scenario.npc_access import (
     NPCKnowledgeCardV71,
@@ -16,6 +19,7 @@ from crimescene.scenario.schemas.access_policy import AccessPolicy
 from crimescene.scenario.schemas.evidence import EvidenceRule
 from crimescene.scenario.schemas.game_state import GameState
 from crimescene.trigger.evidence_presentation import process_npc_dialogue_event
+from crimescene.trigger.npc_stage_rules import PresentationStageRule
 from crimescene.trigger.npc_trigger import NPCTriggerRule
 
 
@@ -28,6 +32,8 @@ class Case001DialogueResult:
     presentation_created: bool
     trigger_ids: tuple[str, ...]
     disclosed_card_ids: tuple[str, ...]
+    collected_evidence_ids: tuple[str, ...] = ()
+    unlocked_npc_ids: tuple[str, ...] = ()
 
 
 def build_case001_recipients(
@@ -108,7 +114,12 @@ def run_case001_npc_dialogue(
     policies: Mapping[str, AccessPolicy],
     trigger_rules: Iterable[NPCTriggerRule],
     presented_evidence_id: str | None = None,
+    presented_evidence_ids: tuple[str, ...] = (),
+    comparison_evidence_ids: tuple[str, ...] = (),
+    expected_character_id: str | None = None,
+    contact_route_approved: bool = False,
     flag_config: Case001UnlockRules | None = None,
+    presentation_stage_rules: tuple[PresentationStageRule, ...] = (),
 ) -> Case001DialogueResult:
     """증거 제시 → 승인된 트리거 → 기존 보안 RAG → 실제 인용 카드 기록.
 
@@ -132,6 +143,67 @@ def run_case001_npc_dialogue(
 
     # 실제 접근 정책과 NPC 지식 카드에서
     # 증거별 제시 가능한 NPC 목록을 계산한다.
+    if (
+        expected_character_id is not None
+        and active_npc != expected_character_id
+    ):
+        raise PermissionError("NPC selection changed")
+
+    if comparison_evidence_ids:
+        from crimescene.chat.npc_evidence_dialogue import (
+            EvidenceDialogueContext,
+        )
+
+        if (
+            not isinstance(comparison_evidence_ids, tuple)
+            or len(comparison_evidence_ids) not in {1, 2}
+            or presented_evidence_id is not None
+            or presented_evidence_ids
+            or contact_route_approved
+        ):
+            raise PermissionError("Invalid comparison request")
+
+        if any(
+            not isinstance(eid, str)
+            or eid not in resources.evidence_rules
+            for eid in comparison_evidence_ids
+        ):
+            raise PermissionError("Unknown comparison evidence")
+
+        comparison = EvidenceDialogueContext(
+            session_id=state.session_id,
+            character_id=active_npc,
+            revision=state.revision,
+            evidence_id=comparison_evidence_ids[0],
+            secondary_evidence_id=(
+                comparison_evidence_ids[1]
+                if len(comparison_evidence_ids) == 2
+                else None
+            ),
+            first_presentation=False,
+            comparison_only=True,
+        )
+
+        comparison.validate(state, active_npc)
+
+        turn = run_npc_chat(
+            question,
+            state=state,
+            session_store=session_store,
+            resources=resources,
+            matched_topics=(),
+            evidence_just_presented=False,
+            evidence_dialogue=comparison,
+        )
+
+        return Case001DialogueResult(
+            turn=turn,
+            state=state,
+            presentation_created=False,
+            trigger_ids=(),
+            disclosed_card_ids=(),
+        )
+
     recipients = build_case001_recipients(
         policies=policies,
         npc_cards=resources.npc_cards,
@@ -139,6 +211,23 @@ def run_case001_npc_dialogue(
     )
 
     # 증거 제시와 질문 트리거를 적용한다.
+    if presented_evidence_ids and contact_route_approved:
+        recipients = contact_pair_recipients(
+            state,
+            character_id=active_npc,
+            evidence_ids=presented_evidence_ids,
+            recipients=recipients,
+            approved=contact_route_approved,
+        )
+
+    stage_options = (
+        {"presentation_stage_rules": presentation_stage_rules}
+        if presentation_stage_rules else {}
+    )
+
+    if presented_evidence_ids:
+        stage_options["presented_evidence_ids"] = presented_evidence_ids
+
     event = process_npc_dialogue_event(
         question,
         state=state,
@@ -148,11 +237,56 @@ def run_case001_npc_dialogue(
         evidence_rules=resources.evidence_rules,
         allowed_recipients=recipients,
         presented_evidence_id=presented_evidence_id,
+        **stage_options,
         flag_config=flag_config,  # 추가
     )
 
     # matched_topics는 플레이어 입력이 아니라
     # 서버 정책 검증을 통과한 결과만 사용한다.
+    evidence_options = {}
+    context_evidence_id = presented_evidence_id
+
+    if presented_evidence_ids:
+        previous = set(state.presented.get(active_npc, []))
+
+        # Preserve the primary ID for backward compatibility.
+        # Prefer an evidence ID newly presented during this turn.
+        context_evidence_id = next(
+            (
+                eid for eid in presented_evidence_ids
+                if eid not in previous
+            ),
+            presented_evidence_ids[0],
+        )
+
+    if (
+        state.content_version == "case001_1120"
+        and context_evidence_id is not None
+    ):
+        from crimescene.chat.npc_evidence_dialogue import (
+            build_evidence_dialogue_context,
+        )
+
+        evidence_options["evidence_dialogue"] = (
+            build_evidence_dialogue_context(
+                before=state,
+                after=event.state,
+                character_id=active_npc,
+                evidence_id=context_evidence_id,
+                presentation_created=event.presentation_created,
+                **(
+                    {
+                        "secondary_evidence_id": next(
+                            eid for eid in presented_evidence_ids
+                            if eid != context_evidence_id
+                        )
+                    }
+                    if len(presented_evidence_ids) == 2
+                    else {}
+                ),
+            )
+        )
+
     turn = run_npc_chat(
         question,
         state=event.state,
@@ -160,6 +294,7 @@ def run_case001_npc_dialogue(
         resources=resources,
         matched_topics=event.matched_topics,
         evidence_just_presented=event.presentation_created,
+        **evidence_options,
     )
 
     # NPC가 실제 인용한 지식 카드만 공개 완료 처리한다.

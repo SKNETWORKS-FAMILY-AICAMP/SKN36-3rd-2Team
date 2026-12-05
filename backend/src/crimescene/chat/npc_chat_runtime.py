@@ -1,14 +1,64 @@
 
 """Issue #23 - NPC RAG, Ollama, 출력 검증 및 세션 저장 통합."""
 
+import json
+import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
-from crimescene.chat.llm_client import generate_npc_json
+from crimescene.chat.llm_client import (
+    LLMProviderError,
+    generate_npc_json,
+)
+from crimescene.chat.npc_conversation_memory import (
+    build_revalidated_repeat_output,
+    is_allowed_contextual_repeat,
+)
+from crimescene.chat.npc_dialogue_intent import build_npc_intent_prompt
+from crimescene.chat.npc_dynamic_persona import build_dynamic_npc_prompt
+from crimescene.chat.npc_emotional_state import (
+    build_npc_emotion_prompt,
+    derive_npc_emotional_state,
+)
+from crimescene.chat.npc_evidence_dialogue import (
+    EvidenceDialogueContext,
+    build_evidence_dialogue_prompt,
+)
+from crimescene.chat.npc_fallback import (
+    FallbackReason,
+    fallback_display,
+    persona_fallback_enabled,
+    report_fallback,
+)
+from crimescene.chat.npc_generative_storage import (
+    generative_enabled,
+    pack_verified_display,
+    signing_key_configured,
+)
+from crimescene.chat.npc_generative_synthesis import propose_synthesis
+from crimescene.chat.npc_generative_validator import verify_synthesis
 from crimescene.chat.npc_history_context import (
     build_contextual_npc_reply_plan,
 )
-from crimescene.chat.npc_natural_reply import render_npc_speech
+from crimescene.chat.npc_input_security import protected_request
+from crimescene.chat.npc_memory_recall import (
+    build_memory_recall_from_history,
+    is_memory_recall_question,
+)
+from crimescene.chat.npc_natural_reply import (
+    LEGACY_HEADER,
+    render_npc_speech,
+)
+from crimescene.chat.npc_pilot_speech import (
+    pilot_speech_enabled,
+    render_pilot_speech,
+)
+from crimescene.chat.npc_pressure_dialogue import (
+    build_pressure_reply,
+    is_generic_pressure_question,
+    pressure_dialogue_enabled,
+)
+from crimescene.chat.npc_question_normalization import RELATION_QUESTION
 from crimescene.chat.npc_rag_service import (
     NPCRAGResources,
     prepare_npc_chat_rag,
@@ -17,13 +67,38 @@ from crimescene.chat.npc_reaction import (
     build_npc_reaction_prompt,
     detect_npc_reaction,
 )
+from crimescene.chat.npc_relevance_guard import (
+    RelevanceDecision,
+    judge_reply_relevance,
+)
+from crimescene.chat.npc_semantic_memory import (
+    build_semantic_memory_from_history,
+)
+from crimescene.chat.npc_semantic_router import (
+    SemanticRoute,
+    build_semantic_search_suffix,
+    build_semantic_social_reply,
+    classify_semantic_route,
+    resolve_semantic_followup,
+    semantic_enabled,
+    semantic_state_allowed,
+    smalltalk_followup_sources,
+)
 from crimescene.chat.npc_session import (
+    MAX_MESSAGE_LENGTH,
     NPCExchange,
     NPCSessionStore,
 )
 from crimescene.chat.npc_social_dialogue import (
     build_safe_social_reply,
     match_safe_social_intent,
+)
+from crimescene.chat.npc_source_speech import (
+    name_requested,
+    render_persona_speech,
+    render_source_speech,
+    select_identity_quote,
+    source_speech_enabled,
 )
 from crimescene.retriever.npc_output_guard import (
     NPCGroundedReply,
@@ -58,6 +133,7 @@ def run_npc_chat(
     ] = generate_npc_json,
     matched_topics: Iterable[str] = (),
     evidence_just_presented: bool = False,
+    evidence_dialogue: EvidenceDialogueContext | None = None,
 ) -> NPCChatTurn:
     """NPC 질문 처리부터 검증된 응답 저장까지 실행한다.
 
@@ -95,20 +171,144 @@ def run_npc_chat(
 
     topics = tuple(matched_topics)
 
+    if evidence_dialogue is not None:
+        if not isinstance(evidence_dialogue, EvidenceDialogueContext):
+            raise TypeError("Invalid evidence dialogue context")
+
+        evidence_dialogue.validate(
+            state,
+            session_store.get_active_npc(state),
+        )
+
+        if (
+            evidence_dialogue.first_presentation
+            != evidence_just_presented
+        ):
+            raise PermissionError("Presentation status mismatch")
+
+    evidence_turn = (
+        evidence_just_presented
+        or evidence_dialogue is not None
+    )
+
     initial_revision = state.revision
+
+    if not isinstance(query, str):
+        raise TypeError("Invalid player question")
+
+    if not query.strip() or len(query.strip()) > MAX_MESSAGE_LENGTH:
+        raise ValueError("Invalid player question")
+
+    # Independent of the semantic feature flag.
+    # Evidence presentation never bypasses this boundary.
+    if semantic_state_allowed(state) and protected_request(query):
+        character_id = session_store.get_active_npc(state)
+
+        if character_id not in state.unlocked_characters:
+            raise PermissionError("NPC unavailable")
+
+        report_fallback(
+            character_id, FallbackReason.PROTECTED_REQUEST
+        )
+
+        reply = NPCGroundedReply(
+            text=FALLBACK_REPLY,
+            source_ids=(),
+            grounded=False,
+        )
+
+        if (
+            state.revision != initial_revision
+            or session_store.get_active_npc(state) != character_id
+        ):
+            raise RuntimeError("NPC state changed")
+
+        display_text = fallback_display(
+            character_id, enabled=persona_fallback_enabled(), question=query,
+        )
+        exchange = session_store.append_verified_exchange(
+            state,
+            character_id,
+            user_message=query,
+            reply=reply,
+            display_text=display_text,
+        )
+
+        return NPCChatTurn(
+            character_id=character_id,
+            reply=reply,
+            exchange=exchange,
+            display_text=display_text,
+        )
 
     # ==================================================
     # 2. 안전한 일상 대화 처리
     # ==================================================
 
     # 증거를 제시한 턴은 반드시 RAG 경로로 처리
+    # Restore explicitly named, previously presented evidence.
+    # Retrieval context only; never grant new access.
+    if not evidence_turn and semantic_state_allowed(state):
+        from crimescene.chat.npc_evidence_dialogue import PROTECTED_EVIDENCE
+
+        active_npc = session_store.get_active_npc(state)
+        rules = getattr(resources, "evidence_rules", {})
+        normalized = "".join(query.split()).casefold()
+        matched = []
+
+        for eid in state.presented.get(active_npc, []):
+            if eid in PROTECTED_EVIDENCE:
+                continue
+
+            rule = rules.get(eid)
+            item = state.evidence.get(eid)
+
+            if rule is None or item is None:
+                continue
+
+            if item.stage not in {"found", "resolved"}:
+                continue
+
+            title = "".join(rule.name.split()).casefold()
+
+            if title and title in normalized:
+                matched.append(eid)
+
+        if len(matched) == 1:
+            evidence_dialogue = EvidenceDialogueContext(
+                session_id=state.session_id,
+                character_id=active_npc,
+                evidence_id=matched[0],
+                revision=state.revision,
+                first_presentation=False,
+            )
+            evidence_dialogue.validate(state, active_npc)
+            evidence_turn = True
+
     social_intent = (
         None
-        if evidence_just_presented
+        if evidence_turn
         else match_safe_social_intent(query)
     )
 
-    if social_intent is not None:
+    recall_requested = (
+        state.case_id == "CASE-001"
+        and state.content_version == "case001_1120"
+        and not evidence_turn
+        and is_memory_recall_question(query)
+    )
+
+    pressure_requested = (
+        not evidence_turn
+        and pressure_dialogue_enabled(state)
+        and is_generic_pressure_question(query)
+    )
+
+    if (
+        social_intent is not None
+        or recall_requested
+        or pressure_requested
+    ):
         character_id = session_store.get_active_npc(state)
 
         if character_id is None:
@@ -121,18 +321,46 @@ def run_npc_chat(
             character_id,
         )
 
-        reaction = detect_npc_reaction(
-            query,
-            character_id=character_id,
-            state=state,
-            history=history,
-        )
+        if pressure_requested:
+            emotion = derive_npc_emotional_state(
+                query,
+                state=state,
+                character_id=character_id,
+                history=history,
+                evidence_just_presented=False,
+            )
 
-        social_text = build_safe_social_reply(
-            character_id,
-            query,
-            repeated=reaction.mode == "repeated",
-        )
+            social_text = build_pressure_reply(
+                query,
+                state=state,
+                character_id=character_id,
+                emotion=emotion,
+            )
+
+        elif recall_requested:
+            social_text = (
+                build_memory_recall_from_history(
+                    character_id,
+                    query,
+                    history,
+                    current_revision=state.revision,
+                )
+                or FALLBACK_REPLY
+            )
+
+        else:
+            reaction = detect_npc_reaction(
+                query,
+                character_id=character_id,
+                state=state,
+                history=history,
+            )
+
+            social_text = build_safe_social_reply(
+                character_id,
+                query,
+                repeated=reaction.mode == "repeated",
+            )
 
         reply = NPCGroundedReply(
             text=social_text,
@@ -168,16 +396,240 @@ def run_npc_chat(
     # 3. Hybrid RAG 검색 및 권한 검증
     # ==================================================
 
+    # Keep evidence presentation and exact public identity
+    # handling on the existing, independently verified paths.
+    comparison_turn = (
+        evidence_dialogue is not None
+        and evidence_dialogue.comparison_only
+        and not evidence_just_presented
+    )
+
+    # Real presentations retain their existing trigger path.
+    # Read-only comparisons may use grounded synthesis.
+    generative_active = (
+        generative_enabled(state.session_id)
+        and semantic_state_allowed(state)
+        and (
+            not evidence_turn
+            or comparison_turn
+        )
+        and not name_requested(query)
+    )
+
+    # Semantic routing and synthesis are complementary.
+    # The router classifies intent; it does not grant access.
+    semantic_active = (
+        semantic_enabled()
+        and semantic_state_allowed(state)
+        and not evidence_turn
+    )
+
+    semantic_route = SemanticRoute.INVESTIGATION
+    semantic_suffix = ""
+
+    if semantic_active:
+        if (
+            not isinstance(query, str)
+            or not query.strip()
+            or len(query.strip()) > MAX_MESSAGE_LENGTH
+        ):
+            raise ValueError("Invalid player question")
+
+        character_id = session_store.get_active_npc(state)
+
+        if character_id not in state.unlocked_characters:
+            raise PermissionError("NPC unavailable")
+
+        history = session_store.get_history(
+            state,
+            character_id,
+        )
+
+        # The input security gate has already run.
+        # Only strict public name/job questions use this route.
+        if source_speech_enabled() and name_requested(query):
+            semantic_route = SemanticRoute.IDENTITY
+        else:
+            semantic_route = classify_semantic_route(
+                query,
+                history,
+                current_revision=state.revision,
+            )
+
+        semantic_route = resolve_semantic_followup(
+            semantic_route,
+            history,
+            current_revision=state.revision,
+            question=query,
+        )
+
+        previous_reply = None
+
+        if history:
+            previous = history[-1]
+
+            if (
+                type(previous.state_revision) is int
+                and 0 <= previous.state_revision <= state.revision
+                and not previous.source_ids
+            ):
+                previous_reply = previous.npc_message
+
+        semantic_mood = None
+
+        if semantic_route is SemanticRoute.PRESSURE:
+            semantic_mood = derive_npc_emotional_state(
+                query,
+                state=state,
+                character_id=character_id,
+                history=history,
+                evidence_just_presented=False,
+            ).mood
+
+        social_reply = build_semantic_social_reply(
+            character_id,
+            semantic_route,
+            previous_reply=previous_reply,
+            mood=semantic_mood,
+        )
+
+        # Personal questions may have approved profile facts.
+        # Do not terminate them with a generic social refusal.
+        if (
+            generative_active
+            and semantic_route is SemanticRoute.PERSONAL
+        ):
+            social_reply = None
+
+        if semantic_route in {
+            SemanticRoute.RECALL_FIRST,
+            SemanticRoute.RECALL_LAST,
+        }:
+            social_reply = build_semantic_memory_from_history(
+                character_id,
+                history,
+                kind=(
+                    "first"
+                    if semantic_route is SemanticRoute.RECALL_FIRST
+                    else "last"
+                ),
+                current_revision=state.revision,
+            ) or FALLBACK_REPLY
+
+        if (
+            social_reply is not None
+            or semantic_route is SemanticRoute.BLOCKED
+        ):
+            answer = (
+                social_reply
+                if social_reply is not None
+                else FALLBACK_REPLY
+            )
+
+            if (
+                state.revision != initial_revision
+                or session_store.get_active_npc(state)
+                != character_id
+            ):
+                raise RuntimeError("NPC state changed")
+
+            reply = NPCGroundedReply(
+                text=answer,
+                source_ids=(),
+                grounded=False,
+            )
+
+            exchange = session_store.append_verified_exchange(
+                state,
+                character_id,
+                user_message=query,
+                reply=reply,
+            )
+
+            return NPCChatTurn(
+                character_id=character_id,
+                reply=reply,
+                exchange=exchange,
+                display_text=answer,
+            )
+
+        semantic_suffix = build_semantic_search_suffix(
+            semantic_route,
+            history,
+            current_revision=state.revision,
+        )
+
+    smalltalk_source_ids = ()
+
+    if (
+        generative_active
+        and semantic_active
+        and not evidence_turn
+        and semantic_route in {
+            SemanticRoute.ELABORATE,
+            SemanticRoute.FOLLOW_UP,
+            SemanticRoute.INVESTIGATION,
+            SemanticRoute.PERSONAL,
+        }
+    ):
+        smalltalk_source_ids = smalltalk_followup_sources(
+            query,
+            history,
+            character_id=character_id,
+            current_revision=state.revision,
+        )
+
+    smalltalk_only = (
+        generative_active
+        and semantic_active
+        and not evidence_turn
+        and (
+            semantic_route is SemanticRoute.PERSONAL
+            or bool(smalltalk_source_ids)
+        )
+    )
+
     rag_result = prepare_npc_chat_rag(
         query,
+        **(
+            {"smalltalk_only": True}
+            if smalltalk_only else {}
+        ),
+        **(
+            {"smalltalk_source_ids": smalltalk_source_ids}
+            if smalltalk_source_ids else {}
+        ),
         state=state,
         session_store=session_store,
         resources=resources,
         matched_topics=topics,
+        **(
+            {"include_authorized_catalog": True}
+            if generative_active else {}
+        ),
+        **(
+            {"semantic_vector_suffix": semantic_suffix}
+            if semantic_suffix else {}
+        ),
+        **(
+            {"evidence_dialogue": evidence_dialogue}
+            if evidence_dialogue is not None else {}
+        ),
+        **(
+            {"use_memory_context": True}
+            if (
+                state.content_version == "case001_1120"
+                and not evidence_turn
+            )
+            else {}
+        ),
     )
 
     character_id = rag_result.character_id
     plan = rag_result.reply_plan
+
+    if evidence_dialogue is not None:
+        evidence_dialogue.validate(state, character_id)
 
     if not isinstance(plan, NPCReplyPlan):
         raise TypeError("NPCReplyPlan이 필요합니다.")
@@ -185,6 +637,33 @@ def run_npc_chat(
     # ==================================================
     # 4. Ollama 호출 및 근거 인용 검증
     # ==================================================
+
+    emotion = None
+    cached_output = None
+    identity_selection = None
+
+    if (
+        state.content_version == "case001_1120"
+        and (
+            not evidence_just_presented
+            or evidence_dialogue is not None
+        )
+        and plan.can_call_llm
+    ):
+        emotion = derive_npc_emotional_state(
+            query,
+            state=state,
+            character_id=character_id,
+            history=rag_result.history,
+            evidence_just_presented=evidence_turn,
+        )
+
+    if generative_active:
+        logging.getLogger(__name__).warning(
+            "NPC_GENERATIVE_CONTEXT allowed=%s sources=%d",
+            plan.can_call_llm,
+            len(plan.source_ids),
+        )
 
     if plan.can_call_llm:
         context = plan.authorized_context
@@ -199,6 +678,10 @@ def run_npc_chat(
             plan,
             rag_result.history,
             current_revision=state.revision,
+            **(
+                {"generative_history": True}
+                if generative_active else {}
+            ),
         )
 
         reaction_prompt = build_npc_reaction_prompt(
@@ -226,6 +709,62 @@ def run_npc_chat(
                 "NPC 메시지 역할이 올바르지 않습니다."
             )
 
+        # Apply expanded persona guidance only after RAG authorization.
+        persona_suffix = ""
+
+        if state.content_version == "case001_1120":
+            persona_suffix = "\n\n" + build_dynamic_npc_prompt(
+                state=state,
+                character_id=character_id,
+            )
+
+        intent_suffix = ""
+
+        if state.content_version == "case001_1120":
+            intent_suffix = "\n\n" + build_npc_intent_prompt(
+                query,
+                evidence_just_presented=evidence_turn,
+            )
+
+        if semantic_active:
+            intent_suffix += (
+                "\n\n[SEMANTIC DIALOGUE]\n"
+                f"질문 의미: {semantic_route.value}\n"
+                "표현이 달라도 질문의 실제 의미를 이해한다.\n"
+                "복합 질문에서는 승인 근거로 답할 수 있는 부분만 답한다.\n"
+                "근거가 없는 부분을 추측하거나 무관한 인용으로 채우지 않는다.\n"
+                "character_claim은 인물의 승인된 주장으로 취급한다.\n"
+                "인물의 주장을 객관적인 사건 사실로 확정하지 않는다.\n"
+                "승인된 진술을 임의로 정정하거나 새 자백을 생성하지 않는다.\n"
+                "마지막 연락, 대면, 목격 시점을 서로 구분한다.\n"
+                "추가 설명은 직전 주제와 연결되는 새로운 원문을 선택한다.\n"
+                "승인 근거에 없는 인물 관계와 감정을 추론하지 않는다."
+            )
+
+        if (
+            semantic_active
+            and semantic_route is SemanticRoute.PERSONAL
+        ):
+            intent_suffix += (
+                "\n[PERSONAL CONVERSATION]\n"
+                "질문에 관련된 공개 인물 정보부터 확인한다.\n"
+                "승인된 취향, 취미, 일상 정보가 있으면 자연스럽게 답한다.\n"
+                "개인적 질문이라는 이유만으로 거절하지 않는다.\n"
+                "설정에 없는 취향, 가족, 경험은 만들어내지 않는다.\n"
+                "사건 비밀과 일상적인 인물 정보는 구분한다."
+            )
+
+        evidence_suffix = ""
+
+        if evidence_dialogue is not None:
+            evidence_suffix = (
+                "\n\n"
+                + build_evidence_dialogue_prompt(
+                    evidence_dialogue,
+                    context,
+                )
+            )
+
         contextual_plan = replace(
             contextual_plan,
             messages=(
@@ -235,18 +774,315 @@ def run_npc_chat(
                         system_message["content"]
                         + "\n\n"
                         + reaction_prompt
+                        + persona_suffix
+                        + intent_suffix
+                        + evidence_suffix
+                        + (
+                            "\n\n" + build_npc_emotion_prompt(emotion)
+                            if emotion is not None
+                            else ""
+                        )
                     ),
                 },
                 user_message,
             ),
         )
 
+        # Generative synthesis is independently guarded.
+        # No rejected candidate is written to the session.
+        if generative_active:
+            if not signing_key_configured():
+                raise LLMProviderError(
+                    "NPC 대화 서비스 설정을 확인해 주세요.",
+                    status_code=503,
+                )
+
+            partial_policy = (
+                state.content_version == "case001_1120"
+                and (
+                    not evidence_turn
+                    or (
+                        evidence_dialogue is not None
+                        and evidence_dialogue.comparison_only
+                    )
+                )
+            )
+
+            from crimescene.chat.npc_approved_responses import (
+                approved_response_fallback,
+            )
+            approved_responses = getattr(resources, "approved_responses", ())
+            approved_fallback = approved_response_fallback(
+                contextual_plan, approved_responses, query,
+            )
+            mandatory = approved_fallback is not None and any(
+                response.mandatory
+                and response.source_id in approved_fallback.canonical_reply.source_ids
+                for response in approved_responses
+            )
+            try:
+                candidate = None if mandatory else propose_synthesis(contextual_plan)
+            except LLMProviderError:
+                if approved_fallback is None:
+                    raise
+                candidate = None
+
+            verified = (
+                verify_synthesis(
+                    contextual_plan,
+                    candidate,
+                    history=rag_result.history,
+                    current_revision=state.revision,
+                    **(
+                        {"allow_partial": True}
+                        if partial_policy else {}
+                    ),
+                )
+                if candidate is not None
+                else None
+            )
+
+            if (
+                state.revision != initial_revision
+                or session_store.get_active_npc(state)
+                != character_id
+            ):
+                raise RuntimeError("NPC state changed")
+
+            payload = json.loads(
+                contextual_plan.messages[1]["content"]
+            )
+
+            requested_date = payload.get(
+                "game_time", {}
+            ).get("requested_date")
+
+            relationship_question = (
+                payload.get("player_question") == RELATION_QUESTION
+            )
+
+            comparison_question = (
+                evidence_dialogue is not None
+                and evidence_dialogue.comparison_only
+            )
+
+            targeted_retry = bool(
+                requested_date
+                or relationship_question
+                or comparison_question
+            )
+
+            if comparison_question:
+                retry_guidance = (
+                    "두 자료를 각각 검토하세요. "
+                    "한쪽의 근거만 확인되면 그 사실만 답하세요. "
+                    "두 자료의 관계를 추측하지 마세요."
+                )
+            elif requested_date:
+                retry_guidance = (
+                    "요청한 날짜에 해당하는 행동만 검토하세요. "
+                    "서명일과 실제 행동 날짜를 혼동하지 마세요."
+                )
+            else:
+                retry_guidance = (
+                    "피해자와의 승인된 관계를 먼저 설명하세요. "
+                    "관련 근거가 있다면 가장 직접적인 사실만 답하세요. "
+                    "감정이나 친밀도를 추정하지 마세요."
+                )
+
+            # Retry only selected factual questions, using the same
+            # authorized context. Never reuse rejected model output.
+            if verified is None and approved_fallback is not None:
+                verified = approved_fallback
+
+            if verified is None and targeted_retry:
+                logging.getLogger(__name__).warning(
+                    "NPC_GROUNDING_TARGETED_RETRY candidate=%s",
+                    candidate is not None,
+                )
+
+                system_message, user_message = contextual_plan.messages
+
+                retry_plan = replace(
+                    contextual_plan,
+                    messages=(
+                        {
+                            **system_message,
+                            "content": system_message["content"] + (
+                                "\n승인된 근거를 다시 확인하세요. "
+                                + retry_guidance
+                                + " 근거가 있는 최소 사실만 답하세요. "
+                                "근거가 없다면 답을 생성하지 마세요."
+                            ),
+                        },
+                        user_message,
+                    ),
+                )
+
+                retry_candidate = propose_synthesis(retry_plan)
+
+                if retry_candidate is not None:
+                    verified = verify_synthesis(
+                        retry_plan,
+                        retry_candidate,
+                        history=rag_result.history,
+                        current_revision=state.revision,
+                        **(
+                            {"allow_partial": True}
+                            if partial_policy else {}
+                        ),
+                    )
+
+            if (
+                state.revision != initial_revision
+                or session_store.get_active_npc(state) != character_id
+            ):
+                raise RuntimeError("NPC state changed")
+
+            logging.getLogger(__name__).warning(
+                "NPC_GENERATIVE_RESULT candidate=%s verified=%s",
+                candidate is not None,
+                verified is not None,
+            )
+
+            if verified is not None:
+                reply = verified.canonical_reply
+                display_text = verified.display_text
+
+                stored_display = pack_verified_display(
+                    verified,
+                    character_id=character_id,
+                    binding=(
+                        state.session_id,
+                        state.revision,
+                        query.strip(),
+                    ),
+                )
+
+                exchange = session_store.append_verified_exchange(
+                    state,
+                    character_id,
+                    user_message=query,
+                    reply=reply,
+                    display_text=stored_display,
+                )
+
+            else:
+                report_fallback(
+                    character_id,
+                    FallbackReason.GROUNDING_REJECTED,
+                )
+
+                reply = NPCGroundedReply(
+                    text=FALLBACK_REPLY,
+                    source_ids=(),
+                    grounded=False,
+                )
+
+                display_text = fallback_display(
+                    character_id,
+                    enabled=True,
+                    question=query,
+                )
+
+                exchange = session_store.append_verified_exchange(
+                    state,
+                    character_id,
+                    user_message=query,
+                    reply=reply,
+                    display_text=display_text,
+                )
+
+            return NPCChatTurn(
+                character_id=character_id,
+                reply=reply,
+                exchange=exchange,
+                display_text=display_text,
+            )
+
+        # Reuse only a currently authorized, exact matching reply.
+        if (
+            state.content_version == "case001_1120"
+            and not evidence_turn
+        ):
+            cached_output = build_revalidated_repeat_output(
+                query,
+                rag_result.history,
+                current_revision=state.revision,
+                context=context,
+            )
+
+        selected_generate = generate
+
+        if (
+            semantic_active
+            and source_speech_enabled()
+            and semantic_route is SemanticRoute.IDENTITY
+            and name_requested(query)
+            and not evidence_turn
+        ):
+            identity_selection = select_identity_quote(
+                context,
+                character_id,
+            )
+
+        if identity_selection is not None:
+            source, quote = identity_selection
+
+            def generate_verified_identity(_messages):
+                return json.dumps(
+                    {
+                        "quotes": [{
+                            "source_id": source,
+                            "quote": quote,
+                        }]
+                    },
+                    ensure_ascii=False,
+                )
+
+            selected_generate = generate_verified_identity
+
+        elif cached_output is not None:
+            # Cached output passes the same guard as model output.
+            def replay_verified_quotes(_messages):
+                return cached_output
+
+            selected_generate = replay_verified_quotes
+
         # 기존 RAG 원문 및 출처 검증 유지
-        reply = run_grounded_npc_response(
-            contextual_plan,
-            context,
-            generate=generate,
-        )
+        try:
+            reply = run_grounded_npc_response(
+                contextual_plan,
+                context,
+                generate=selected_generate,
+                **(
+                    {
+                        "retry_empty_quotes": (
+                            evidence_dialogue is not None
+                            and not is_memory_recall_question(query)
+                            and any(
+                                item.kind == "evidence"
+                                and item.item_id in evidence_dialogue.evidence_ids
+                                and item.source_id == item.item_id
+                                for item in context.items
+                            )
+                        )
+                    }
+                    if state.content_version == "case001_1120"
+                    else {}
+                ),
+            )
+
+        except LLMProviderError:
+            report_fallback(
+                character_id, FallbackReason.PROVIDER_ERROR
+            )
+            raise
+
+        if not reply.grounded:
+            report_fallback(
+                character_id, FallbackReason.GROUNDING_REJECTED
+            )
 
     else:
         # 승인된 근거가 없으면 LLM을 호출하지 않음
@@ -260,6 +1096,10 @@ def run_npc_chat(
                 "차단된 NPC 응답 계획이 올바르지 않습니다."
             )
 
+        report_fallback(
+            character_id, FallbackReason.NO_AUTHORIZED_CONTEXT
+        )
+
         reply = NPCGroundedReply(
             text=FALLBACK_REPLY,
             source_ids=(),
@@ -270,17 +1110,98 @@ def run_npc_chat(
     # 5. 반복 인용 응답 처리
     # ==================================================
 
-    # 서로 다른 질문에 같은 인용문이 반복되는 경우
-    # 기존 정책대로 fallback으로 처리
+    # 무관한 반복 응답은 차단한다.
+    # 정상적인 재확인은 현재 승인 근거와 함께 재검증한다.
+    semantic_relevant = False
+
+    if semantic_active and reply.grounded:
+        if identity_selection is not None:
+            source, quote = identity_selection
+
+            # The standard Output Guard has already validated
+            # the exact canonical quote and current source.
+            expected = (
+                LEGACY_HEADER + "\n"
+                + f"“{quote}” (근거: {source})"
+            )
+
+            semantic_relevant = (
+                reply.text == expected
+                and reply.source_ids == (source,)
+                and render_source_speech(
+                    reply.text,
+                    reply.source_ids,
+                    character_id,
+                    include_name=True,
+                ) is not None
+            )
+        else:
+            relevance = judge_reply_relevance(
+                query,
+                reply,
+                rag_result.history,
+                context=context,
+                current_revision=state.revision,
+                require_previous_grounded=(
+                    semantic_route is SemanticRoute.ELABORATE
+                ),
+            )
+
+            semantic_relevant = relevance in {
+                RelevanceDecision.DIRECT,
+                RelevanceDecision.PARTIAL,
+            }
+
+        if not semantic_relevant:
+            report_fallback(
+                character_id, FallbackReason.RELEVANCE_REJECTED
+            )
+
+            reply = NPCGroundedReply(
+                text=FALLBACK_REPLY,
+                source_ids=(),
+                grounded=False,
+            )
+
+    contextual_repeat = False
+
+    if (
+        reply.grounded
+        and state.content_version == "case001_1120"
+        and not evidence_turn
+    ):
+        contextual_repeat = is_allowed_contextual_repeat(
+            query,
+            rag_result.history,
+            current_revision=state.revision,
+            context=context,
+            reply_text=reply.text,
+            source_ids=reply.source_ids,
+        )
     if (
         reply.grounded
         and not evidence_just_presented
+        and not contextual_repeat
+        and not (
+            semantic_relevant
+            and semantic_route in {
+                SemanticRoute.IDENTITY,
+                SemanticRoute.RELATIONSHIP,
+                SemanticRoute.FOLLOW_UP,
+            }
+        )
+        and cached_output is None
         and any(
             previous.npc_message == reply.text
             and previous.user_message.strip() != query.strip()
             for previous in rag_result.history[-4:]
         )
     ):
+        report_fallback(
+            character_id,
+            FallbackReason.REPEATED_IRRELEVANT_REPLY,
+        )
+
         reply = NPCGroundedReply(
             text=FALLBACK_REPLY,
             source_ids=(),
@@ -320,19 +1241,120 @@ def run_npc_chat(
             reply,
             context=context,
             reaction=reaction,
+            **(
+                {
+                    "expanded_persona": True,
+                    **(
+                        {"evidence_dialogue": evidence_dialogue}
+                        if evidence_dialogue is not None
+                        else {}
+                    ),
+                    **(
+                        {"emotion": emotion}
+                        if emotion is not None
+                        else {}
+                    ),
+                }
+                if state.content_version == "case001_1120"
+                else {}
+            ),
         )
 
     # ==================================================
     # 8. 검증된 NPC 응답 저장
     # ==================================================
 
-    # 화면용 display_text는 저장하지 않음
-    # 검증된 원문과 출처만 세션에 저장
+    # A rejected display must never be recorded as a successful
+    # disclosure or become an authorized conversation memory.
+    if reply.grounded and display_text == FALLBACK_REPLY:
+        report_fallback(
+            character_id, FallbackReason.DISPLAY_REJECTED
+        )
+
+        reply = NPCGroundedReply(
+            text=FALLBACK_REPLY,
+            source_ids=(),
+            grounded=False,
+        )
+        display_text = FALLBACK_REPLY
+
+    if (
+        not reply.grounded
+        and reply.text == FALLBACK_REPLY
+    ):
+        display_text = fallback_display(
+            character_id,
+            enabled=(
+                semantic_active
+                or (
+                    semantic_state_allowed(state)
+                    and not evidence_turn
+                    and persona_fallback_enabled()
+                )
+            ),
+        )
+
+    # Natural speech never changes canonical evidence.
+    source_speech = None
+
+    if (
+        semantic_active
+        and source_speech_enabled()
+        and not evidence_turn
+        and reply.grounded
+        and display_text != FALLBACK_REPLY
+    ):
+        source_speech = render_persona_speech(
+            reply.text,
+            reply.source_ids,
+            character_id,
+            context=context,
+            verified_display=display_text,
+            include_name=(
+                semantic_route is SemanticRoute.IDENTITY
+                and name_requested(query)
+            ),
+        )
+
+        if source_speech is not None:
+            display_text = source_speech
+
+    # Legacy pilot remains isolated behind its own flag.
+    if (
+        source_speech is None
+        and semantic_active
+        and pilot_speech_enabled()
+        and not evidence_turn
+        and reply.grounded
+        and display_text != FALLBACK_REPLY
+    ):
+        speech = render_pilot_speech(
+            reply.text,
+            reply.source_ids,
+            character_id,
+        )
+
+        if speech is not None:
+            display_text = speech
+
+    # Keep canonical quotes for memory validation.
+    # Persist presentation separately for expanded grounded turns.
     exchange = session_store.append_verified_exchange(
         state,
         character_id,
         user_message=query,
         reply=reply,
+        **(
+            {"display_text": display_text}
+            if (
+                state.content_version == "case001_1120"
+                and (
+                    reply.grounded
+                    or display_text != reply.text
+                )
+            )
+            else {}
+        ),
     )
 
     return NPCChatTurn(

@@ -375,3 +375,22 @@ def test_output_contains_only_approved_fields(case_data):
 
     assert "policy_id" not in result.text
     assert "DOC-SECRET" not in result.text
+
+
+def test_catalog_candidates_pass_final_access_policy(case_data):
+    candidates = [
+        FusedSearchCandidate(
+            kind="chunk",
+            item_id=point_id,
+            score=0.01,
+            methods=("catalog",),
+        )
+        for point_id in case_data["ids"].values()
+    ]
+
+    result = run_context(case_data, candidates)
+
+    assert len(result.items) == 1
+    assert result.items[0].source_id == "K-C01-OPEN"
+    assert "K-C01-LOCKED" not in result.text
+    assert "K-C02-ONLY" not in result.text

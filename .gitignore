@@ -82,10 +82,13 @@ backend/.local/
 
 
 # SQLite game persistence
-/backend/data/*.sqlite3*/backend/data/*.zip
+/backend/data/*.sqlite3*
+/backend/data/*.zip
 /data/*.sqlite3*
 /frontend/.vite/
 *.bak
 
 /backend/data/game_state.sqlite3
 /backend/data/scenario.zip
+# Django development database
+/backend/django_service/db.sqlite3*

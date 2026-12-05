@@ -3,6 +3,8 @@ import { create } from 'zustand'
 import { api } from '../api/client'
 import { ApiHttpError } from '../api/httpApi'
 import {
+  endingToResponse,
+  isExpandedSession,
   isGameOver,
   type AccuseResponse,
   type EvidenceDetail,
@@ -22,6 +24,13 @@ const LAST_ACCUSATION_KEY = 'serin-last-accusation-v1'
 const STORY_BEAT_KEY = 'serin-story-beat-v2'
 const LEGACY_STORY_BEAT_KEY = 'serin-story-beat'
 const SEEN_PLACES_KEY = 'serin-seen-places'
+
+// Issue #243: 통합 수사 화면 위치 저장 키
+const PLAY_LOCATION_KEY = 'serin-play-location-v1'
+
+/** 증거 이름: 상세 제목 → 목록 이름 → ID 순으로 쓴다 */
+export const evidenceName = (id: string, evidence: Record<string, EvidenceDetail>, session: SessionState | null) =>
+  evidence[id]?.title ?? session?.evidenceNames?.[id] ?? id
 
 // ============================================================
 // Types
@@ -47,7 +56,7 @@ interface LastAccusation {
 
 export interface Toast {
   id: number
-  kind: 'evidence' | 'npc'
+  kind: 'evidence' | 'npc' | 'info'
   text: string
   to?: string
 }
@@ -61,11 +70,14 @@ interface GameStore {
   endingError: string | null
 
   evidence: Record<string, EvidenceDetail>
+  /** 상세 조회에 실패한 증거(불러오는 중과 구분) */
+  evidenceFailed: Record<string, true>
   toasts: Toast[]
 
   final: FinalRecord | null
 
-  giveUp: (suspectId: string, response?: AccuseResponse) => void
+  /** 수사를 끝낸다. 실패하면 화면에 보여줄 안내 문구를, 성공하면 null을 돌려준다 */
+  giveUp: (suspectId: string, response?: AccuseResponse) => Promise<string | null>
   accuse: (
     suspectId: string,
     evidenceIds: string[],
@@ -150,12 +162,14 @@ function saveFinal(record: FinalRecord): void {
  * 프롤로그 및 현장 탐색 기록 초기화.
  *
  * 기존 v1 키와 새로운 v2 키를 모두 삭제합니다.
+ * Issue #243: 통합 수사 화면 위치 기록도 함께 초기화합니다.
  */
 function clearStoryProgress(): void {
   try {
     localStorage.removeItem(STORY_BEAT_KEY)
     localStorage.removeItem(LEGACY_STORY_BEAT_KEY)
     localStorage.removeItem(SEEN_PLACES_KEY)
+    localStorage.removeItem(PLAY_LOCATION_KEY)
   } catch {
     // 저장소를 사용할 수 없어도 게임 진행은 허용합니다.
   }
@@ -190,6 +204,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   endingError: null,
 
   evidence: {},
+  evidenceFailed: {},
   toasts: [],
 
   // 실제 HTTP 모드의 엔딩은 서버에서 복구합니다.
@@ -199,17 +214,47 @@ export const useGameStore = create<GameStore>((set, get) => ({
   // 범인 지목
   // ==========================================================
 
-  giveUp(suspectId, previous) {
+  async giveUp(suspectId, previous) {
     const { session, final, accusing } = get()
-    if (!session || final || accusing || session.phase === 'FINISHED') return
-    const response: AccuseResponse = {
-      result: previous?.result ?? 'NOT_ENOUGH_EVIDENCE',
-      attemptsLeft: session.attemptsLeft, gameOver: true,
-      ending: { title: '수사 종료', text: '남은 기회를 사용하지 않고 이번 조사를 마쳤습니다.' },
+    if (!session || final || accusing || session.phase === 'FINISHED') return null
+    const base = { sessionId: session.sessionId, suspectId, evidenceIds: [...session.foundEvidence] }
+    set({ accusing: true })
+    try {
+      // 확장판 서버: 서버가 '증거 부족' 엔딩으로 게임을 끝낸다
+      const record: FinalRecord = { ...base, gaveUp: true, response: await api.giveUp(session.sessionId) }
+      saveFinal(record)
+      set({ final: record })
+      await get().refresh().catch(() => undefined)
+      return null
+    } catch (error) {
+      const http = error instanceof ApiHttpError ? error : null
+      // 포기는 됐는데 엔딩 조회만 실패했을 수 있으니 먼저 서버 상태로 맞춘다 (FINISHED면 엔딩 복구)
+      await get().refresh().catch(() => undefined)
+      if (get().final) return null
+      // 기존판: 포기 라우트가 없으면 404 Not Found, 있으면 콘텐츠 버전이 달라 409 Give-up unavailable
+      const legacy = !isExpandedSession(get().session) &&
+        ((http?.status === 404 && http.message === 'Not Found') || (http?.status === 409 && http.message === 'Give-up unavailable'))
+      if (!legacy) {
+        return http?.status === 409 && http.message === 'Accusation requirements already met'
+          ? '이미 단서가 충분히 모였습니다. 범인을 지목해 주세요.'
+          : '수사를 종료하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+      }
+      // 기존판 서버(포기 API 없음): 이 기기에서만 종료 처리
+      const record: FinalRecord = {
+        ...base,
+        gaveUp: true,
+        response: {
+          result: previous?.result ?? 'NOT_ENOUGH_EVIDENCE',
+          attemptsLeft: session.attemptsLeft, gameOver: true,
+          ending: { title: '수사 종료', text: '남은 기회를 사용하지 않고 이번 조사를 마쳤습니다.' },
+        },
+      }
+      saveFinal(record)
+      set({ final: record })
+      return null
+    } finally {
+      set({ accusing: false })
     }
-    const record = { sessionId: session.sessionId, suspectId, evidenceIds: [...session.foundEvidence], response, gaveUp: true }
-    saveFinal(record)
-    set({ final: record })
   },
 
   async accuse(suspectId, evidenceIds) {
@@ -263,9 +308,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
             get().evidence[id] ??
             (await get().loadEvidence(id))
 
-          if (item) {
-            titles[id] = item.title
-          }
+          titles[id] = item?.title ?? evidenceName(id, get().evidence, session)
         }
 
         const record: FinalRecord = {
@@ -337,28 +380,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         evidenceTitles:
           previous?.evidenceTitles ?? {},
 
-        response: {
-          result:
-            ending.outcome === 'SUCCESS'
-              ? ending.verdict ?? 'FULL'
-              : 'WRONG',
-
-          attemptsLeft: state.attemptsLeft,
-          gameOver: true,
-
-          ending: {
-            title: ending.title,
-            text: ending.message,
-          },
-
-          endingKind:
-            ending.deepEligible
-              ? 'DEEP'
-              : 'NORMAL',
-
-          truth: ending.truth,
-          scene: ending.scene,
-        },
+        response: endingToResponse(ending, state.attemptsLeft),
       }
 
       set({
@@ -394,6 +416,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       notes: [],
       final: null,
       evidence: {},
+      evidenceFailed: {},
       toasts: [],
       endingError: null,
       accusing: false,
@@ -443,6 +466,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         session: state,
         notes,
         evidence: {},
+        evidenceFailed: {},
         toasts: [],
         final: null,
         endingError: null,
@@ -466,6 +490,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     try {
       let sid: string | null = null
+      let lost = false
 
       try {
         sid = localStorage.getItem(SID_KEY)
@@ -488,6 +513,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
             session: state,
             notes: CASE_INTRO.notes,
             evidence: {},
+            evidenceFailed: {},
             toasts: [],
           })
 
@@ -504,6 +530,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           ) {
             throw error
           }
+          lost = true
         }
       }
 
@@ -529,9 +556,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
         notes,
         final: null,
         evidence: {},
-        toasts: [],
+        evidenceFailed: {},
+        toasts: lost ? [{ id: toastSeq, kind: 'info', text: '이전 수사 기록을 서버에서 찾을 수 없어 새 수사를 시작했습니다.' }] : [],
         endingError: null,
       })
+      if (lost) {
+        const id = toastSeq++
+        setTimeout(() => get().dismissToast(id), 8000)
+      }
     } finally {
       set({ starting: false })
     }
@@ -578,15 +610,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
         id,
       )
 
+      const failed = { ...get().evidenceFailed }
+      delete failed[id]
       set({
         evidence: {
           ...get().evidence,
           [id]: detail,
         },
+        evidenceFailed: failed,
       })
 
       return detail
     } catch {
+      set({ evidenceFailed: { ...get().evidenceFailed, [id]: true } })
       return null
     }
   },
@@ -629,10 +665,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
             to: '/evidence',
           })
         } catch {
+          const name = get().session?.evidenceNames?.[event.id]
           add.push({
             id: toastSeq++,
             kind: 'evidence',
-            text: '새 증거를 확보했습니다',
+            text: name ? `새 증거를 확보했습니다 · ${name}` : '새 증거를 확보했습니다',
             to: '/evidence',
           })
         }

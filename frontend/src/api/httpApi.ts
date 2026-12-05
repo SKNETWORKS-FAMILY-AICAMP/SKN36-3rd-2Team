@@ -8,9 +8,11 @@ import type {
   EvidenceDetail,
   EndingDetails,
   Message,
+  ReconstructionSelections,
   RelationGraph,
   SessionState,
 } from './types'
+import { endingToResponse } from './types'
 
 // ============================================================
 // Backend Response Types
@@ -35,6 +37,10 @@ interface BackendGameState {
   attemptsLeft: number
   outcome: string | null
   revision: number
+  currentChapter?: string
+  unlockedChapters?: string[]
+  e30ConsentAvailable?: boolean
+  e30ConsentGranted?: boolean
   events: BackendEvent[]
 }
 
@@ -50,6 +56,7 @@ interface BackendAvailableEvidence {
 }
 
 interface BackendEvidenceDetail {
+  hasPrivatePhoto?: boolean
   id: string
   title: string
   body: string | null
@@ -115,6 +122,9 @@ const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api'
 
 const TIMEOUT_MS = 15_000
 
+/** 서버가 한 번에 받는 제시 증거 수. /chat에 evidenceIds가 dev 반영되면 2로 올린다(요청 몸체는 이미 준비됨) */
+export const SERVER_PRESENT_MAX = 2
+
 const CHAT_TIMEOUT_MS =
   Number(import.meta.env.VITE_CHAT_TIMEOUT_MS) || 90_000
 
@@ -131,7 +141,7 @@ export class ApiHttpError extends Error {
   }
 }
 
-async function request<T>(
+export async function request<T>(
   path: string,
   init?: RequestInit,
   timeoutMs = TIMEOUT_MS,
@@ -198,7 +208,7 @@ async function request<T>(
   return (await response.json()) as T
 }
 
-function post(body: unknown): RequestInit {
+export function post(body: unknown): RequestInit {
   return {
     method: 'POST',
     body: JSON.stringify(body),
@@ -209,18 +219,32 @@ function gamePath(sessionId: string): string {
   return `/games/${encodeURIComponent(sessionId)}`
 }
 
+/** 서버 증거 사진 주소. 획득한 증거만 서버가 내려주고(아니면 404), 세션 쿠키로 확인한다 */
+export function endingImageUrl(
+  sessionId: string,
+  kind: 'card' | 'scene',
+): string {
+  return `${BASE.replace(/\/+$/, '')}${gamePath(sessionId)}/ending/${kind}`
+}
+
+export function evidencePhotoUrl(sessionId: string, evidenceId: string, thumbnail = false): string {
+  return `${BASE}${gamePath(sessionId)}/evidence/${encodeURIComponent(evidenceId)}/photo${thumbnail ? '?thumbnail=true' : ''}`
+}
+
 // ============================================================
 // Response Adapters
 // ============================================================
 
 function toSessionState(
   game: BackendGameState,
-  evidenceIds: string[],
+  evidence: BackendEvidenceItem[],
+  evidenceTotal?: number,
 ): SessionState {
   return {
     sessionId: game.sessionId,
     unlockedNpcs: game.unlockedCharacters,
-    foundEvidence: evidenceIds,
+    foundEvidence: evidence.map((item) => item.evidenceId),
+    evidenceNames: Object.fromEntries(evidence.map((item) => [item.evidenceId, item.name])),
     collection: game.collection,
     attemptsLeft: game.attemptsLeft,
     canAccuse: game.canAccuse,
@@ -228,6 +252,11 @@ function toSessionState(
     activeCharacterId: game.activeCharacterId,
     outcome: game.outcome,
     revision: game.revision,
+    evidenceTotal,
+    currentChapter: game.currentChapter,
+    unlockedChapters: game.unlockedChapters ?? [],
+    consentAvailable: game.e30ConsentAvailable ?? false,
+    consentGranted: game.e30ConsentGranted ?? false,
   }
 }
 
@@ -290,8 +319,8 @@ async function ensureNpcSelected(
 
   let game = await request<BackendGameState>(path)
 
-  // 첫 대화가 시작되면 조사 단계로 전환합니다.
-  // 프롤로그 완료 화면과 연결하는 작업은 별도로 진행합니다.
+  // 프롤로그가 완료되지 않은 경우 조사 단계로 전환
+  // 오프닝 종료 시 명시적 호출은 별도로 유지
   if (game.phase === 'PROLOGUE') {
     game = await request<BackendGameState>(
       `${path}/prologue/complete`,
@@ -320,6 +349,38 @@ async function ensureNpcSelected(
 // ============================================================
 
 export const httpApi: GameApi = {
+  // 다음 챕터로 전환. 진행 조건은 서버가 판단한다
+  advanceChapter: async (sessionId, expectedRevision, targetChapter): Promise<GameEvent[]> => {
+    const game = await request<BackendGameState>(`${gamePath(sessionId)}/chapter/advance`, post({ expectedRevision, targetChapter }))
+    return toGameEvents(game.events ?? [])
+  },
+
+  getChapterTitles: async (sessionId): Promise<Record<string, string>> => {
+    const res = await request<{ chapters?: { code: string; title: string }[] }>(`${gamePath(sessionId)}/content/overview`)
+    return Object.fromEntries((res.chapters ?? []).map((c) => [c.code, c.title]))
+  },
+
+  // 프롤로그 완료 및 조사 단계 전환
+  completePrologue: async (sessionId): Promise<void> => {
+    const path = gamePath(sessionId)
+    const game = await request<BackendGameState>(path)
+
+    if (game.phase === 'INVESTIGATION') return
+
+    if (game.phase !== 'PROLOGUE') {
+      throw new Error('프롤로그를 완료할 수 없는 단계입니다.')
+    }
+
+    const result = await request<BackendGameState>(
+      `${path}/prologue/complete`,
+      { method: 'POST' },
+    )
+
+    if (result.phase !== 'INVESTIGATION') {
+      throw new Error('조사 단계로 전환하지 못했습니다.')
+    }
+  },
+
   // ----------------------------------------------------------
   // 1. 게임 생성
   // ----------------------------------------------------------
@@ -330,8 +391,17 @@ export const httpApi: GameApi = {
       { method: 'POST' },
     )
 
+    // 증거함 칸 수(기존판 10, 확장판 30)와 시작 증거를 알기 위해 증거 목록을 함께 받습니다.
+    // 실패해도 게임 생성은 그대로 진행하고, 다음 상태 조회 때 다시 채워집니다.
+    let evidence: BackendEvidenceList | undefined
+    try {
+      evidence = await request<BackendEvidenceList>(`${gamePath(game.sessionId)}/evidence`)
+    } catch {
+      evidence = undefined
+    }
+
     return {
-      state: toSessionState(game, []),
+      state: toSessionState(game, evidence?.items ?? [], evidence?.totalCount),
       notes: [],
     }
   },
@@ -350,10 +420,7 @@ export const httpApi: GameApi = {
       request<BackendEvidenceList>(`${path}/evidence`),
     ])
 
-    return toSessionState(
-      game,
-      evidence.items.map((item) => item.evidenceId),
-    )
+    return toSessionState(game, evidence.items, evidence.totalCount)
   },
 
   // ----------------------------------------------------------
@@ -424,12 +491,27 @@ export const httpApi: GameApi = {
   presentEvidence: async (
     sessionId: string,
     npcId: string,
-    evidenceId: string,
+    evidenceIds: string[],
+    question?: string,
   ): Promise<ChatReply> => withSessionChatLock(sessionId, async () => {
+    if (!evidenceIds.length || evidenceIds.length > SERVER_PRESENT_MAX) throw new Error('증거는 한 번에 최대 2개까지 제시할 수 있습니다.')
     await ensureNpcSelected(sessionId, npcId)
+    // question은 서버 필수라 비어 있으면 기본 질문. 1개는 기존 presentedEvidenceId, 2개는 evidenceIds(팀장 계약 11/28)
+    const ask = question?.trim() || (evidenceIds.length > 1 ? '두 자료에 대해 설명해 주세요.' : '이 증거에 대해 설명해 주세요.')
     const response = await request<BackendChatReply>(
       `${gamePath(sessionId)}/chat`,
-      post({ question: '이 증거에 대해 설명해 주세요.', presentedEvidenceId: evidenceId }),
+      post(
+        evidenceIds.length > 1
+          ? {
+              question: ask,
+              evidenceIds,
+              allowUnrelatedEvidence: true,
+            }
+          : {
+              question: ask,
+              presentedEvidenceId: evidenceIds[0],
+            },
+      ),
       CHAT_TIMEOUT_MS,
     )
     return {
@@ -542,16 +624,7 @@ export const httpApi: GameApi = {
           `${path}/ending`,
         )
 
-        result.ending = {
-          title: ending.title,
-          text: ending.message,
-        }
-
-        result.endingKind = ending.deepEligible
-          ? 'DEEP'
-          : 'NORMAL'
-        result.truth = ending.truth
-        result.scene = ending.scene
+        return endingToResponse(ending, response.attemptsLeft)
       } catch {
         // 지목 결과는 이미 저장되었으므로 재지목하지 않습니다.
         // 엔딩 상세 조회는 별도 요청으로 재시도해야 합니다.
@@ -559,5 +632,55 @@ export const httpApi: GameApi = {
     }
 
     return result
+  },
+
+  // 수사 포기 (확장판 서버 전용). 증거가 부족할 때만 서버가 받아 주고 '증거 부족' 엔딩으로 끝난다.
+  giveUp: async (sessionId: string): Promise<AccuseResponse> => {
+    const path = gamePath(sessionId)
+    const game = await request<BackendGameState>(path)
+    await request(`${path}/give-up`, post({ expectedRevision: game.revision }))
+    const ending = await request<EndingDetails>(`${path}/ending`)
+    return endingToResponse(ending, game.attemptsLeft)
+  },
+
+  // 민감 기록 열람 동의. 서버가 조건·권한을 확인하고, 409면 호출한 쪽에서 상태를 다시 읽는다
+  giveConsent: async (sessionId: string): Promise<void> => {
+    const path = gamePath(sessionId)
+    const game = await request<BackendGameState>(path)
+    await request(`${path}/consent`, post({ expectedRevision: game.revision, consent: true }))
+  },
+
+  // 엔딩 이미지 (게임 종료 후에만). 서버가 확정한 엔딩의 이미지만 순서대로 준다. url은 /api부터 시작하는 경로라 API 서버 주소와 합친다.
+  getEndingImages: async (sessionId: string): Promise<string[]> => {
+    const res = await request<{ images?: { index: number; url: string }[] }>(`${gamePath(sessionId)}/ending/images`)
+    return (res.images ?? [])
+      .sort((a, b) => a.index - b.index)
+      .map((image) => (/^https?:/.test(BASE) ? new URL(image.url, BASE).href : image.url))
+  },
+
+  // 사건 재구성 (확장판 서버 전용). 정답 여부는 서버만 판정하고 accepted로만 알려 준다.
+  reconstruct: async (sessionId: string, selections: ReconstructionSelections): Promise<boolean> => {
+    const path = gamePath(sessionId)
+    const game = await request<BackendGameState>(path)
+    const res = await request<{ accepted: boolean }>(
+      `${path}/reconstruction`,
+      post({ expectedRevision: game.revision, selections }),
+    )
+    return res.accepted
+  },
+
+  // 힌트 1단계. 횟수·점수 차감 없고 게임 상태도 바꾸지 않는다. revision이 어긋나면(409) 상태를 다시 읽고 한 번만 재시도한다.
+  getHint: async (sessionId: string): Promise<string> => {
+    const path = gamePath(sessionId)
+    const ask = async () => {
+      const game = await request<BackendGameState>(path)
+      return request<{ text: string }>(`${path}/agents/hint`, post({ expectedRevision: game.revision, level: 1 }))
+    }
+    try {
+      return (await ask()).text
+    } catch (error) {
+      if (!(error instanceof ApiHttpError && error.status === 409)) throw error
+      return (await ask()).text
+    }
   },
 }

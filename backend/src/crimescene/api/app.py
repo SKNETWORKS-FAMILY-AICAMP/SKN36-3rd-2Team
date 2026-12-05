@@ -1,24 +1,80 @@
 """Issue #62 - 게임 시작, 저장, 이어하기 및 NPC 선택 API."""
-import os
-from pathlib import Path
 
 import hashlib
 import hmac
+import os
+import re
 import secrets
 from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
+from pathlib import Path
+from typing import Annotated
 
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from mcp.server import MCPServer
 from neo4j.exceptions import Neo4jError, ServiceUnavailable, SessionExpired
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
+from crimescene.agents.contracts import (
+    AgentContext,
+    AgentRequest,
+    AgentType,
+)
+from crimescene.agents.npc_agent import (
+    NPCAgent,
+    NPCAgentResult,
+    NPCDisplayError,
+    NPCEvidenceReactionError,
+)
+from crimescene.agents.orchestrator import (
+    AgentExecutionTimeout,
+    AgentOrchestrator,
+)
+from crimescene.agents.registry import AgentRegistry
+from crimescene.api.agent_http import create_agent_router
+from crimescene.api.django_content_client import (
+    ContentServiceError,
+    ContentServiceNotFoundError,
+    DjangoContentClient,
+)
+from crimescene.api.e30_consent_service import (
+    E30ConsentRequest,
+    bind_e30_subject_approval,
+    e30_consent_available,
+    grant_e30_player_consent,
+    is_e30_consent_current,
+)
+from crimescene.api.e30_protected_runtime import (
+    can_read_protected_testimony,
+)
+from crimescene.api.ending_image_service import (
+    IMAGE_HEADERS,
+    EndingImagesResponse,
+    build_ending_images_response,
+    resolve_ending_image,
+    resolve_ending_webp,
+)
+from crimescene.api.evidence_image_service import (
+    has_private_evidence_image,
+    resolve_evidence_image,
+)
+from crimescene.api.story_event_progress import (
+    stage_story_events,
+)
 from crimescene.chat.llm_client import LLMProviderError
 from crimescene.chat.npc_history_display import render_stored_npc_message
 from crimescene.chat.npc_persona import EXPECTED_CHARACTER_IDS
 from crimescene.chat.npc_rag_service import NPCRAGResources
-from crimescene.chat.npc_session import MAX_MESSAGE_LENGTH
+from crimescene.mcp.context import BoundMCPContext
+from crimescene.mcp.server import create_readonly_mcp_server
 from crimescene.retriever.graph_search import (
     is_relation_visible,
     search_character_relations,
@@ -28,23 +84,39 @@ from crimescene.scenario.accusation_service import (
     submit_accusation_request_atomic,
 )
 from crimescene.scenario.case_truth import CaseTruth
+from crimescene.scenario.chapter_progress import (
+    ChapterUnlockRule,
+    advance_chapter_atomic,
+    can_revisit_investigation_chapter,
+    chapter_blocked_detail,
+    next_chapter_choices,
+)
 from crimescene.scenario.document_access import select_authorized_player_documents
+from crimescene.scenario.e26_section_policy import (
+    can_access_e26_section_for_state,
+)
+from crimescene.scenario.e30_acquisition import (
+    acquire_protected_testimony,
+)
 from crimescene.scenario.evidence_collection import get_collection_progress
+from crimescene.scenario.evidence_disclosure import (
+    redact_uncollected_evidence_references,
+)
 from crimescene.scenario.evidence_service import collect_evidence_atomic
 from crimescene.scenario.game_progress import (
+    EXPECTED_EVIDENCE_IDS,
     create_initial_state,
     meets_accusation_requirements,
     transition_phase,
 )
 from crimescene.scenario.loaders.unlock_graph_loader import Case001UnlockRules
 from crimescene.scenario.schemas.access_policy import AccessPolicy
-from crimescene.scenario.schemas.game_state import GamePhase, GameState
-from crimescene.trigger.atomic_dialogue import (
-    SQLiteCase001Repository,
-    run_case001_npc_dialogue_atomic,
+from crimescene.scenario.schemas.game_state import (
+    ChapterCode,
+    GamePhase,
+    GameState,
 )
-from crimescene.trigger.case001_dialogue import build_case001_recipients
-from crimescene.trigger.evidence_reaction import resolve_evidence_reaction
+from crimescene.trigger.atomic_dialogue import SQLiteCase001Repository
 from crimescene.trigger.npc_trigger import NPCTriggerRule
 
 # ============================================================
@@ -82,6 +154,9 @@ class GameResponse(BaseModel):
     sessionId: str
     phase: GamePhase
 
+    currentChapter: str
+    unlockedChapters: list[str]
+
     activeCharacterId: str
     unlockedCharacters: list[str]
 
@@ -93,6 +168,45 @@ class GameResponse(BaseModel):
 
     revision: int
     events: list[dict[str, str]]
+    e30ConsentAvailable: bool = False
+    e30ConsentGranted: bool = False
+
+
+class ContentChapterResponse(BaseModel):
+    """플레이어에게 공개할 챕터 기본 정보."""
+
+    code: str
+    order: int
+    title: str
+
+
+class GameContentOverviewResponse(BaseModel):
+    """게임 세션에 연결된 공개 사건 정보."""
+
+    caseId: str
+    title: str
+    chapters: list[ContentChapterResponse]
+
+
+class GameSceneResponse(BaseModel):
+    """플레이어에게 공개하는 스토리 장면."""
+
+    sceneId: str
+    chapter: str
+    title: str
+    sceneText: str
+
+
+class ChapterAdvanceRequest(BaseModel):
+    """챕터 전환 요청 계약."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+    )
+
+    expectedRevision: int = Field(ge=0)
+    targetChapter: ChapterCode | None = None
 
 
 class ChatRequest(BaseModel):
@@ -107,8 +221,69 @@ class ChatRequest(BaseModel):
 
     presentedEvidenceId: str | None = Field(
         default=None,
-        pattern=r"^E(?:0[1-9]|10)$",
+        pattern=r"^E(?:0[1-9]|[12][0-9]|30)$",
     )
+
+    evidenceIds: list[
+        Annotated[
+            str,
+            Field(pattern=r"^E(?:0[1-9]|[12][0-9]|30)$"),
+        ]
+    ] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=2,
+    )
+
+    note: str | None = Field(
+        default=None,
+        max_length=MAX_PLAYER_QUESTION_LENGTH,
+    )
+
+    allowUnrelatedEvidence: bool = Field(
+        default=False,
+        strict=True,
+    )
+
+    @property
+    def normalized_evidence_ids(self) -> tuple[str, ...]:
+        if self.presentedEvidenceId is not None:
+            return (self.presentedEvidenceId,)
+
+        return tuple(self.evidenceIds or ())
+
+    @property
+    def dialogue_question(self) -> str:
+        note = (self.note or "").strip()
+
+        if not note:
+            return self.question
+
+        return f"{self.question}\\nNote: {note}"
+
+    @model_validator(mode="after")
+    def validate_presentation(self):
+        if (
+            self.presentedEvidenceId is not None
+            and self.evidenceIds is not None
+        ):
+            raise ValueError("Ambiguous evidence presentation")
+
+        ids = self.normalized_evidence_ids
+
+        if self.allowUnrelatedEvidence and len(ids) != 2:
+            raise ValueError("Comparison requires two evidence IDs")
+
+        if len(ids) != len(set(ids)):
+            raise ValueError("Duplicate evidence IDs")
+
+        if (self.note or "").strip() and not ids:
+            raise ValueError("Evidence required for note")
+
+        if len(self.dialogue_question) > MAX_PLAYER_QUESTION_LENGTH:
+            raise ValueError("Question and note too long")
+
+        return self
 
     @field_validator("question")
     @classmethod
@@ -119,7 +294,6 @@ class ChatRequest(BaseModel):
             raise ValueError("질문이 비어 있습니다.")
 
         return question
-
 
 
 class ChatResponse(BaseModel):
@@ -188,6 +362,7 @@ class EvidenceDocumentResponse(BaseModel):
 
 
 class EvidenceDetailResponse(BaseModel):
+    hasPrivatePhoto: bool = False
     id: str
     title: str
     body: str | None
@@ -257,6 +432,7 @@ def create_app(
     *,
     session_secret: str,
     secure_cookie: bool = False,
+    allowed_origins: list[str] | None = None,
     dialogue_resources: NPCRAGResources | None = None,
     dialogue_policies: Mapping[str, AccessPolicy] | None = None,
     dialogue_triggers: tuple[NPCTriggerRule, ...] = (),
@@ -294,7 +470,11 @@ def create_app(
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=ALLOWED_ORIGINS,
+        allow_origins=(
+            ALLOWED_ORIGINS
+            if allowed_origins is None
+            else allowed_origins
+        ),
         allow_credentials=True,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
@@ -374,6 +554,18 @@ def create_app(
                 detail="게임을 찾을 수 없습니다.",
             ) from None
 
+        runtime_version = getattr(
+            app.state,
+            "content_version",
+            "case001_v7_1",
+        )
+
+        if state.content_version != runtime_version:
+            raise HTTPException(
+                status_code=409,
+                detail="Game content version mismatch",
+            )
+
         return state
 
     def load_owned_request(
@@ -390,9 +582,152 @@ def create_app(
             scoped_cookie or legacy_cookie,
         )
 
+    def create_owner_scoped_mcp_server(
+        session_id: str,
+        request: Request,
+        legacy_cookie: str | None = None,
+    ) -> MCPServer:
+        """FastAPI 인증을 통과한 세션 전용 MCP Server를 생성합니다."""
+
+        if request.app is not app:
+            raise HTTPException(
+                status_code=403,
+                detail="허용되지 않은 애플리케이션 요청입니다.",
+            )
+
+        # 1. 반드시 기존 HMAC 쿠키 인증을 먼저 수행합니다.
+        state = load_owned_request(
+            session_id,
+            request,
+            legacy_cookie,
+        )
+
+        # 2. 현재 NPC 선택과 게임 revision을 검증합니다.
+        selection = repository.load_selection(state.session_id)
+
+        if (
+            selection is None
+            or selection[1] != state.revision
+            or selection[0] not in state.unlocked_characters
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="NPC 선택 상태가 일치하지 않습니다.",
+            )
+
+        # 3. 서버에서 로딩한 리소스만 사용합니다.
+        resources = getattr(
+            app.state,
+            "dialogue_resources",
+            dialogue_resources,
+        )
+        django_client = getattr(
+            app.state,
+            "django_content_client",
+            None,
+        )
+
+        if not isinstance(resources, NPCRAGResources):
+            raise HTTPException(
+                status_code=503,
+                detail="RAG 서비스가 준비되지 않았습니다.",
+            )
+
+        if not resources.evidence_rules:
+            raise HTTPException(
+                status_code=503,
+                detail="증거 규칙이 준비되지 않았습니다.",
+            )
+
+        if not isinstance(django_client, DjangoContentClient):
+            raise HTTPException(
+                status_code=503,
+                detail="콘텐츠 승인 서비스를 사용할 수 없습니다.",
+            )
+
+        # 4. 인증 완료 후 서버 관리 컨텍스트를 생성합니다.
+        context = BoundMCPContext.from_owned_game_state(
+            state=state,
+            load_state=repository.load_state,
+            active_character_id=selection[0],
+        )
+
+        # 5. 사용자 세션마다 독립된 MCP Server를 생성합니다.
+        return create_readonly_mcp_server(
+            context=context,
+            evidence_rules=resources.evidence_rules,
+            npc_cards=resources.npc_cards,
+            evaluator=resources.evaluator,
+            django_client=django_client,
+            rag_resources=resources,
+        )
+
+    # 외부 HTTP 경로를 등록하지 않고 앱 내부에서만 사용합니다.
+    app.state.create_owner_scoped_mcp_server = (
+        create_owner_scoped_mcp_server
+    )
+
     # --------------------------------------------------------
     # 6. 공통 게임 응답 생성
     # --------------------------------------------------------
+    def stage_game_story_events(
+        state: GameState,
+    ) -> GameState:
+        """서버에서 승인한 이벤트만 저장 예정 상태에 추가합니다."""
+
+        bindings = getattr(
+            app.state,
+            "story_event_bindings",
+            None,
+        )
+
+        conditions = getattr(
+            app.state,
+            "story_event_conditions",
+            None,
+        )
+
+        # 기능이 비활성화된 경우 기존 상태를 유지합니다.
+        if bindings is None and conditions is None:
+            return state
+
+        if (
+            not isinstance(bindings, Mapping)
+            or not isinstance(conditions, Mapping)
+        ):
+            raise ContentServiceError(
+                "Story Event configuration unavailable"
+            )
+
+        def fetch_approved(event_key: str):
+            client = getattr(
+                app.state,
+                "django_content_client",
+                None,
+            )
+
+            if not isinstance(client, DjangoContentClient):
+                raise ContentServiceError(
+                    "Story Event content service unavailable"
+                )
+
+            return client.get_approved_story_event(
+                state.case_id,
+                event_key,
+            )
+
+        try:
+            return stage_story_events(
+                state,
+                bindings=bindings,
+                conditions=conditions,
+                fetch_approved_event=fetch_approved,
+            )
+
+        except (ValueError, TypeError):
+            raise ContentServiceError(
+                "Invalid Story Event configuration"
+            ) from None
 
     def game_response(
         state: GameState,
@@ -427,7 +762,7 @@ def create_app(
 
         # 실제 지목 판정은 #29 엔진에서 수행합니다.
         # 여기서는 화면 표시용 최소 진입 조건만 계산합니다.
-        can_accuse = (
+        accusation_allowed = (
             state.phase
             in (
                 GamePhase.INVESTIGATION,
@@ -438,6 +773,26 @@ def create_app(
             and meets_accusation_requirements(state)
         )
 
+        resources = getattr(
+            app.state,
+            "dialogue_resources",
+            dialogue_resources,
+        )
+
+        rules = getattr(resources, "evidence_rules", None)
+        total_score = TOTAL_SCORE
+
+        if rules and not set(rules).issubset(EXPECTED_EVIDENCE_IDS):
+            try:
+                accusation_allowed = can_accuse(state, rules)
+                progress = get_collection_progress(state, rules)
+                total_score = progress.total
+            except (ValueError, TypeError):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Invalid game progress data",
+                ) from None
+
         return GameResponse(
             sessionId=state.session_id,
             phase=state.phase,
@@ -445,13 +800,19 @@ def create_app(
             unlockedCharacters=list(state.unlocked_characters),
             collection=CollectionResponse(
                 score=state.score,
-                total=TOTAL_SCORE,
+                total=total_score,
             ),
-            canAccuse=can_accuse,
+            canAccuse=accusation_allowed,
             attemptsLeft=state.attempts_left,
             outcome=state.outcome,
             revision=state.revision,
             events=events if events is not None else [],
+            currentChapter=state.current_chapter,
+            unlockedChapters=list(state.unlocked_chapters),
+            e30ConsentAvailable=e30_consent_available(
+                state,
+                getattr(app.state, "e30_approval_check", None), review_key=getattr(app.state, "e30_consent_review_key", None)),
+            e30ConsentGranted=is_e30_consent_current(state, getattr(app.state, "e30_consent_review_key", None)),
         )
 
     # ========================================================
@@ -481,6 +842,11 @@ def create_app(
 
         state = create_initial_state(
             session_id,
+            content_version=getattr(
+                app.state,
+                "content_version",
+                "case001_v7_1",
+            ),
         )
 
         # 최초 NPC는 C01입니다.
@@ -541,6 +907,420 @@ def create_app(
         )
 
         return game_response(state)
+
+    # ========================================================
+    # API: 챕터 전환
+    # ========================================================
+
+    @app.post(
+        "/api/games/{session_id}/chapter/advance",
+        response_model=GameResponse,
+    )
+    def advance_game_chapter(
+        session_id: str,
+        payload: ChapterAdvanceRequest,
+        request: Request,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> GameResponse:
+        """서버 해금 규칙에 따라 다음 챕터로 진행합니다."""
+
+        state = load_owned_request(
+            session_id,
+            request,
+            case001_owner,
+        )
+
+        if (
+            state.content_version == "case001_v7_1"
+            and payload.targetChapter is not None
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Legacy chapter does not accept targetChapter",
+            )
+
+        if state.revision != payload.expectedRevision:
+            raise HTTPException(
+                status_code=409,
+                detail="게임 상태가 변경되었습니다.",
+            )
+
+        if (
+            state.phase != GamePhase.INVESTIGATION
+            or state.outcome not in (None, "ONGOING")
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="챕터를 진행할 수 없는 상태입니다.",
+            )
+
+        choices = next_chapter_choices(state)
+
+        if not choices:
+            raise HTTPException(
+                status_code=409,
+                detail="No next chapter available",
+            )
+
+        if payload.targetChapter is None:
+            if len(choices) != 1:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Select targetChapter",
+                )
+
+            next_chapter = choices[0]
+
+        else:
+            next_chapter = payload.targetChapter
+
+            if (
+                next_chapter not in choices
+                and not can_revisit_investigation_chapter(
+                    state, next_chapter
+                )
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Chapter transition not allowed",
+                )
+
+        rules = getattr(
+            request.app.state,
+            "chapter_unlock_rules",
+            None,
+        )
+
+        if not isinstance(rules, Mapping):
+            raise HTTPException(
+                status_code=503,
+                detail="챕터 진행 규칙을 사용할 수 없습니다.",
+            )
+
+        rule = rules.get(next_chapter)
+
+        if (
+            not isinstance(rule, ChapterUnlockRule)
+            or rule.target_chapter != next_chapter
+        ):
+            raise HTTPException(
+                status_code=503,
+                detail="챕터 진행 규칙을 사용할 수 없습니다.",
+            )
+
+        try:
+            updated = advance_chapter_atomic(
+                repository,
+                session_id,
+                rule=rule,
+                expected_revision=payload.expectedRevision,
+                stage_events=stage_game_story_events,
+            )
+
+        except ContentServiceError:
+            raise HTTPException(
+                status_code=503,
+                detail="스토리 이벤트 승인 정보를 확인할 수 없습니다.",
+            ) from None
+
+        except PermissionError:
+            raise HTTPException(
+                status_code=409,
+                detail=chapter_blocked_detail(state, rule),
+            ) from None
+
+        except ValueError:
+            raise HTTPException(
+                status_code=409,
+                detail="게임 상태가 변경되었습니다.",
+            ) from None
+
+        newly_unlocked = [
+            character_id
+            for character_id in updated.unlocked_characters
+            if character_id not in state.unlocked_characters
+        ]
+
+        return game_response(
+            updated,
+            events=[
+                {
+                    "type": "CHAPTER_CHANGED",
+                    "chapter": updated.current_chapter,
+                },
+                *[
+                    {
+                        "type": "NPC_UNLOCKED",
+                        "characterId": character_id,
+                    }
+                    for character_id in newly_unlocked
+                ],
+                {
+                    "type": "GAME_PROGRESS_UPDATED",
+                },
+            ],
+        )
+
+    # ========================================================
+    # API: 게시된 사건·챕터 개요 조회 (Django 콘텐츠 연동)
+    # ========================================================
+
+    @app.get(
+        "/api/games/{session_id}/content/overview",
+        response_model=GameContentOverviewResponse,
+    )
+    def get_game_content_overview(
+        session_id: str,
+        request: Request,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> GameContentOverviewResponse:
+        """소유자가 접근 가능한 게시 사건의 개요만 반환합니다."""
+
+        # 클라이언트의 case_id를 신뢰하지 않고, 서버의 게임 상태를 조회합니다.
+        state = load_owned_request(session_id, request, case001_owner)
+
+        client = getattr(request.app.state, "django_content_client", None)
+        if not isinstance(client, DjangoContentClient):
+            raise HTTPException(
+                status_code=503,
+                detail="콘텐츠 서비스를 사용할 수 없습니다.",
+            )
+
+        try:
+            overview = client.get_case_overview(state.case_id)
+        except (ContentServiceError, ValueError):
+            # 내부 서비스 URL, 인증 토큰, 상세 오류를 외부에 노출하지 않습니다.
+            raise HTTPException(
+                status_code=503,
+                detail="콘텐츠 조회에 실패했습니다.",
+            ) from None
+
+        if (
+            overview.case.case_id != state.case_id
+            or overview.case.status != "PUBLISHED"
+        ):
+            raise HTTPException(
+                status_code=404,
+                detail="공개된 콘텐츠를 찾을 수 없습니다.",
+            )
+
+        latest = load_owned_request(
+            session_id,
+            request,
+            case001_owner,
+        )
+
+        if latest != state:
+            raise HTTPException(
+                status_code=409,
+                detail="게임 상태가 변경되었습니다.",
+            )
+
+        return GameContentOverviewResponse(
+            caseId=overview.case.case_id,
+            title=overview.case.title,
+            chapters=[
+                ContentChapterResponse(
+                    code=chapter.code,
+                    order=chapter.order,
+                    title=chapter.title,
+                )
+                for chapter in overview.chapters
+                if chapter.code in state.unlocked_chapters
+            ],
+        )
+
+    @app.get(
+        "/api/games/{session_id}/content/scenes/{scene_id}",
+        response_model=GameSceneResponse,
+    )
+    def get_game_scene(
+        session_id: str,
+        scene_id: str,
+        request: Request,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> GameSceneResponse:
+        """게임 세션에 허용된 스토리 장면만 공개합니다."""
+
+        # 반드시 Django 호출 이전에 게임 세션 소유권을 검증합니다.
+        state = load_owned_request(
+            session_id,
+            request,
+            case001_owner,
+        )
+
+        if re.fullmatch(r"SC-\d{4}", scene_id) is None:
+            raise HTTPException(
+                status_code=404,
+                detail="스토리 장면을 찾을 수 없습니다.",
+            )
+
+        client = getattr(
+            request.app.state,
+            "django_content_client",
+            None,
+        )
+
+        if not isinstance(client, DjangoContentClient):
+            raise HTTPException(
+                status_code=503,
+                detail="콘텐츠 서비스를 사용할 수 없습니다.",
+            )
+
+        scene_release = None
+
+        if scene_id == "SC-0402":
+            approved_actions = getattr(
+                request.app.state,
+                "approved_investigation_actions",
+                frozenset(),
+            )
+
+            acquired = {
+                eid
+                for eid, item in state.evidence.items()
+                if item.stage in {"found", "resolved"}
+            }
+
+            if (
+                state.phase != GamePhase.INVESTIGATION
+                or state.outcome not in (None, "ONGOING")
+                or state.current_chapter != "CH04"
+                or "CH04" not in state.unlocked_chapters
+                or not isinstance(approved_actions, frozenset)
+                or "inspect-e29-a" not in approved_actions
+                or not {"E26", "E28", "E29"}.issubset(acquired)
+                or not {
+                    "INF_POST_EVENT_DELETE",
+                    "ACT_RECOVERED_AUDIO_VERIFIED",
+                }.issubset(state.flags)
+                or not can_access_e26_section_for_state(
+                    "A",
+                    state,
+                    section_a_approved=getattr(
+                        request.app.state,
+                        "e26_section_a_approved",
+                        False,
+                    ),
+                )
+            ):
+                raise HTTPException(404, "Scene unavailable")
+
+            scene_release = getattr(
+                request.app.state,
+                "investigation_release_version",
+                None,
+            )
+
+            if not isinstance(scene_release, str) or not scene_release:
+                raise HTTPException(
+                    503, "Content release unavailable"
+                )
+
+        if scene_id == "SC-0306":
+            from crimescene.scenario.investigation_progress import InferenceRule
+
+            approved_rules = getattr(
+                request.app.state,
+                "approved_inference_rules",
+                (),
+            )
+
+            inference_approved = (
+                isinstance(approved_rules, tuple)
+                and any(
+                    isinstance(rule, InferenceRule)
+                    and rule.inference_id == "INF_POST_EVENT_DELETE"
+                    and rule.chapter == "CH03"
+                    and rule.evidence_ids == frozenset({"E20", "E26"})
+                    and rule.required_flags == frozenset({
+                        "ACT_AUDIT_LOG_ACCESS_VERIFIED"
+                    })
+                    for rule in approved_rules
+                )
+            )
+
+            if (
+                state.phase != GamePhase.INVESTIGATION
+                or state.outcome not in (None, "ONGOING")
+                or state.current_chapter != "CH03"
+                or "CH03" not in state.unlocked_chapters
+                or "INF_POST_EVENT_DELETE" not in state.flags
+                or not inference_approved
+                or not can_access_e26_section_for_state(
+                    "A",
+                    state,
+                    section_a_approved=getattr(
+                        request.app.state,
+                        "e26_section_a_approved",
+                        False,
+                    ),
+                )
+            ):
+                raise HTTPException(404, "Scene unavailable")
+
+            scene_release = getattr(
+                request.app.state,
+                "investigation_release_version",
+                None,
+            )
+
+            if not isinstance(scene_release, str) or not scene_release:
+                raise HTTPException(503, "Content release unavailable")
+
+        try:
+            if scene_id in {"SC-0306", "SC-0402"}:
+                scene = client.get_player_scene(
+                    state.case_id,
+                    scene_id,
+                    investigation_release=scene_release,
+                )
+            else:
+                scene = client.get_player_scene(
+                    state.case_id,
+                    scene_id,
+                )
+        except ContentServiceNotFoundError:
+            raise HTTPException(
+                status_code=404,
+                detail="스토리 장면을 찾을 수 없습니다.",
+            ) from None
+        except (ContentServiceError, ValueError):
+            raise HTTPException(
+                status_code=503,
+                detail="스토리 장면을 조회할 수 없습니다.",
+            ) from None
+
+        # 현재 챕터이면서 해금된 장면만 공개합니다.
+        if (
+            scene.scene_id != scene_id
+            or scene.chapter != state.current_chapter
+            or scene.chapter not in state.unlocked_chapters
+        ):
+            raise HTTPException(
+                status_code=404,
+                detail="스토리 장면을 찾을 수 없습니다.",
+            )
+
+        # Django 조회 중 게임 상태 변경 여부를 검증합니다.
+        latest = load_owned_request(
+            session_id,
+            request,
+            case001_owner,
+        )
+
+        if latest != state:
+            raise HTTPException(
+                status_code=409,
+                detail="게임 상태가 변경되었습니다.",
+            )
+
+        return GameSceneResponse(
+            sceneId=scene.scene_id,
+            chapter=scene.chapter,
+            title=scene.title,
+            sceneText=scene.scene_text,
+        )
 
     # ========================================================
     # API 3. 프롤로그 완료
@@ -732,6 +1512,13 @@ def create_app(
                     displayText=render_stored_npc_message(
                         exchange.npc_message,
                         exchange.source_ids,
+                        character_id=character_id,
+                        stored_display=exchange.display_text,
+                        binding=(
+                            session_id,
+                            exchange.state_revision,
+                            exchange.user_message,
+                        ),
                     ),
                 )
                 for exchange in history
@@ -777,16 +1564,36 @@ def create_app(
                 detail="NPC 선택 상태가 올바르지 않습니다.",
             )
 
+        evidence_ids = body.normalized_evidence_ids
+
         if (
-            body.presentedEvidenceId is not None
-            and body.presentedEvidenceId not in state.evidence
+            state.content_version != "case001_1120"
+            and len(evidence_ids) > 1
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Pair presentation unavailable for this version",
+            )
+
+        if (
+            state.content_version == "case001_v7_1"
+            and any(int(eid[1:]) > 10 for eid in evidence_ids)
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Invalid evidence ID for this version",
+            )
+
+        if any(
+            eid not in state.evidence
+            or state.evidence[eid].stage not in {"found", "resolved"}
+            for eid in evidence_ids
         ):
             raise HTTPException(
                 status_code=403,
-                detail="수집하지 않은 증거입니다.",
+                detail="Evidence not collected",
             )
 
-        # 서버의 실제 RAG 리소스가 연결되지 않았다면 실행하지 않습니다.
         live_resources = getattr(
             request.app.state, "dialogue_resources", dialogue_resources
         )
@@ -806,43 +1613,126 @@ def create_app(
                 detail="NPC 대화 엔진이 준비되지 않았습니다.",
             )
 
-        # ISSUE65_EVIDENCE_REACTION_V1
-        # A collected evidence item can be shown to any unlocked NPC.
-        # Only explicitly authorized pairs may create presentation triggers.
-        question = body.question
-        permitted_evidence_id = body.presentedEvidenceId
-        if permitted_evidence_id is not None:
-            recipients = build_case001_recipients(
-                policies=dict(live_policies),
-                npc_cards=live_resources.npc_cards,
-                evidence_rules=live_resources.evidence_rules,
+        # 인증된 GameState를 기준으로 현재 NPC Agent만 실행합니다.
+        # 증거 반응 처리는 Adapter가 한 번만 수행합니다.
+        context = AgentContext.from_game_state(
+            state,
+            active_character_id=selection[0],
+        )
+        agent_request = AgentRequest(
+            agent_type=AgentType.NPC,
+            message=body.dialogue_question,
+            allow_unrelated_evidence=(
+                body.allowUnrelatedEvidence
+                or (len(evidence_ids) == 2
+                    and "allowUnrelatedEvidence" not in body.model_fields_set)
+            ),
+            presented_evidence_id=(
+                evidence_ids[0]
+                if len(evidence_ids) == 1
+                else None
+            ),
+            **(
+                {"presented_evidence_ids": evidence_ids}
+                if len(evidence_ids) == 2
+                else {}
+            ),
+        )
+        contact_options = {}
+
+        if len(evidence_ids) == 2:
+            approval = getattr(
+                request.app.state,
+                "e30_approval_check",
+                None,
             )
-            try:
-                question, permitted_evidence_id = resolve_evidence_reaction(
-                    question,
-                    permitted_evidence_id,
-                    active_npc=selection[0],
-                    rules=live_resources.evidence_rules,
-                    authorized_recipients=recipients,
-                    max_length=MAX_MESSAGE_LENGTH,
+
+            if callable(approval):
+                contact_options["e30_contact_approval"] = approval
+
+        npc_agent = NPCAgent(
+            **contact_options,
+            repository=repository,
+            resources=live_resources,
+            policies=live_policies,
+            trigger_rules=live_triggers,
+            flag_config=live_flags,
+            stage_events=stage_game_story_events,
+            **(
+                {
+                    "npc_acquisition": (
+                        request.app.state.published_npc_acquisition
+                    )
+                }
+                if getattr(
+                    request.app.state,
+                    "published_npc_acquisition",
+                    None,
+                ) is not None
+                else {}
+            ),
+            **(
+                {
+                    "presentation_stage_rules":
+                    app.state.presentation_stage_rules,
+                }
+                if getattr(
+                    app.state,
+                    "presentation_stage_rules",
+                    (),
                 )
-            except ValueError:
-                raise HTTPException(
-                    status_code=422,
-                    detail="증거 데이터가 올바르지 않습니다.",
-                ) from None
+                else {}
+            ),
+            **(
+                {
+                    "reviewed_dialogue_bindings": getattr(
+                        app.state,
+                        "reviewed_dialogue_bindings",
+                        (),
+                    )
+                }
+                if getattr(
+                    app.state,
+                    "reviewed_dialogue_bindings",
+                    (),
+                )
+                else {}
+            ),
+        )
+        orchestrator = AgentOrchestrator(
+            AgentRegistry([npc_agent]),
+            load_state=repository.load_state,
+            load_selection=repository.load_selection,
+        )
 
         try:
-            result = run_case001_npc_dialogue_atomic(
-                question,
-                session_id=session_id,
-                repository=repository,
-                resources=live_resources,
-                policies=dict(live_policies),
-                trigger_rules=live_triggers,
-                presented_evidence_id=permitted_evidence_id,
-                flag_config=live_flags,
+            agent_result = orchestrator.execute(
+                agent_request,
+                context=context,
             )
+            if not isinstance(agent_result, NPCAgentResult):
+                raise TypeError("NPC Agent 결과 타입이 올바르지 않습니다.")
+
+            # 기존 ChatResponse와 이벤트 생성 코드를 그대로 사용합니다.
+            result = agent_result.dialogue
+
+        except ContentServiceError:
+            raise HTTPException(
+                status_code=503,
+                detail="스토리 이벤트 승인 정보를 확인할 수 없습니다.",
+            ) from None
+
+        except NPCEvidenceReactionError:
+            raise HTTPException(
+                status_code=422,
+                detail="증거 데이터가 올바르지 않습니다.",
+            ) from None
+
+        except NPCDisplayError:
+            raise HTTPException(
+                status_code=502,
+                detail="NPC 응답 형식이 올바르지 않습니다.",
+            ) from None
 
         except PermissionError:
             raise HTTPException(
@@ -851,9 +1741,27 @@ def create_app(
             ) from None
 
         except LLMProviderError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=str(exc),
+            ) from None
+
+        except AgentExecutionTimeout:
+            raise HTTPException(
+                status_code=504,
+                detail="NPC 대화 처리 시간이 초과됐습니다.",
+            ) from None
 
         except ValueError:
+            raise HTTPException(
+                status_code=409,
+                detail="대화 처리 중 게임 상태가 변경되었습니다.",
+            ) from None
+
+        except RuntimeError as exc:
+            # 실행 직전 상태 경쟁은 기존 API의 409 충돌 응답을 유지합니다.
+            if str(exc) != "게임 상태 스냅샷이 최신 상태와 다릅니다.":
+                raise
             raise HTTPException(
                 status_code=409,
                 detail="대화 처리 중 게임 상태가 변경되었습니다.",
@@ -867,12 +1775,35 @@ def create_app(
         ]
 
         if result.presentation_created:
-            events.append(
-                {
-                    "type": "EVIDENCE_PRESENTED",
-                    "evidenceId": body.presentedEvidenceId,
-                }
+            previously_presented = set(
+                state.presented.get(result.turn.character_id, [])
             )
+
+            currently_presented = set(
+                result.state.presented.get(result.turn.character_id, [])
+            )
+
+            for eid in evidence_ids:
+                if (
+                    eid in currently_presented
+                    and eid not in previously_presented
+                ):
+                    events.append({
+                        "type": "EVIDENCE_PRESENTED",
+                        "evidenceId": eid,
+                    })
+
+        for evidence_id in result.collected_evidence_ids:
+            events.append({
+                "type": "EVIDENCE_COLLECTED",
+                "evidenceId": evidence_id,
+            })
+
+        for npc_id in result.unlocked_npc_ids:
+            events.append({
+                "type": "NPC_UNLOCKED",
+                "characterId": npc_id,
+            })
 
         if result.disclosed_card_ids:
             events.append({"type": "KNOWLEDGE_UPDATED"})
@@ -896,6 +1827,56 @@ def create_app(
         )
 
     @app.post(
+        "/api/games/{session_id}/consent",
+        response_model=GameResponse,
+    )
+    @app.post(
+        "/api/games/{session_id}/evidence/E30/consent",
+        response_model=GameResponse,
+    )
+    def submit_e30_consent(
+        session_id: str,
+        payload: E30ConsentRequest,
+        request: Request,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> JSONResponse:
+        state = load_owned_request(
+            session_id,
+            request,
+            case001_owner,
+        )
+
+        updated = grant_e30_player_consent(
+            state,
+            expected_revision=payload.expectedRevision,
+            consent=payload.consent,
+            approval_check=getattr(
+                request.app.state,
+                "e30_approval_check",
+                None,
+            ), review_key=getattr(app.state, "e30_consent_review_key", None))
+
+        if updated != state:
+            try:
+                updated = repository.commit_state(
+                    expected_state=state,
+                    updated_state=updated,
+                )
+            except ValueError:
+                raise HTTPException(
+                    409,
+                    "Game state changed",
+                    headers={"Cache-Control": "private, no-store"},
+                ) from None
+
+        result = game_response(updated)
+
+        return JSONResponse(
+            content=result.model_dump(mode="json"),
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+    @app.post(
         "/api/games/{session_id}/evidence/{evidence_id}/collect",
         response_model=EvidenceCollectResponse,
     )
@@ -916,8 +1897,120 @@ def create_app(
                 status_code=409, detail="조사 단계에서만 증거를 수집할 수 있습니다."
             )
 
-        # 명시적인 E01~E10만 허용합니다. 내부 규칙 및 관리자 정보는 반환하지 않습니다.
-        if evidence_id not in {f"E{i:02d}" for i in range(1, 11)}:
+        # Protected acquisition must bypass the generic collection engine.
+        if evidence_id == "E30":
+            headers = {"Cache-Control": "private, no-store"}
+
+            subject_approval = bind_e30_subject_approval(getattr(
+                request.app.state,
+                "e30_subject_approval_check",
+                None,
+            ), getattr(app.state, "e30_consent_review_key", None))
+
+            if (
+                state.content_version != "case001_1120"
+                or not callable(subject_approval)
+            ):
+                raise HTTPException(
+                    422,
+                    "Invalid evidence ID",
+                    headers=headers,
+                )
+
+            selection = repository.load_selection(session_id)
+
+            if selection is None or selection[1] != state.revision:
+                raise HTTPException(
+                    409,
+                    "Game state changed",
+                    headers=headers,
+                )
+
+            if selection[0] != "C08":
+                raise HTTPException(
+                    403,
+                    "Evidence unavailable",
+                    headers=headers,
+                )
+
+            try:
+                result = acquire_protected_testimony(
+                    state,
+                    expected_revision=state.revision,
+                    evidence_rules=get_evidence_rules(request),
+                    subject_approval_check=subject_approval,
+                )
+
+                updated = state
+
+                if result.created:
+                    # Stage approved story events before atomic persistence.
+                    staged = stage_game_story_events(result.state)
+
+                    updated = repository.commit_state(
+                        expected_state=state,
+                        updated_state=staged,
+                        expected_active_character_id="C08",
+                    )
+
+            except ContentServiceError:
+                raise HTTPException(
+                    503,
+                    "Story event unavailable",
+                    headers=headers,
+                ) from None
+
+            except PermissionError:
+                raise HTTPException(
+                    403,
+                    "Evidence unavailable",
+                    headers=headers,
+                ) from None
+
+            except ValueError:
+                raise HTTPException(
+                    409,
+                    "Game state changed",
+                    headers=headers,
+                ) from None
+
+            events = []
+
+            if result.created:
+                events.append({
+                    "type": "EVIDENCE_COLLECTED",
+                    "evidenceId": evidence_id,
+                })
+
+            response = EvidenceCollectResponse(
+                evidenceId=evidence_id,
+                created=result.created,
+                collectedCount=result.progress.collected_count,
+                totalCount=result.progress.total_count,
+                newlyUnlockedCharacters=[],
+                game=game_response(updated, events=events),
+            )
+
+            return JSONResponse(
+                content=response.model_dump(mode="json"),
+                headers=headers,
+            )
+
+        # Only server-registered acquisition routes are accepted.
+        approved_routes = getattr(
+            request.app.state,
+            "approved_acquisition_routes",
+            {},
+        ) or {}
+
+        legacy_ids = {
+            f"E{i:02d}" for i in range(1, 11)
+        }
+
+        if (
+            evidence_id not in legacy_ids
+            and evidence_id not in approved_routes
+        ):
             raise HTTPException(status_code=422, detail="유효하지 않은 증거 ID입니다.")
 
         selection = repository.load_selection(session_id)
@@ -929,7 +2022,7 @@ def create_app(
 
         resources = getattr(request.app.state, "dialogue_resources", None)
         flags = getattr(request.app.state, "dialogue_flag_config", None)
-        policy_ids = getattr(request.app.state, "acquisition_policy_ids", None)
+        policy_ids = getattr(request.app.state, "acquisition_policy_ids", None) or {}
         acquisition_evaluator = (
             getattr(request.app.state, "acquisition_evaluator", resources.evaluator)
             if resources is not None
@@ -937,15 +2030,56 @@ def create_app(
         )
 
         # 획득 정책 또는 해금 규칙이 누락되면 절대로 증거를 지급하지 않습니다.
-        if resources is None or flags is None or not policy_ids:
+        if (
+            resources is None
+            or flags is None
+            or not (policy_ids or approved_routes)
+        ):
             raise HTTPException(
                 status_code=503, detail="증거 수집 엔진이 준비되지 않았습니다."
             )
 
-        if evidence_id not in policy_ids:
+        if (
+            evidence_id not in policy_ids
+            and evidence_id not in approved_routes
+        ):
             raise HTTPException(
                 status_code=403, detail="이 증거의 수집 조건이 설정되지 않았습니다."
             )
+
+        # Django 콘텐츠 정책이 활성화된 경우에만 추가 검증합니다.
+        django_prerequisites: tuple[str, ...] = ()
+
+        if evidence_id in approved_routes or getattr(
+            request.app.state,
+            "django_evidence_gate_enabled",
+            False,
+        ):
+            client = getattr(
+                request.app.state,
+                "django_content_client",
+                None,
+            )
+
+            if not isinstance(client, DjangoContentClient):
+                raise HTTPException(
+                    status_code=503,
+                    detail="증거 공개 조건 검증 서비스를 사용할 수 없습니다.",
+                )
+
+            try:
+                requirements = client.get_evidence_requirements(
+                    state.case_id,
+                    evidence_id,
+                )
+            except (ContentServiceError, ValueError):
+                # Django 장애나 미승인 증거는 모두 수집을 차단합니다.
+                raise HTTPException(
+                    status_code=503,
+                    detail="증거 공개 조건을 확인할 수 없습니다.",
+                ) from None
+
+            django_prerequisites = tuple(requirements.prerequisites)
 
         try:
             result = collect_evidence_atomic(
@@ -957,14 +2091,27 @@ def create_app(
                 acquisition_policy_ids=policy_ids,
                 evaluator=acquisition_evaluator,
                 unlock_rules=flags.npc_rules,
+                django_prerequisites=django_prerequisites,
+                stage_events=stage_game_story_events,
+                approved_routes=approved_routes,
             )
+
+        except ContentServiceError:
+            raise HTTPException(
+                status_code=503,
+                detail="스토리 이벤트 승인 정보를 확인할 수 없습니다.",
+            ) from None
+
         except PermissionError:
             raise HTTPException(
-                status_code=403, detail="증거 수집 조건을 충족하지 않았습니다."
+                status_code=403,
+                detail="증거 수집 조건을 충족하지 않았습니다.",
             ) from None
+
         except ValueError:
             raise HTTPException(
-                status_code=409, detail="증거 수집 중 게임 상태가 변경됐습니다."
+                status_code=409,
+                detail="증거 수집 중 게임 상태가 변경됐습니다.",
             ) from None
 
         events: list[dict[str, str]] = []
@@ -1076,13 +2223,195 @@ def create_app(
         resources = getattr(request.app.state, "dialogue_resources", dialogue_resources)
         policy_ids = getattr(request.app.state, "acquisition_policy_ids", None)
         evaluator = getattr(request.app.state, "acquisition_evaluator", None)
+        protected_items = []
+
+        subject_approval = bind_e30_subject_approval(getattr(
+            request.app.state,
+            "e30_subject_approval_check",
+            None,
+        ), getattr(app.state, "e30_consent_review_key", None))
+
+        rules = getattr(resources, "evidence_rules", None)
+
+        if (
+            state.content_version == "case001_1120"
+            and active_npc == "C08"
+            and "E30" not in state.evidence
+            and isinstance(rules, Mapping)
+            and callable(subject_approval)
+        ):
+            try:
+                candidate = acquire_protected_testimony(
+                    state,
+                    expected_revision=state.revision,
+                    evidence_rules=rules,
+                    subject_approval_check=subject_approval,
+                )
+            except (PermissionError, ValueError, TypeError):
+                candidate = None
+
+            if candidate is not None and candidate.created:
+                rule = rules["E30"]
+
+                protected_items.append(
+                    EvidenceAvailableItemResponse(
+                        evidenceId="E30",
+                        name=rule.name,
+                        score=rule.score,
+                    )
+                )
+
+        # B-06 expanded evidence availability
+        if state.content_version == "case001_1120":
+            from crimescene.scenario.acquisition_policy import (
+                AcquisitionPolicy,
+            )
+            from crimescene.scenario.evidence_collection import (
+                collect_evidence,
+            )
+            from crimescene.scenario.policy_evaluator import (
+                PolicyEvaluator,
+            )
+
+            approved_routes = getattr(
+                request.app.state,
+                "approved_acquisition_routes",
+                None,
+            )
+
+            if (
+                resources is None
+                or not isinstance(rules, Mapping)
+                or not isinstance(approved_routes, Mapping)
+                or not approved_routes
+            ):
+                if not protected_items:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="증거 수집 엔진이 준비되지 않았습니다.",
+                        headers={"Cache-Control": "private, no-store"},
+                    )
+
+                items = protected_items
+
+            else:
+                items = []
+
+                for evidence_id, policy in sorted(approved_routes.items()):
+                    # Keep protected acquisition routes separate.
+                    if evidence_id in {"E26", "E27", "E29", "E30"}:
+                        continue
+
+                    if (
+                        not isinstance(policy, AcquisitionPolicy)
+                        or policy.evidence_id != evidence_id
+                    ):
+                        raise HTTPException(
+                            status_code=503,
+                            detail="증거 수집 정책을 확인할 수 없습니다.",
+                        )
+
+                    rule = rules.get(evidence_id)
+
+                    if (
+                        rule is None
+                        or rule.holder != active_npc
+                        or evidence_id in state.evidence
+                    ):
+                        continue
+
+                    try:
+                        # Preview only. Never persist the returned state.
+                        candidate = collect_evidence(
+                            state=state,
+                            evidence_id=evidence_id,
+                            evidence_rules=rules,
+                            acquisition_policy_ids={},
+                            evaluator=PolicyEvaluator({}),
+                            active_character_id=active_npc,
+                            approved_routes={evidence_id: policy},
+                        )
+
+                    except PermissionError:
+                        continue
+
+                    except (TypeError, ValueError):
+                        raise HTTPException(
+                            status_code=503,
+                            detail="증거 수집 상태를 확인할 수 없습니다.",
+                        ) from None
+
+                    if candidate.created:
+                        client = getattr(
+                            request.app.state,
+                            "django_content_client",
+                            None,
+                        )
+
+                        if not isinstance(client, DjangoContentClient):
+                            raise HTTPException(
+                                status_code=503,
+                                detail="증거 공개 조건 검증 서비스를 사용할 수 없습니다.",
+                                headers={"Cache-Control": "private, no-store"},
+                            )
+
+                        try:
+                            requirements = client.get_evidence_requirements(
+                                state.case_id,
+                                evidence_id,
+                            )
+                        except (ContentServiceError, ValueError):
+                            raise HTTPException(
+                                status_code=503,
+                                detail="증거 공개 조건을 확인할 수 없습니다.",
+                                headers={"Cache-Control": "private, no-store"},
+                            ) from None
+
+                        if any(
+                            prerequisite not in state.evidence
+                            or state.evidence[prerequisite].stage
+                            not in {"found", "resolved"}
+                            for prerequisite in requirements.prerequisites
+                        ):
+                            continue
+
+                        items.append(
+                            EvidenceAvailableItemResponse(
+                                evidenceId=evidence_id,
+                                name=rule.name,
+                                score=rule.score,
+                            )
+                        )
+
+                items.extend(protected_items)
+
+            result = EvidenceAvailableResponse(items=items)
+
+            return JSONResponse(
+                content=result.model_dump(mode="json"),
+                headers={"Cache-Control": "private, no-store"},
+            )
+
         if resources is None or not policy_ids or evaluator is None:
+            if protected_items:
+                result = EvidenceAvailableResponse(
+                    items=protected_items,
+                )
+
+                return JSONResponse(
+                    content=result.model_dump(mode="json"),
+                    headers={"Cache-Control": "private, no-store"},
+                )
+
             raise HTTPException(
                 status_code=503, detail="증거 수집 엔진이 준비되지 않았습니다."
             )
 
         items = []
         for evidence_id, policy_id in sorted(policy_ids.items()):
+            if evidence_id == "E30":
+                continue
+
             rule = resources.evidence_rules.get(evidence_id)
             if (
                 rule is None
@@ -1099,7 +2428,14 @@ def create_app(
                     evidenceId=evidence_id, name=rule.name, score=rule.score
                 )
             )
-        return EvidenceAvailableResponse(items=items)
+        items.extend(protected_items)
+
+        result = EvidenceAvailableResponse(items=items)
+
+        return JSONResponse(
+            content=result.model_dump(mode="json"),
+            headers={"Cache-Control": "private, no-store"},
+        )
 
     @app.get(
         "/api/games/{session_id}/evidence/{evidence_id}",
@@ -1109,13 +2445,20 @@ def create_app(
         session_id: str,
         evidence_id: str,
         request: Request,
+        response: Response,
         case001_owner: str | None = Cookie(default=None),
     ) -> EvidenceDetailResponse:
         state = load_owned_request(session_id, request, case001_owner)
+        response.headers["Cache-Control"] = "private, no-store"
+
         evidence_state = state.evidence.get(evidence_id)
         # 404 for unrevealed items: do not expose their existence or metadata.
         if evidence_state is None or evidence_state.stage not in {"found", "resolved"}:
-            raise HTTPException(status_code=404, detail="증거를 찾을 수 없습니다.")
+            raise HTTPException(
+                status_code=404,
+                detail="증거를 찾을 수 없습니다.",
+                headers={"Cache-Control": "private, no-store"},
+            )
         rule = get_evidence_rules(request).get(evidence_id)
         if rule is None:
             raise HTTPException(
@@ -1126,6 +2469,92 @@ def create_app(
             "dialogue_resources",
             dialogue_resources,
         )
+
+        if evidence_id == "E30":
+            headers = {"Cache-Control": "private, no-store"}
+
+            approval = bind_e30_subject_approval(getattr(
+                request.app.state,
+                "e30_subject_approval_check",
+                None,
+            ), getattr(app.state, "e30_consent_review_key", None))
+
+            loader = getattr(
+                request.app.state,
+                "e30_protected_content_loader",
+                None,
+            )
+
+            if (
+                not can_read_protected_testimony(state, approval)
+                or not callable(loader)
+            ):
+                raise HTTPException(
+                    404,
+                    "Evidence unavailable",
+                    headers=headers,
+                )
+
+            try:
+                content = loader(state)
+            except Exception:
+                content = None
+
+            if (
+                not isinstance(content, tuple)
+                or len(content) != 2
+                or any(
+                    not isinstance(value, str) or not value.strip()
+                    for value in content
+                )
+            ):
+                raise HTTPException(
+                    404,
+                    "Evidence unavailable",
+                    headers=headers,
+                )
+
+            title, body = content
+
+            result = EvidenceDetailResponse(
+                id=evidence_id,
+                title=rule.name,
+                body=body,
+                holderId=rule.holder,
+                acquiredBy=None,
+                confirmedRelations=[],
+                documents=[
+                    EvidenceDocumentResponse(
+                        id="SC-0405",
+                        label="보호 진술 기록",
+                        title=title,
+                        body=body,
+                    )
+                ],
+            )
+
+            return JSONResponse(
+                content=result.model_dump(mode="json"),
+                headers=headers,
+            )
+
+        if (
+            evidence_id == "E26"
+            and not can_access_e26_section_for_state(
+                "A",
+                state,
+                section_a_approved=getattr(
+                    request.app.state,
+                    "e26_section_a_approved",
+                    False,
+                ),
+            )
+        ):
+            raise HTTPException(
+                404,
+                "증거를 열람할 수 없습니다.",
+                headers={"Cache-Control": "private, no-store"},
+            )
 
         documents: list[EvidenceDocumentResponse] = []
         if (
@@ -1149,6 +2578,8 @@ def create_app(
             }
 
             for document in resources.documents:
+                if document.protected_fact_ids:
+                    continue
                 if document.family != "evidence":
                     continue
                 if document.access_scope != "collected_evidence":
@@ -1162,18 +2593,53 @@ def create_app(
                 approved = authorized.get(document.doc_id)
                 if approved is None:
                     continue
+                title = approved.title
+                body = approved.content
+
+                # 보호 증거는 기존 독립적인 승인·공개 계약을 유지합니다.
+                if evidence_id not in {"E26", "E30"}:
+                    title = redact_uncollected_evidence_references(
+                        title,
+                        collected,
+                    )
+                    body = redact_uncollected_evidence_references(
+                        body,
+                        collected,
+                    )
 
                 documents.append(
                     EvidenceDocumentResponse(
                         id=approved.doc_id,
                         label=f"문서 {len(documents) + 1}",
-                        title=approved.title,
-                        body=approved.content,
+                        title=title,
+                        body=body,
                     )
                 )
 
         # 플레이어에게 이미 공개된 증거 문서 또는 증거 해금 조건과
         # 직접 연결된 관계만 공개합니다. 관리자 관계/미해금 NPC는 제외합니다.
+        # Return only the independently authorized section A.
+        if evidence_id == "E26":
+            if (
+                len(documents) != 1
+                or documents[0].id != "DOC-1120-E26-A"
+            ):
+                raise HTTPException(
+                404,
+                "증거를 열람할 수 없습니다.",
+                headers={"Cache-Control": "private, no-store"},
+            )
+
+            return EvidenceDetailResponse(
+                id=evidence_id,
+                title=rule.name,
+                body=documents[0].body,
+                holderId=rule.holder,
+                acquiredBy=None,
+                confirmedRelations=[],
+                documents=documents,
+            )
+
         approved_doc_ids = {document.id for document in documents}
         visible_people = set(state.unlocked_characters) & set(EXPECTED_CHARACTER_IDS)
         visible_people.add("V01")  # 이미 공개된 피해자
@@ -1183,6 +2649,11 @@ def create_app(
             getattr(resources, "trusted_edges", ()) if resources is not None else ()
         )
         for edge in sorted(trusted_edges or (), key=lambda item: item.edge_id):
+            if state.content_version == "case001_1120" and (
+                {"E26", "E30"} & set(edge.required_evidence)
+            ):
+                continue
+
             # 증거를 가진 인물과 직접 연결된 관계만 표시합니다.
             if rule.holder not in {edge.source_id, edge.target_id}:
                 continue
@@ -1207,11 +2678,12 @@ def create_app(
             confirmed_relations.append({"id": other_id, "label": edge.relation})
 
         return EvidenceDetailResponse(
+            hasPrivatePhoto=has_private_evidence_image(evidence_id),
             id=evidence_id,
             title=rule.name,
             body=documents[0].body if documents else None,
             holderId=rule.holder,
-            acquiredBy=None,  # 획득 경로는 현재 GameState에 저장되지 않습니다.
+            acquiredBy=state.evidence[evidence_id].acquired_by,
             confirmedRelations=confirmed_relations,
             documents=documents,
         )
@@ -1234,71 +2706,39 @@ def create_app(
         """세션 소유자에게 획득한 증거 사진만 제공합니다."""
 
         # 기존 세션 소유권 검증 재사용
-        state = load_owned_request(
-            session_id, request, case001_owner
-        )
+        state = load_owned_request(session_id, request, case001_owner)
 
         # 미획득 증거는 존재 여부까지 숨깁니다.
         evidence_state = state.evidence.get(evidence_id)
-        if (
-            evidence_state is None
-            or evidence_state.stage not in {"found", "resolved"}
-        ):
+        if evidence_state is None or evidence_state.stage not in {"found", "resolved"}:
             raise HTTPException(
                 status_code=404,
                 detail="증거를 찾을 수 없습니다.",
             )
 
-        # 이미지 디렉터리는 환경변수로 설정합니다.
-        image_dir_raw = os.getenv(
-            "CRIMESCENE_EVIDENCE_IMAGE_DIR",
-            ".local/case001_photos",
+        if evidence_id in {"E26", "E30"}:
+            raise HTTPException(404, "Evidence image unavailable")
+
+        image = resolve_evidence_image(
+            evidence_id,
+            thumbnail=thumbnail,
         )
 
-        image_dir = Path(image_dir_raw).expanduser()
-        if not image_dir.is_absolute():
-            backend_root = Path(__file__).resolve().parents[3]
-            image_dir = backend_root / image_dir
+        if image is None:
+            raise HTTPException(
+                status_code=404,
+                detail='\uc99d\uac70 \uc774\ubbf8\uc9c0 \ud30c\uc77c\uc774 \uc5c6\uc2b5\ub2c8\ub2e4.',
+            )
 
-        image_dir = image_dir.resolve()
+        image_path, media_type = image
 
-        # 별도 썸네일이 없다면 원본을 반환합니다.
-        stems = (
-            (f"{evidence_id}_thumb", evidence_id)
-            if thumbnail
-            else (evidence_id,)
-        )
-
-        extensions = {
-            ".png": "image/png",
-            ".jpg": "image/jpeg",
-            ".jpeg": "image/jpeg",
-            ".webp": "image/webp",
-        }
-
-        for stem in stems:
-            for extension, media_type in extensions.items():
-                image_path = (
-                    image_dir / f"{stem}{extension}"
-                ).resolve()
-
-                # 이미지 디렉터리 밖의 파일 접근 방지
-                if not image_path.is_relative_to(image_dir):
-                    continue
-
-                if image_path.is_file():
-                    return FileResponse(
-                        path=image_path,
-                        media_type=media_type,
-                        headers={
-                            "Cache-Control": "private, no-store",
-                            "X-Content-Type-Options": "nosniff",
-                        },
-                    )
-
-        raise HTTPException(
-            status_code=404,
-            detail="증거 이미지 파일이 없습니다.",
+        return FileResponse(
+            path=image_path,
+            media_type=media_type,
+            headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
         )
 
     # API: 게임 진행률 조회
@@ -1357,6 +2797,7 @@ def create_app(
     def get_relationships(
         session_id: str,
         request: Request,
+        response: Response,
         case001_owner: str | None = Cookie(default=None),
     ) -> RelationshipResponse:
         """현재 플레이어에게 공개된 인물 관계만 반환합니다."""
@@ -1366,6 +2807,8 @@ def create_app(
             request,
             case001_owner,
         )
+
+        response.headers["Cache-Control"] = "private, no-store"
 
         if state.phase == GamePhase.PROLOGUE:
             raise HTTPException(
@@ -1441,6 +2884,20 @@ def create_app(
                 status_code=503,
                 detail="관계도 조회 서비스에 연결할 수 없습니다.",
             ) from None
+
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=503,
+                detail="관계도 데이터의 무결성을 확인할 수 없습니다.",
+                headers={"Cache-Control": "private, no-store"},
+            ) from None
+
+        if repository.load_state(session_id) != state:
+            raise HTTPException(
+                status_code=409,
+                detail="게임 상태가 변경되었습니다.",
+                headers={"Cache-Control": "private, no-store"},
+            )
 
         return RelationshipResponse(
             nodes=nodes,
@@ -1542,6 +2999,107 @@ def create_app(
     # API: 게임 엔딩 조회
     # ========================================================
 
+    def load_owned_ending_image_state(
+        session_id: str,
+        request: Request,
+        cookie: str | None,
+    ) -> GameState:
+        try:
+            return load_owned_request(session_id, request, cookie)
+        except HTTPException as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=exc.detail,
+                headers={
+                    **(exc.headers or {}),
+                    **IMAGE_HEADERS,
+                },
+            ) from exc
+
+    @app.get(
+        "/api/games/{session_id}/ending/images",
+        response_model=EndingImagesResponse,
+    )
+    def get_ending_images(
+        session_id: str,
+        request: Request,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> JSONResponse:
+        state = load_owned_ending_image_state(
+            session_id,
+            request,
+            case001_owner,
+        )
+
+        result = build_ending_images_response(state)
+
+        return JSONResponse(
+            content=result.model_dump(mode="json"),
+            headers=dict(IMAGE_HEADERS),
+        )
+
+    @app.get(
+        "/api/games/{session_id}/ending/images/{image_index}",
+        response_class=FileResponse,
+    )
+    def get_ending_image(
+        session_id: str,
+        image_index: int,
+        request: Request,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> FileResponse:
+        state = load_owned_ending_image_state(
+            session_id,
+            request,
+            case001_owner,
+        )
+
+        path = resolve_ending_image(state, image_index)
+
+        return FileResponse(
+            path=path,
+            media_type="image/png",
+            headers=dict(IMAGE_HEADERS),
+        )
+
+    @app.get(
+        "/api/games/{session_id}/ending/card",
+        response_class=FileResponse,
+    )
+    def get_ending_card(
+        session_id: str,
+        request: Request,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> FileResponse:
+        state = load_owned_ending_image_state(
+            session_id, request, case001_owner
+        )
+
+        return FileResponse(
+            path=resolve_ending_webp(state, "card"),
+            media_type="image/webp",
+            headers=dict(IMAGE_HEADERS),
+        )
+
+    @app.get(
+        "/api/games/{session_id}/ending/scene",
+        response_class=FileResponse,
+    )
+    def get_ending_scene_image(
+        session_id: str,
+        request: Request,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> FileResponse:
+        state = load_owned_ending_image_state(
+            session_id, request, case001_owner
+        )
+
+        return FileResponse(
+            path=resolve_ending_webp(state, "scene"),
+            media_type="image/webp",
+            headers=dict(IMAGE_HEADERS),
+        )
+
     @app.get(
         "/api/games/{session_id}/ending",
         response_model=EndingResponse,
@@ -1560,6 +3118,59 @@ def create_app(
         )
 
         # 게임 종료 전 엔딩 정보 접근 차단
+        if state.content_version == "case001_1120":
+            from crimescene.scenario.expanded_ending import (
+                ExpandedCaseTruth,
+            )
+
+            code = state.ending_code
+
+            if state.phase != GamePhase.FINISHED or code is None:
+                raise HTTPException(
+                    409, "Ending unavailable"
+                )
+
+            titles = {
+                "NO_EVIDENCE": "\uc99d\uac70 \ubd80\uc871",
+                "UNSOLVED": "\uc218\uc0ac \uc2e4\ud328",
+                "ESTIMATED": "\ucd94\uc815 \uc131\ub9bd",
+                "FULL": "\uc0ac\uac74 \ud574\uacb0",
+                "DEEP": "\uc2ec\ud654 \uc5d4\ub529",
+            }
+
+            public_truth = None
+
+            if code in {"FULL", "DEEP"}:
+                truth = getattr(
+                    request.app.state,
+                    "case_truth",
+                    None,
+                )
+
+                if (
+                    not isinstance(truth, ExpandedCaseTruth)
+                    or truth.case_id != state.case_id
+                ):
+                    raise HTTPException(
+                        503, "Ending unavailable"
+                    )
+
+                public_truth = EndingTruthResponse(
+                    perpetratorId=truth.perpetrator_character_id,
+                    motive=truth.motive,
+                    causeOfDeath=truth.cause_of_death,
+                    crimeMethod=truth.crime_method,
+                )
+
+            return EndingResponse(
+                outcome=code,
+                title=titles[code],
+                message=titles[code],
+                deepEligible=code == "DEEP",
+                truth=public_truth,
+                game=game_response(state),
+            )
+
         if state.phase != GamePhase.FINISHED or state.outcome not in (
             "SUCCESS",
             "FAILURE",
@@ -1606,5 +3217,84 @@ def create_app(
             truth=None,
             game=game_response(state),
         )
+
+    # Issue #120: owner-scoped story event delivery.
+    from crimescene.api.story_event_http import (
+        create_story_event_router,
+    )
+
+    app.include_router(
+        create_story_event_router(
+            repository=repository,
+            load_owned_request=load_owned_request,
+        )
+    )
+
+    app.include_router(
+        create_agent_router(
+            repository=repository,
+            load_owned_request=load_owned_request,
+            dialogue_resources=dialogue_resources,
+        )
+    )
+
+    from crimescene.api.investigation_http import (
+        create_investigation_router,
+    )
+
+    app.include_router(
+        create_investigation_router(
+            repository=repository,
+            load_owned_request=load_owned_request,
+            stage_events=stage_game_story_events,
+        )
+    )
+
+    from crimescene.api.inference_http import (
+        create_inference_router,
+    )
+
+    app.include_router(
+        create_inference_router(
+            repository=repository,
+            load_owned_request=load_owned_request,
+            stage_events=stage_game_story_events,
+        )
+    )
+
+    from crimescene.api.puzzle_http import (
+        create_puzzle_router,
+    )
+
+    app.include_router(
+        create_puzzle_router(
+            repository=repository,
+            load_owned_request=load_owned_request,
+            stage_events=stage_game_story_events,
+        )
+    )
+
+    from crimescene.api.expanded_ending_http import (
+        create_expanded_ending_router,
+    )
+
+    app.include_router(
+        create_expanded_ending_router(
+            repository=repository,
+            load_owned_request=load_owned_request,
+            stage_events=stage_game_story_events,
+        )
+    )
+
+    from crimescene.api.timeline_http import (
+        create_timeline_router,
+    )
+
+    app.include_router(
+        create_timeline_router(
+            repository=repository,
+            load_owned_request=load_owned_request,
+        )
+    )
 
     return app

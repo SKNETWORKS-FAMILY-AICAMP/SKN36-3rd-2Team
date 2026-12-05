@@ -5,6 +5,11 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from crimescene.chat.npc_verified_quotes import (
+    is_renderable_quote,
+    is_renderable_source_id,
+)
+
 from crimescene.retriever.authorized_multisource_context import (
     AuthorizedMultisourceContext,
 )
@@ -45,6 +50,9 @@ QUOTE_OUTPUT_RULES = """
 11. 시간, 지시자, 점검 일지 등을 질문받았다면 해당 정보를 직접 뒷받침하는 원문만 선택하세요.
 12. 현재 승인된 근거만으로 질문에 답할 수 없다면 {"quotes": []}를 반환하세요.
 13. conversation_history에 이미 나온 인용을 새 질문에 무조건 반복하지 마세요.
+14. 각 인용문은 줄바꿈 없는 단일 행 원문 구절이어야 합니다.
+15. 여러 줄의 자료에서는 질문에 관련된 한 줄의 구절만 정확히 복사하세요.
+16. 줄바꿈을 공백으로 바꾸거나 서로 다른 행을 이어 붙이지 마세요.
 """.strip()
 
 logger = logging.getLogger(__name__)
@@ -62,6 +70,9 @@ QUOTE_RETRY_RULES = """
 6. 최상위 필드는 quotes 하나만 사용하세요.
 7. 근거를 찾을 수 없다면 {"quotes": []}를 반환하세요.
 
+8. 각 인용문은 줄바꿈 없는 단일 행 원문 구절이어야 합니다.
+9. 여러 행을 합치거나 줄바꿈을 공백으로 바꾸지 마세요.
+
 정확히 복사할 수 없는 문장은 인용하지 마세요.
 """.strip()
 
@@ -78,6 +89,7 @@ EMPTY_QUOTES_RETRY_RULES = """
 6. 완전한 문장이 아니어도 정확한 원문 구절이면 인용할 수 있습니다.
 7. 추측하거나 관련 없는 문장을 선택하지 마세요.
 8. 관련 근거가 전혀 없다면 {"quotes": []}를 반환하세요.
+9. 각 인용문은 줄바꿈 없는 단일 행 원문 구절만 사용하세요.
 
 최상위 필드가 quotes 하나인 JSON 객체만 반환하세요.
 """.strip()
@@ -129,6 +141,12 @@ def _is_plan_bound_to_context(
     if not context.items:
         return False
 
+    if (
+        plan.authorized_context is not None
+        and plan.authorized_context != context
+    ):
+        return False
+
     if len(plan.messages) != 2:
         return False
 
@@ -147,8 +165,11 @@ def _is_plan_bound_to_context(
         return False
 
     try:
-        payload = json.loads(user_message["content"])
-    except (ValueError, TypeError):
+        payload = json.loads(
+            user_message["content"],
+            object_pairs_hook=_reject_duplicate_json_keys,
+        )
+    except (ValueError, TypeError, RecursionError):
         return False
 
     if not isinstance(payload, dict):
@@ -169,6 +190,14 @@ def _is_plan_bound_to_context(
     return all(item.content in context.text for item in context.items)
 
 
+def _is_renderable_quote(quote: str) -> bool:
+    return is_renderable_quote(quote)
+
+
+def _is_renderable_source_id(source_id: str) -> bool:
+    return is_renderable_source_id(source_id)
+
+
 def _verify_quotes(
     raw_output: str,
     context: AuthorizedMultisourceContext,
@@ -186,7 +215,7 @@ def _verify_quotes(
             raw_output,
             object_pairs_hook=_reject_duplicate_json_keys,
         )
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return ()
 
     if not isinstance(data, dict):
@@ -227,7 +256,10 @@ def _verify_quotes(
         source_id = entry["source_id"]
         quote = entry["quote"]
 
-        if not isinstance(source_id, str):
+        if (
+            not isinstance(source_id, str)
+            or not _is_renderable_source_id(source_id)
+        ):
             return ()
 
         if not isinstance(quote, str):
@@ -236,6 +268,9 @@ def _verify_quotes(
         quote = quote.strip()
 
         if not MIN_QUOTE_LENGTH <= len(quote) <= MAX_QUOTE_LENGTH:
+            return ()
+
+        if not _is_renderable_quote(quote):
             return ()
 
         source_contents = authorized_sources.get(source_id)
@@ -275,7 +310,7 @@ def _quote_failure_reason(
             raw_output,
             object_pairs_hook=_reject_duplicate_json_keys,
         )
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return "INVALID_JSON"
 
     if not isinstance(data, dict) or set(data) != {"quotes"}:
@@ -312,7 +347,10 @@ def _quote_failure_reason(
         source_id = entry["source_id"]
         quote = entry["quote"]
 
-        if not isinstance(source_id, str):
+        if (
+            not isinstance(source_id, str)
+            or not _is_renderable_source_id(source_id)
+        ):
             return "INVALID_SOURCE_ID"
 
         if not isinstance(quote, str):
@@ -325,6 +363,9 @@ def _quote_failure_reason(
 
         if not MIN_QUOTE_LENGTH <= len(quote) <= MAX_QUOTE_LENGTH:
             return "INVALID_QUOTE_LENGTH"
+
+        if not _is_renderable_quote(quote):
+            return "INVALID_QUOTE_FORMAT"
 
         if not any(quote in content for content in allowed[source_id]):
             return "QUOTE_NOT_IN_SOURCE"
@@ -344,6 +385,7 @@ def run_grounded_npc_response(
     authorized_context: AuthorizedMultisourceContext,
     *,
     generate: Callable[[list[dict[str, str]]], str],
+    retry_empty_quotes: bool = True,
 ) -> NPCGroundedReply:
     """LLM 인용 검증 및 최대 1회 재시도."""
 
@@ -358,6 +400,9 @@ def run_grounded_npc_response(
 
     if not callable(generate):
         raise TypeError("LLM 생성 함수가 필요합니다.")
+
+    if type(retry_empty_quotes) is not bool:
+        raise TypeError("Invalid empty quote retry policy")
 
     # 1. LLM 입력과 접근 승인 근거 일치 검사
     if not _is_plan_bound_to_context(
@@ -386,6 +431,11 @@ def run_grounded_npc_response(
             raw_output,
             authorized_context,
         )
+
+        # An explicit empty result is not a malformed response.
+        if reason == "EMPTY_QUOTES" and not retry_empty_quotes:
+            logger.info("NPC_EMPTY_QUOTES_RETRY_SKIPPED")
+            return _fallback()
 
         logger.warning(
             "NPC 인용 검증 실패: %s / 재시도 1회",

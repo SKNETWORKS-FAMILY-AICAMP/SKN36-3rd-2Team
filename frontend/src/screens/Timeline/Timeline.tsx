@@ -1,0 +1,92 @@
+import { useEffect, useState } from 'react'
+import { getTimeline, type Timeline as TimelineData, type TimelineItem } from '../../api/timelineApi'
+import { useGameStore } from '../../store/gameStore'
+import { useNoteStore } from '../../store/noteStore'
+import type { EmbedProps } from '../embed'
+import styles from './Timeline.module.css'
+
+type Order = 'found' | 'time'
+
+const byTime = (a: TimelineItem, b: TimelineItem) =>
+  a.occurredAt && b.occurredAt ? a.occurredAt.localeCompare(b.occurredAt) : a.occurredAt ? -1 : b.occurredAt ? 1 : 0
+
+/** 마지막으로 타임라인을 본 revision(세션별, 이 기기에만) */
+const seenKey = (sessionId: string) => `serin-timeline-seen-${sessionId}`
+function loadSeen(sessionId: string): number {
+  try { return Number(localStorage.getItem(seenKey(sessionId))) || 0 } catch { return 0 }
+}
+
+/** 발견 순/시각 순 전환, 「새로 알게 됨」, 플레이어가 직접 하는 모순 표시 */
+export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; seen: number; canMark: boolean }) {
+  const [order, setOrder] = useState<Order>('found')
+  const marks = useNoteStore((s) => s.marks)
+  const toggleMark = useNoteStore((s) => s.toggleMark)
+  const shown = order === 'time' ? [...items].sort(byTime) : items
+
+  return (
+    <>
+      <div className={styles.order} role="group" aria-label="정렬">
+        {(['found', 'time'] as const).map((o) => (
+          <button key={o} type="button" aria-pressed={order === o} onClick={() => setOrder(o)}>
+            {o === 'found' ? '발견 순' : '시각 순'}
+          </button>
+        ))}
+      </div>
+      <ol className={styles.list}>
+        {shown.map((item) => {
+          const marked = canMark && marks.includes(item.id)
+          return (
+            <li key={item.id} className={marked ? styles.marked : undefined}>
+              <span className={styles.time}>{item.timeLabel || '시각 미상'}</span>
+              <p>
+                {item.discoveredRevision > seen && <em className={styles.new}>새로 알게 됨</em>}
+                <b>{item.title}</b>
+                {item.description && <span className={styles.desc}>{item.description}</span>}
+              </p>
+              {canMark && (
+                <button type="button" className={styles.mark} aria-pressed={marked} onClick={() => toggleMark(item.id)}>
+                  {marked ? '모순 표시 해제' : '모순 표시'}
+                </button>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </>
+  )
+}
+
+export default function Timeline({ embedded = false }: EmbedProps = {}) {
+  const sessionId = useGameStore((s) => s.session?.sessionId)
+  const revision = useGameStore((s) => s.session?.revision)
+  const [data, setData] = useState<TimelineData | null>(null)
+  const [failed, setFailed] = useState(false)
+  // 이번에 열었을 때의 기준. 화면을 닫기 전까지는 같은 항목에 「새로 알게 됨」이 남는다
+  const [seen, setSeen] = useState(0)
+
+  useEffect(() => { if (sessionId) setSeen(loadSeen(sessionId)) }, [sessionId])
+
+  // 게임 상태가 바뀔 때마다 다시 받는다(서버가 미발견 항목을 거른다)
+  useEffect(() => {
+    if (!sessionId) return
+    let alive = true
+    getTimeline(sessionId)
+      .then((t) => {
+        if (!alive) return
+        setData(t); setFailed(false)
+        if (t) try { localStorage.setItem(seenKey(sessionId), String(t.revision)) } catch { /* ignore */ }
+      })
+      .catch(() => { if (alive) setFailed(true) })
+    return () => { alive = false }
+  }, [sessionId, revision])
+
+  return (
+    <section className={`${styles.page} ${embedded ? styles.embedded : ''}`} aria-label="타임라인">
+      <h2 className={styles.title}>타임라인</h2>
+      {failed ? <p className={styles.empty} role="status">타임라인을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.</p>
+        : !data ? <p className={styles.empty} role="status">서버 준비 중입니다. 알게 된 사실이 생기면 여기에 순서대로 쌓입니다.</p>
+        : data.items.length === 0 ? <p className={styles.empty} role="status">아직 알게 된 사실이 없습니다. 증거를 모으고 인물에게 질문해 보세요.</p>
+        : <TimelineList items={data.items} seen={seen} canMark={data.contradictionMarkingAvailable} />}
+    </section>
+  )
+}

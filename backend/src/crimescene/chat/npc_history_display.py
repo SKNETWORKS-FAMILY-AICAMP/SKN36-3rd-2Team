@@ -5,11 +5,14 @@
 
 from collections.abc import Sequence
 
-from crimescene.chat.npc_natural_reply import LEGACY_HEADER, QUOTE_PATTERN
+from crimescene.chat.npc_verified_quotes import (
+    LEGACY_HEADER,
+    parse_canonical_quotes,
+)
 from crimescene.retriever.npc_response_gate import FALLBACK_REPLY
 
 
-def render_stored_npc_message(
+def _render_canonical_npc_message(
     message: str,
     source_ids: Sequence[str],
 ) -> str:
@@ -32,29 +35,175 @@ def render_stored_npc_message(
             return FALLBACK_REPLY
         return message
 
-    lines = message.splitlines()
-    if not 2 <= len(lines) <= 4 or lines[0] != LEGACY_HEADER:
+    quotes = parse_canonical_quotes(message, source_ids)
+
+    if quotes is None:
         return FALLBACK_REPLY
 
-    quotes: list[str] = []
-    observed_sources: list[str] = []
+    return "\n".join(item.quote for item in quotes)
 
-    for line in lines[1:]:
-        match = QUOTE_PATTERN.fullmatch(line)
-        if match is None:
-            return FALLBACK_REPLY
 
-        quote = match.group("quote")
-        source_id = match.group("source_id")
-        if not 6 <= len(quote) <= 320:
-            return FALLBACK_REPLY
+def is_valid_stored_display(
+    message: str,
+    source_ids: Sequence[str],
+    character_id: str,
+    display_text: str,
+    *,
+    binding=None,
+) -> bool:
+    """Validate legacy displays or signed generated dialogue."""
 
-        quotes.append(quote)
-        if source_id not in observed_sources:
-            observed_sources.append(source_id)
+    from crimescene.chat.npc_generative_storage import (
+        is_signed_display,
+        read_signed_display,
+    )
 
-    if tuple(observed_sources) != tuple(source_ids):
+    if is_signed_display(display_text):
+        return read_signed_display(
+            message,
+            source_ids,
+            character_id,
+            display_text,
+            binding=binding,
+        ) is not None
+
+    from crimescene.chat.npc_emotional_state import (
+        EMOTION_OPENERS,
+    )
+    from crimescene.chat.npc_evidence_dialogue import (
+        allowed_evidence_dialogue_openers,
+    )
+    from crimescene.chat.npc_natural_reply import (
+        EXPANDED_NEUTRAL_OPENERS,
+        REPEATED_OPENERS,
+        NEW_EVIDENCE_OPENERS,
+    )
+
+    if character_id not in EXPANDED_NEUTRAL_OPENERS:
+        return False
+
+    if not isinstance(display_text, str) or not display_text.strip():
+        return False
+
+    # A safe refusal cannot disclose additional information.
+    if display_text == FALLBACK_REPLY:
+        return True
+
+    if message == FALLBACK_REPLY and not source_ids:
+        from crimescene.chat.npc_fallback import contextual_refusals
+
+        return display_text in contextual_refusals(character_id)
+
+    plain = _render_canonical_npc_message(
+        message,
+        source_ids,
+    )
+
+    if plain == FALLBACK_REPLY:
+        return False
+
+    if not source_ids:
+        return display_text == plain
+
+    if "(근거:" in display_text or LEGACY_HEADER in display_text:
+        return False
+
+    from crimescene.chat.npc_pilot_speech import (
+        render_pilot_speech,
+    )
+
+    pilot_display = render_pilot_speech(
+        message,
+        source_ids,
+        character_id,
+    )
+
+    if (
+        pilot_display is not None
+        and display_text == pilot_display
+    ):
+        return True
+
+    # Preserve exact quote order and content.
+    body = "\n".join(
+        f"“{quote}”"
+        for quote in plain.splitlines()
+    )
+
+    openers = (
+        EXPANDED_NEUTRAL_OPENERS[character_id],
+        REPEATED_OPENERS[character_id],
+        NEW_EVIDENCE_OPENERS[character_id],
+        *EMOTION_OPENERS[character_id],
+        *allowed_evidence_dialogue_openers(character_id),
+    )
+
+    allowed = {
+        f"{opener}\n{body}" if opener else body
+        for opener in openers
+    }
+
+    from crimescene.chat.npc_source_speech import (
+        source_speech_candidates,
+    )
+
+    natural_candidates = source_speech_candidates(
+        message,
+        source_ids,
+        character_id,
+    )
+
+    for speech in natural_candidates:
+        allowed.add(speech)
+
+        allowed.update(
+            f"{opener}\n{speech}"
+            for opener in openers
+            if opener
+        )
+
+    return display_text in allowed
+
+
+def render_stored_npc_message(
+    message: str,
+    source_ids: Sequence[str],
+    *,
+    character_id: str | None = None,
+    stored_display: str | None = None,
+    binding=None,
+) -> str:
+    """Restore the actual displayed reply when safely persisted."""
+
+    from crimescene.chat.npc_generative_storage import (
+        is_signed_display,
+        read_signed_display,
+    )
+
+    if is_signed_display(stored_display):
+        return read_signed_display(
+            message,
+            source_ids,
+            character_id,
+            stored_display,
+            binding=binding,
+        ) or FALLBACK_REPLY
+
+    if stored_display is None:
+        return _render_canonical_npc_message(
+            message,
+            source_ids,
+        )
+
+    if character_id is None:
         return FALLBACK_REPLY
 
-    # 메타데이터 없는 NPC 대사만 전송합니다. 내용은 재작성하지 않습니다.
-    return "\n".join(quotes)
+    if not is_valid_stored_display(
+        message,
+        source_ids,
+        character_id,
+        stored_display,
+    ):
+        return FALLBACK_REPLY
+
+    return stored_display

@@ -11,7 +11,10 @@ from qdrant_client import QdrantClient
 from crimescene.ingest.ollama_embedder import OllamaEmbedder
 from crimescene.retriever.dense_search import search_dense_candidates
 from crimescene.retriever.graph_search import CHARACTER_IDS
-from crimescene.retriever.korean_bm25 import KoreanBM25Encoder
+from crimescene.retriever.korean_bm25 import (
+    KoreanBM25Encoder,
+    NoSearchKeywordsError,
+)
 from crimescene.retriever.multisource_rrf import (
     FusedSearchCandidate,
     fuse_multisource_candidates,
@@ -24,6 +27,7 @@ from crimescene.retriever.query_graph_retriever import (
     retrieve_question_graph,
 )
 from crimescene.retriever.sparse_search import search_sparse_candidates
+from crimescene.retriever.versioned_retrieval import retrieval_options
 from crimescene.scenario.schemas.evidence import EvidenceRule
 from crimescene.scenario.schemas.game_state import GameState
 from crimescene.scenario.schemas.relationship import RelationshipSourceEdge
@@ -60,7 +64,11 @@ def search_multisource_candidates(
     candidate_k: int = 30,
     relation_top_k: int = 20,
     evidence_top_k: int = 10,
+    published_holder_ids: tuple[str, ...] = (),
     rrf_k: int = 60,
+    collection_name: str | None = None,
+    vector_query: str | None = None,
+    catalog_point_ids: Iterable[str] = (),
 ) -> list[FusedSearchCandidate]:
     """NPC 대화용 Dense + BM25 + Graph 통합 후보 검색.
 
@@ -90,6 +98,25 @@ def search_multisource_candidates(
     if not isinstance(state, GameState):
         raise TypeError("GameState가 필요합니다.")
 
+    if vector_query is None:
+        vector_query = query
+    else:
+        if not isinstance(vector_query, str):
+            raise TypeError("Invalid vector query")
+
+        if state.content_version != "case001_1120":
+            raise PermissionError("Expanded query unavailable")
+
+        if (
+            len(vector_query) > 4000
+            or len(vector_query) - len(query) > 201
+            or not (
+                vector_query == query
+                or vector_query.startswith(query + " ")
+            )
+        ):
+            raise ValueError("Invalid vector query expansion")
+
     if state.case_id != CASE_ID:
         raise ValueError("지원하지 않는 사건 ID입니다.")
 
@@ -117,6 +144,17 @@ def search_multisource_candidates(
 
     allowed_entities = set(allowed_entity_ids)
     trusted_ids = set(trusted_point_ids)
+
+    if isinstance(catalog_point_ids, (str, bytes)):
+        raise TypeError("Invalid catalog point IDs")
+
+    catalog_ids = set(catalog_point_ids)
+
+    if not catalog_ids.issubset(trusted_ids):
+        raise PermissionError("Untrusted catalog candidate")
+
+    if len(catalog_ids) > 100:
+        raise ValueError("Catalog context limit exceeded")
 
     if any(not isinstance(item, str) or not item.strip() for item in allowed_entities):
         raise ValueError("허용 엔티티 ID가 올바르지 않습니다.")
@@ -147,6 +185,17 @@ def search_multisource_candidates(
             reject_inaccessible_mentions=True,
         )
 
+        # Expanded terms must also pass existing access checks.
+        if vector_query != query:
+            extract_question_entities(
+                vector_query,
+                registry=registry,
+                state=state,
+                evidence_rules=evidence_rules,
+                allowed_entity_ids=allowed_entities,
+                reject_inaccessible_mentions=True,
+            )
+
     except InaccessibleEntityMentionError:
         # 잠긴 인물이나 미수집 증거를 명시적으로 질문하면
         # Qdrant와 Neo4j 모두 조회하지 않는다.
@@ -170,6 +219,10 @@ def search_multisource_candidates(
         allowed_entity_ids=allowed_entities,
         relation_top_k=relation_top_k,
         evidence_top_k=evidence_top_k,
+        **(
+            {"published_holder_ids": published_holder_ids}
+            if published_holder_ids else {}
+        ),
     )
 
     # --------------------------------------------------
@@ -180,13 +233,16 @@ def search_multisource_candidates(
     dense_started = perf_counter()
 
     dense_results = search_dense_candidates(
-        query,
+        vector_query,
         client=qdrant_client,
         embedder=embedder,
         source_type="npc_knowledge",
         case_id=state.case_id,
         character_id=active_character_id,
         top_k=candidate_k,
+        **retrieval_options(
+        state, collection_name=collection_name,
+    ),
     )
 
     # --------------------------------------------------
@@ -196,15 +252,22 @@ def search_multisource_candidates(
     dense_ms = (perf_counter() - dense_started) * 1000
     bm25_started = perf_counter()
 
-    sparse_results = search_sparse_candidates(
-        query,
-        client=qdrant_client,
-        encoder=encoder,
-        source_type="npc_knowledge",
-        case_id=state.case_id,
-        character_id=active_character_id,
-        top_k=candidate_k,
-    )
+    try:
+        sparse_results = search_sparse_candidates(
+            vector_query,
+            client=qdrant_client,
+            encoder=encoder,
+            source_type="npc_knowledge",
+            case_id=state.case_id,
+            character_id=active_character_id,
+            top_k=candidate_k,
+            **retrieval_options(
+            state, collection_name=collection_name,
+        ),
+        )
+    except NoSearchKeywordsError:
+        # 키워드가 없는 자연어에서도 나머지 검색 경로를 유지한다.
+        sparse_results = []
 
     # --------------------------------------------------
     # 7. Qdrant UUID 신뢰 원본 검증
@@ -253,6 +316,38 @@ def search_multisource_candidates(
             (perf_counter() - search_started) * 1000,
             candidate_k,
             len(fused),
+        )
+
+    # Preserve ranked retrieval and supplement missing knowledge.
+    # Only server-approved point IDs may enter this path.
+    existing_ids = {
+        item.item_id
+        for item in fused
+        if item.kind == "chunk"
+    }
+
+    missing_ids = catalog_ids - existing_ids
+
+    catalog_score = min(
+        (item.score for item in fused),
+        default=1.0,
+    ) / 2
+
+    fused.extend(
+        FusedSearchCandidate(
+            kind="chunk",
+            item_id=point_id,
+            score=catalog_score,
+            methods=("catalog",),
+        )
+        for point_id in sorted(missing_ids)
+    )
+
+    if catalog_ids:
+        logger.info(
+            "NPC_CATALOG_SCAN approved=%d supplemental=%d",
+            len(catalog_ids),
+            len(missing_ids),
         )
 
     return fused

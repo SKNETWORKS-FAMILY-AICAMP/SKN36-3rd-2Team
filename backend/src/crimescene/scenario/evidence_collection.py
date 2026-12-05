@@ -4,6 +4,11 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from crimescene.scenario.acquisition_policy import (
+    EXTENDED_EVIDENCE_IDS,
+    AcquisitionPolicy,
+    allows_acquisition,
+)
 from crimescene.scenario.policy_evaluator import PolicyEvaluator
 from crimescene.scenario.schemas.evidence import EvidenceRule
 from crimescene.scenario.schemas.game_state import (
@@ -11,6 +16,8 @@ from crimescene.scenario.schemas.game_state import (
     GamePhase,
     GameState,
 )
+
+from typing import Literal
 
 VALID_STAGES = frozenset({"found", "resolved"})
 
@@ -79,6 +86,8 @@ def collect_evidence(
     acquisition_policy_ids: Mapping[str, str],
     evaluator: PolicyEvaluator,
     active_character_id: str,
+    approved_routes: Mapping[str, AcquisitionPolicy] | None = None,
+    acquired_by: Literal["question", "present", "initial"] | None = None,
 ) -> EvidenceCollectionResult:
     """서버 접근 정책을 통과한 증거만 수집합니다."""
 
@@ -130,18 +139,46 @@ def collect_evidence(
             raise PermissionError("선행 증거를 아직 수집하지 않았습니다.")
 
     # 수집 권한은 서버에 등록된 정책으로만 검증합니다.
-    policy_id = acquisition_policy_ids.get(evidence_id)
-
-    if not isinstance(policy_id, str) or not evaluator.is_allowed(
-        policy_id,
-        state,
-        active_character_id=active_character_id,
+    if (
+        state.content_version == "case001_1120"
+        or evidence_id in EXTENDED_EVIDENCE_IDS
     ):
-        raise PermissionError("증거 수집 조건을 충족하지 않았습니다.")
+        # Extended evidence requires a server-approved route.
+        route_policy = (approved_routes or {}).get(evidence_id)
+
+        if (
+            not isinstance(route_policy, AcquisitionPolicy)
+            or route_policy.evidence_id != evidence_id
+            or not allows_acquisition(
+                route_policy,
+                state,
+                active_character_id=active_character_id,
+            )
+        ):
+            raise PermissionError(
+                "Approved acquisition route required"
+            )
+
+    else:
+        policy_id = acquisition_policy_ids.get(evidence_id)
+
+        if not isinstance(policy_id, str) or not evaluator.is_allowed(
+            policy_id,
+            state,
+            active_character_id=active_character_id,
+        ):
+            raise PermissionError("증거 수집 조건을 충족하지 않았습니다.")
 
     next_evidence = {
         **state.evidence,
-        evidence_id: EvidenceState(stage="found"),
+        evidence_id: EvidenceState(
+            stage="found",
+            acquired_by=(
+                acquired_by
+                if evidence_id not in {"E26", "E30"}
+                else None
+            ),
+        ),
     }
 
     updated = GameState.model_validate(
@@ -160,3 +197,70 @@ def collect_evidence(
         created=True,
         progress=get_collection_progress(updated, evidence_rules),
     )
+
+
+
+def annotate_dialogue_acquisition(
+    state: GameState,
+    *,
+    previously_collected: frozenset[str],
+    character_id: str,
+    presented_evidence_ids: tuple[str, ...] | None = None,
+) -> GameState:
+    """이번 대화에서 새로 획득한 일반 증거의 경로를 기록한다."""
+
+    if character_id not in state.unlocked_characters:
+        return state
+
+    submitted = tuple(presented_evidence_ids or ())
+
+    if submitted:
+        # 공식 제시 기록으로 확인된 경우에만 present를 사용한다.
+        verified = set(state.presented.get(character_id, ()))
+
+        if not set(submitted).issubset(verified):
+            return state
+
+        if any(
+            evidence_id not in state.evidence
+            or state.evidence[evidence_id].stage
+            not in {"found", "resolved"}
+            for evidence_id in submitted
+        ):
+            return state
+
+        method = "present"
+
+    else:
+        method = "question"
+
+    evidence = state.model_dump()["evidence"]
+    changed = False
+
+    for evidence_id, item in state.evidence.items():
+
+        # 기존 증거의 획득 경로는 변경하지 않는다.
+        if evidence_id in previously_collected:
+            continue
+
+        # 별도 보호 계약은 변경하지 않는다.
+        if evidence_id in {"E26", "E27", "E29", "E30"}:
+            continue
+
+        if item.stage not in {"found", "resolved"}:
+            continue
+
+        if item.acquired_by is not None:
+            continue
+
+        evidence[evidence_id]["acquired_by"] = method
+        changed = True
+
+    if not changed:
+        return state
+
+    # 기존 트랜잭션에서 저장하므로 revision을 추가하지 않는다.
+    return GameState.model_validate({
+        **state.model_dump(),
+        "evidence": evidence,
+    })

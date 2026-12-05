@@ -1,19 +1,31 @@
 """Issue #23 - NPC 세션과 접근 제어 Hybrid RAG 검색 연결."""
 
+import json
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from neo4j import Driver
 from qdrant_client import QdrantClient
 
 from crimescene.chat.npc_behavior import build_npc_behavior_prompt
+from crimescene.chat.npc_context_query import (
+    build_evidence_search_query,
+)
+from crimescene.chat.npc_conversation_memory import (
+    build_memory_search_query,
+)
+from crimescene.chat.npc_evidence_dialogue import (
+    EvidenceDialogueContext,
+)
 from crimescene.chat.npc_persona import NPCPersona
+from crimescene.chat.npc_question_normalization import normalize_npc_question
 from crimescene.chat.npc_session import (
     MAX_MESSAGE_LENGTH,
     NPCExchange,
     NPCSessionStore,
 )
 from crimescene.chat.npc_social_style import build_social_personas
+from crimescene.chat.npc_temporal_grounding import temporal_question_context
 from crimescene.ingest.hybrid_chunker import HybridChunkRecord
 from crimescene.ingest.ollama_embedder import OllamaEmbedder
 from crimescene.retriever.korean_bm25 import KoreanBM25Encoder
@@ -74,6 +86,11 @@ class NPCRAGResources:
     allowed_entity_ids: tuple[str, ...] = ()
     known_relation_ids: tuple[str, ...] = ()
     known_evidence_ids: tuple[str, ...] = ()
+    published_holder_ids: tuple[str, ...] = ()
+    content_version: str = "case001_v7_1"
+    collection_name: str | None = None
+    ch01_reference_date: str | None = None
+    approved_responses: tuple = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +177,12 @@ def prepare_npc_chat_rag(
     relation_top_k: int = 20,
     evidence_top_k: int = 10,
     top_k: int = 10,
+    use_memory_context: bool = False,
+    semantic_vector_suffix: str = "",
+    evidence_dialogue: EvidenceDialogueContext | None = None,
+    include_authorized_catalog: bool = False,
+    smalltalk_only: bool = False,
+    smalltalk_source_ids: tuple[str, ...] = (),
 ) -> NPCChatRAGResult:
     """현재 NPC에 한정된 Hybrid RAG 응답 계획을 생성한다.
 
@@ -181,6 +204,9 @@ def prepare_npc_chat_rag(
 
     question = _validate_query(query)
 
+    if type(use_memory_context) is not bool:
+        raise TypeError("Invalid memory context option")
+
     if not isinstance(state, GameState):
         raise TypeError("GameState가 필요합니다.")
 
@@ -192,6 +218,46 @@ def prepare_npc_chat_rag(
 
     if isinstance(matched_topics, (str, bytes)):
         raise TypeError("질문 주제는 문자열 목록이어야 합니다.")
+
+    if resources.content_version != state.content_version:
+        raise PermissionError("RAG content version mismatch")
+
+    if state.content_version == "case001_1120":
+        question = normalize_npc_question(question)
+
+    temporal = {}
+
+    if (
+        state.content_version == "case001_1120"
+        and state.current_chapter == "CH01"
+    ):
+        temporal = temporal_question_context(
+            question,
+            resources.ch01_reference_date,
+        )
+
+    if type(smalltalk_only) is not bool:
+        raise TypeError("Invalid Smalltalk mode")
+
+    if smalltalk_source_ids and not smalltalk_only:
+        raise PermissionError("Smalltalk source scope mismatch")
+
+    if smalltalk_only and (
+        state.content_version != "case001_1120"
+        or evidence_dialogue is not None
+        or not include_authorized_catalog
+    ):
+        raise PermissionError("Invalid Smalltalk context")
+
+    if type(include_authorized_catalog) is not bool:
+        raise TypeError("Invalid catalog scan option")
+
+    if include_authorized_catalog:
+        if state.content_version != "case001_1120":
+            raise PermissionError("Catalog scan requires expanded content")
+
+        # Existing context validator allows up to 100 items.
+        top_k = 100
 
     topics = tuple(matched_topics)
 
@@ -216,6 +282,11 @@ def prepare_npc_chat_rag(
     # 4. NPC 페르소나 및 진술 규칙
     # --------------------------------------------------------
 
+    graph_options = (
+        {"published_holder_ids": resources.published_holder_ids}
+        if resources.published_holder_ids else {}
+    )
+
     social_personas = build_social_personas(
         resources.personas,
         active_character_id=character_id,
@@ -234,8 +305,94 @@ def prepare_npc_chat_rag(
     # 5. Hybrid RAG 검색
     # --------------------------------------------------------
 
+    # Only the search query is expanded.
+    # The original player question remains the LLM input.
+    search_question = question
+    vector_query = None
+
+    if (
+        use_memory_context
+        and state.content_version == "case001_1120"
+    ):
+        current_history = session_store.get_history(
+            state,
+            character_id,
+        )
+
+        expanded_question = build_memory_search_query(
+            question,
+            current_history,
+            current_revision=state.revision,
+        )
+
+        # Memory expands retrieval only, not graph scope.
+        if expanded_question.endswith(" " + question):
+            anchor = expanded_question[:-(len(question) + 1)]
+
+            candidate = f"{question} {anchor}"
+
+            if (
+                1 <= len(anchor) <= 200
+                and len(candidate) <= 4000
+                and not any(ord(c) < 32 for c in anchor)
+            ):
+                vector_query = candidate
+
+    if semantic_vector_suffix:
+        if (
+            state.content_version != "case001_1120"
+            or evidence_dialogue is not None
+            or not use_memory_context
+            or not isinstance(semantic_vector_suffix, str)
+            or len(semantic_vector_suffix) > 200
+            or any(
+                c in semantic_vector_suffix
+                for c in ("\n", "\r", "\x00")
+            )
+        ):
+            raise ValueError("Invalid semantic search suffix")
+
+        # 원래 질문과 접근 정책은 유지하고
+        # 벡터 검색에만 문맥을 추가한다.
+        search_question = question
+        candidate = f"{question} {semantic_vector_suffix}"
+
+        if len(candidate) <= 4000:
+            vector_query = candidate
+
+    if evidence_dialogue is not None:
+        expanded = build_evidence_search_query(
+            question,
+            state=state,
+            character_id=character_id,
+            evidence_dialogue=evidence_dialogue,
+            evidence_rules=resources.evidence_rules,
+        )
+
+        if expanded != question:
+            vector_query = expanded
+
+        # Explicit comparison targets improve graph matching.
+        # Existing graph and document access checks still apply.
+        # Use validated evidence targets for all presentation searches.
+        search_question = expanded
+
+    # Date expansion changes retrieval ranking, not access rights.
+    requested_date = temporal.get("requested_date")
+
+    if requested_date:
+        year, month, day = map(int, requested_date.split("-"))
+        base_query = vector_query or search_question
+        expanded = (
+            f"{base_query} {requested_date} "
+            f"{month}월 {day}일 {month}/{day}"
+        )
+
+        if len(expanded) <= 4000:
+            vector_query = expanded
+
     candidates = search_policy_scoped_multisource_candidates(
-        question,
+        search_question,
         qdrant_client=resources.qdrant_client,
         neo4j_driver=resources.neo4j_driver,
         embedder=resources.embedder,
@@ -251,17 +408,34 @@ def prepare_npc_chat_rag(
         allowed_entity_ids=allowed_entity_ids,
         matched_topics=topics,
         candidate_k=candidate_k,
+        **(
+            {"include_authorized_catalog": True}
+            if include_authorized_catalog else {}
+        ),
+        **(
+            {"vector_query": vector_query}
+            if vector_query is not None else {}
+        ),
         relation_top_k=relation_top_k,
         evidence_top_k=evidence_top_k,
+        **graph_options,
+        **(
+            {"collection_name": resources.collection_name}
+            if resources.collection_name is not None
+            else {}
+        ),
     )
 
     # --------------------------------------------------------
     # 6. Graph 검색 결과 검증
     # --------------------------------------------------------
 
+    if include_authorized_catalog and len(candidates) > 100:
+        raise ValueError("Expanded context capacity exceeded")
+
     if any(item.kind in {"relation", "evidence"} for item in candidates):
         graph_context = retrieve_question_graph(
-            question,
+            search_question,
             driver=resources.neo4j_driver,
             active_character_id=character_id,
             state=state,
@@ -271,6 +445,7 @@ def prepare_npc_chat_rag(
             allowed_entity_ids=allowed_entity_ids,
             relation_top_k=relation_top_k,
             evidence_top_k=evidence_top_k,
+            **graph_options,
         )
 
         if graph_context.character_id != character_id:
@@ -304,6 +479,26 @@ def prepare_npc_chat_rag(
 
     reply_plan = prepare_npc_reply(
         question,
+        **(
+            {"smalltalk_only": True}
+            if smalltalk_only else {}
+        ),
+        **(
+            {"smalltalk_source_ids": smalltalk_source_ids}
+            if smalltalk_source_ids else {}
+        ),
+        **(
+            {"comparison_context": evidence_dialogue}
+            if (
+                evidence_dialogue is not None
+                and (
+                    not evidence_dialogue.comparison_only
+                    or include_authorized_catalog
+                )
+            )
+            else {}
+        ),
+        **({"published_holder_ids": resources.published_holder_ids} if resources.published_holder_ids else {}),
         candidates=candidates,
         graph_context=graph_context,
         state=state,
@@ -317,11 +512,32 @@ def prepare_npc_chat_rag(
         evaluator=resources.evaluator,
         npc_persona=system_prompt,
         known_relation_ids=resources.known_relation_ids,
-        known_evidence_ids=resources.known_evidence_ids,
+        known_evidence_ids=(
+            tuple(
+                eid for eid in resources.published_holder_ids
+                if eid not in {"E26", "E30"}
+                and resources.evidence_rules[eid].holder
+                == character_id
+            )
+            if state.content_version == "case001_1120"
+            else resources.known_evidence_ids
+        ),
         allowed_entity_ids=allowed_entity_ids,
         matched_topics=topics,
         top_k=top_k,
     )
+
+    if resources.approved_responses and not smalltalk_only:
+        from crimescene.chat.npc_approved_responses import (
+            authorized_responses,
+            bind_approved_responses,
+        )
+        responses = authorized_responses(
+            resources.approved_responses, state, character_id, topics,
+        )
+        reply_plan = bind_approved_responses(
+            reply_plan, responses, question=question, system_prompt=system_prompt,
+        )
 
     # --------------------------------------------------------
     # 9. 최종 NPC 상태 검증
@@ -338,6 +554,15 @@ def prepare_npc_chat_rag(
         state,
         character_id,
     )
+
+    if state.content_version == "case001_1120" and state.current_chapter == "CH01":
+        if temporal and reply_plan.can_call_llm:
+            system, user = reply_plan.messages
+            payload = json.loads(user["content"])
+            payload["game_time"] = temporal
+            reply_plan = replace(reply_plan, messages=(system, {
+                **user, "content": json.dumps(payload, ensure_ascii=False),
+            }))
 
     return NPCChatRAGResult(
         character_id=character_id,

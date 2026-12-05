@@ -18,6 +18,7 @@ MANIFEST_SHA256 = (
 # Keep each release bound to its exact manifest checksum.
 RELEASE_MANIFEST_CHECKSUMS = MappingProxyType({
     RELEASE: MANIFEST_SHA256,
+    "v0.20.0": "000557b8afaf1e2bc77d1713a444d00beb1faa773d198383aa4b0f2848e64ff1",
     "v0.19.0": (
         "d21ce2b47e98d4fcaeff5579ca8461f"
         "ccec5500b427e667cff5c83533fbed94e"

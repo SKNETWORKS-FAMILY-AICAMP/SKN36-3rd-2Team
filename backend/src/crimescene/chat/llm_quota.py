@@ -1,10 +1,12 @@
 """Persistent OpenAI request quota for public operation."""
 
+import hashlib
 import logging
 import os
 import sqlite3
 
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,10 +27,31 @@ class QuotaError(RuntimeError):
         self.code = code
 
 
+_quota_session: ContextVar[str | None] = ContextVar(
+    "openai_quota_session", default=None
+)
+
+
+@contextmanager
+def bind_quota_session(session_id: object):
+    # None means no NPC scope; an empty value means invalid NPC scope.
+    value = session_id if isinstance(session_id, str) else ""
+    token = _quota_session.set(value)
+
+    try:
+        yield
+    finally:
+        _quota_session.reset(token)
+
+
 def reserve_openai_call(
     messages: list[dict[str, str]],
 ) -> None:
     raw_path = os.getenv("CRIMESCENE_OPENAI_QUOTA_DB", "")
+    raw_session_limit = os.getenv(
+        "CRIMESCENE_OPENAI_MAX_CALLS_PER_SESSION"
+    )
+    session_id = _quota_session.get()
 
     keys = (
         "CRIMESCENE_OPENAI_DAILY_CALLS",
@@ -39,7 +62,11 @@ def reserve_openai_call(
     raw_limits = [os.getenv(key) for key in keys]
 
     # Preserve existing development behavior when not configured.
-    if not raw_path and all(value is None for value in raw_limits):
+    if (
+        not raw_path
+        and all(value is None for value in raw_limits)
+        and raw_session_limit is None
+    ):
         return
 
     try:
@@ -53,6 +80,27 @@ def reserve_openai_call(
 
         if not 1024 <= max_bytes <= 1024**2:
             raise ValueError("Invalid input limit")
+
+        session_limit = None
+        session_key = None
+
+        if raw_session_limit is not None:
+            session_limit = int(raw_session_limit)
+
+            if not 1 <= session_limit <= total:
+                raise ValueError("Invalid session call limit")
+
+            if session_id is not None:
+                if not session_id.strip():
+                    raise QuotaError(
+                        "Session quota unavailable",
+                        code="LOCAL_SESSION_QUOTA_UNAVAILABLE",
+                    )
+
+                # Do not persist raw session identifiers.
+                session_key = hashlib.sha256(
+                    session_id.encode("utf-8")
+                ).hexdigest()
 
         path = Path(raw_path)
 
@@ -112,6 +160,35 @@ def reserve_openai_call(
                         "Total quota exceeded",
                         code="LOCAL_TOTAL_QUOTA_EXCEEDED",
                     )
+
+                if session_key is not None:
+                    conn.execute("""
+                        CREATE TABLE IF NOT EXISTS session_usage (
+                            session_key TEXT PRIMARY KEY,
+                            calls INTEGER NOT NULL CHECK(calls >= 0)
+                        )
+                    """)
+
+                    row = conn.execute(
+                        "SELECT calls FROM session_usage "
+                        "WHERE session_key = ?",
+                        (session_key,),
+                    ).fetchone()
+
+                    session_used = row[0] if row else 0
+
+                    if session_used >= session_limit:
+                        raise QuotaError(
+                            "Session call limit exceeded",
+                            code="LOCAL_SESSION_QUOTA_EXCEEDED",
+                        )
+
+                    conn.execute("""
+                        INSERT INTO session_usage(session_key, calls)
+                        VALUES (?, 1)
+                        ON CONFLICT(session_key)
+                        DO UPDATE SET calls = calls + 1
+                    """, (session_key,))
 
                 conn.execute("""
                     INSERT INTO daily_usage(day, calls)

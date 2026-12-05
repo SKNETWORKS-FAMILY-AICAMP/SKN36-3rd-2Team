@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
+from crimescene.chat.llm_turn_budget import track_openai_turn
 from crimescene.chat.llm_client import (
     LLMProviderError,
     generate_npc_json,
@@ -127,6 +128,7 @@ class NPCChatTurn:
     display_text: str = ""
 
 
+@track_openai_turn
 def run_npc_chat(
     query: str,
     *,

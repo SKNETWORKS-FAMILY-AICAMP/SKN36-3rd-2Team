@@ -289,3 +289,122 @@ def test_unapproved_reply_source_cannot_unlock_card(monkeypatch):
 
     assert result.disclosed_card_ids == ()
     assert result.state.disclosed_cards == []
+
+
+def test_issue364_e01_reviewed_stage():
+    from crimescene.scenario.schemas.game_state import GamePhase
+    from crimescene.trigger.npc_stage_rules import (
+        PresentationStageRule,
+        apply_presentation_stage,
+    )
+    from crimescene.trigger.evidence_presentation import (
+        record_evidence_presentation,
+    )
+
+    import pytest
+
+    rules = {
+        "E01": EvidenceRule(
+            name="신기범 일정표",
+            score=1,
+            holder="C01",
+            prerequisites=[],
+            presentation=[],
+            q=[],
+        ),
+    }
+
+    reviewed = PresentationStageRule(
+        source_id="TRG-1120-014",
+        source_sha256="a" * 64,
+        character_id="C01",
+        target_stage=2,
+        evidence_ids=frozenset({"E01"}),
+    )
+
+    other = PresentationStageRule(
+        source_id="TRG-1120-999",
+        source_sha256="b" * 64,
+        character_id="C04",
+        target_stage=2,
+        evidence_ids=frozenset({"E01"}),
+    )
+
+    def recipients(stage_rules=()):
+        return case001_dialogue.build_case001_recipients(
+            policies={},
+            npc_cards=(),
+            evidence_rules=rules,
+            presentation_stage_rules=stage_rules,
+        )
+
+    assert recipients() == {}
+    assert recipients((other,)) == {}
+    assert recipients((reviewed, other)) == {
+        "E01": frozenset({"C01"}),
+    }
+
+    _, _, _, original, _, _, _ = make_case()
+
+    current = GameState.model_validate({
+        **original.model_dump(),
+        "content_version": "case001_1120",
+        "phase": GamePhase.INVESTIGATION,
+        "current_chapter": "CH01",
+        "unlocked_chapters": ["CH00", "CH01"],
+        "unlocked_characters": ["C01", "C04"],
+        "evidence": {"E01": {"stage": "found"}},
+        "npc_stages": {"C01": 1},
+        "presented": {},
+    })
+
+    before = current.model_dump()
+
+    def present(state, npc, allowed):
+        return record_evidence_presentation(
+            state=state,
+            active_character_id=npc,
+            evidence_id="E01",
+            evidence_rules=rules,
+            allowed_recipients=allowed,
+        )
+
+    with pytest.raises(PermissionError):
+        present(current, "C01", recipients())
+
+    with pytest.raises(PermissionError):
+        present(current, "C04", recipients((reviewed,)))
+
+    unavailable = current.model_copy(
+        update={"evidence": {}}
+    )
+
+    with pytest.raises(PermissionError):
+        present(unavailable, "C01", recipients((reviewed,)))
+
+    event = present(
+        current, "C01", recipients((reviewed,))
+    )
+
+    assert event.created
+    assert event.state.presented == {"C01": ["E01"]}
+
+    advanced = apply_presentation_stage(
+        event.state,
+        active_character_id="C01",
+        presented_evidence_id="E01",
+        rules=(reviewed,),
+    )
+
+    assert advanced.npc_stages["C01"] == 2
+    assert advanced.evidence == current.evidence
+    assert advanced.disclosed_cards == current.disclosed_cards
+    assert advanced.flags == current.flags
+
+    repeated = present(
+        advanced, "C01", recipients((reviewed,))
+    )
+
+    assert not repeated.created
+    assert repeated.state == advanced
+    assert current.model_dump() == before

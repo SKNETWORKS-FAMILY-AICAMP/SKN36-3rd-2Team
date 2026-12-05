@@ -404,14 +404,23 @@ def run_npc_chat(
         and not evidence_just_presented
     )
 
-    # Real presentations retain their existing trigger path.
-    # Read-only comparisons may use grounded synthesis.
+    # E01 single presentations may use grounded synthesis.
+    # Presentation authorization and progression remain unchanged.
+    schedule_presentation_turn = (
+        state.content_version == "case001_1120"
+        and state.current_chapter == "CH01"
+        and evidence_dialogue is not None
+        and not evidence_dialogue.comparison_only
+        and evidence_dialogue.evidence_ids == ("E01",)
+    )
+
     generative_active = (
         generative_enabled(state.session_id)
         and semantic_state_allowed(state)
         and (
             not evidence_turn
             or comparison_turn
+            or schedule_presentation_turn
         )
         and not name_requested(query)
     )
@@ -814,32 +823,102 @@ def run_npc_chat(
             approved_responses = getattr(resources, "approved_responses", ())
             approved_fallback = approved_response_fallback(
                 contextual_plan, approved_responses, query,
+                evidence_dialogue=evidence_dialogue,
             )
-            mandatory = approved_fallback is not None and any(
-                response.mandatory
-                and response.source_id in approved_fallback.canonical_reply.source_ids
-                for response in approved_responses
+            approved_ids = (
+                set(approved_fallback.canonical_reply.source_ids)
+                if approved_fallback is not None
+                else set()
             )
-            try:
-                candidate = None if mandatory else propose_synthesis(contextual_plan)
-            except LLMProviderError:
-                if approved_fallback is None:
-                    raise
-                candidate = None
 
-            verified = (
-                verify_synthesis(
+            claim_requirements = tuple(
+                (
+                    response.source_id,
+                    response.text,
+                    response.mandatory,
+                )
+                for response in approved_responses
+                if response.source_id in approved_ids
+            )
+
+            if claim_requirements:
+                required_sources = [
+                    {
+                        "source_id": source_id,
+                        "mandatory": mandatory,
+                    }
+                    for source_id, _, mandatory
+                    in claim_requirements
+                ]
+
+                system, user = contextual_plan.messages
+
+                contextual_plan = replace(
                     contextual_plan,
-                    candidate,
+                    messages=(
+                        {
+                            **system,
+                            "content": system["content"] + (
+                                "\n\n[STORY CLAIM CONSTRAINTS]\n"
+                                "승인 진술을 근거로 캐릭터의 말투와 "
+                                "현재 문맥에 맞게 자연스럽게 답하세요.\n"
+                                "mandatory=true인 진술은 모든 핵심 "
+                                "사실을 유지해야 합니다.\n"
+                                "거짓말이나 회피도 승인된 주장의 "
+                                "의미를 변경하지 마세요.\n"
+                                "mandatory=false인 진술은 질문과 "
+                                "관련된 핵심 사실을 선택하세요.\n"
+                                "원문을 그대로 읽을 필요는 없습니다.\n"
+                                "대사에 반영한 사실의 출처를 "
+                                "정확하게 인용하세요.\n"
+                                "승인 진술 목록: "
+                                + json.dumps(
+                                    required_sources,
+                                    ensure_ascii=False,
+                                )
+                            ),
+                        },
+                        user,
+                    ),
+                )
+
+            provider_failed = False
+
+            def generate_and_verify(active_plan):
+                nonlocal provider_failed
+
+                try:
+                    proposal = propose_synthesis(active_plan)
+                except LLMProviderError:
+                    if approved_fallback is None:
+                        raise
+                    provider_failed = True
+                    return None, None
+
+                if proposal is None:
+                    return None, None
+
+                result = verify_synthesis(
+                    active_plan,
+                    proposal,
                     history=rag_result.history,
                     current_revision=state.revision,
                     **(
                         {"allow_partial": True}
-                        if partial_policy else {}
+                        if partial_policy and not claim_requirements
+                        else {}
+                    ),
+                    **(
+                        {"claim_requirements": claim_requirements}
+                        if claim_requirements else {}
                     ),
                 )
-                if candidate is not None
-                else None
+
+                return proposal, result
+
+            # Always attempt natural-language generation first.
+            candidate, verified = generate_and_verify(
+                contextual_plan
             )
 
             if (
@@ -867,12 +946,38 @@ def run_npc_chat(
             )
 
             targeted_retry = bool(
-                requested_date
+                claim_requirements
+                or requested_date
                 or relationship_question
                 or comparison_question
+                or schedule_presentation_turn
             )
 
-            if comparison_question:
+            if claim_requirements:
+                retry_guidance = (
+                    "[STORY CLAIM RETRY] "
+                    "현재 질문과 관련된 승인 진술을 다시 확인하세요. "
+                    "필수 진술의 핵심 사실을 누락하거나 바꾸지 마세요. "
+                    "시간, 장소, 관계, 행동의 주체를 구분하세요. "
+                    "승인된 주장의 의미는 유지하되 표현은 자연스럽게 "
+                    "바꿀 수 있습니다. "
+                    "관련 없는 관계나 행적을 추가하지 마세요. "
+                    "내부 진술 유형과 출처 ID는 대사에 넣지 마세요."
+                )
+            elif (
+                schedule_presentation_turn
+                or (
+                    comparison_question
+                    and evidence_dialogue.secondary_evidence_id is None
+                )
+            ):
+                retry_guidance = (
+                    "제시된 자료에서 질문과 관련된 내용을 확인하세요. "
+                    "자료에 적힌 사실과 본인이 경험한 사실을 구분하세요. "
+                    "승인된 근거가 있는 부분만 설명하세요. "
+                    "미공개 정보나 확인되지 않은 일정을 추측하지 마세요."
+                )
+            elif comparison_question:
                 retry_guidance = (
                     "두 자료를 각각 검토하세요. "
                     "한쪽의 근거만 확인되면 그 사실만 답하세요. "
@@ -892,10 +997,11 @@ def run_npc_chat(
 
             # Retry only selected factual questions, using the same
             # authorized context. Never reuse rejected model output.
-            if verified is None and approved_fallback is not None:
-                verified = approved_fallback
-
-            if verified is None and targeted_retry:
+            if (
+                verified is None
+                and targeted_retry
+                and not provider_failed
+            ):
                 logging.getLogger(__name__).warning(
                     "NPC_GROUNDING_TARGETED_RETRY candidate=%s",
                     candidate is not None,
@@ -919,19 +1025,14 @@ def run_npc_chat(
                     ),
                 )
 
-                retry_candidate = propose_synthesis(retry_plan)
+                _, verified = generate_and_verify(retry_plan)
 
-                if retry_candidate is not None:
-                    verified = verify_synthesis(
-                        retry_plan,
-                        retry_candidate,
-                        history=rag_result.history,
-                        current_revision=state.revision,
-                        **(
-                            {"allow_partial": True}
-                            if partial_policy else {}
-                        ),
-                    )
+            # Verbatim approved speech is a last-resort fallback.
+            if verified is None and approved_fallback is not None:
+                logging.getLogger(__name__).warning(
+                    "NPC_APPROVED_CLAIM_FALLBACK"
+                )
+                verified = approved_fallback
 
             if (
                 state.revision != initial_revision

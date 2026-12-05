@@ -41,6 +41,7 @@ def build_case001_recipients(
     policies: Mapping[str, AccessPolicy],
     npc_cards: Iterable[Mapping[str, object]],
     evidence_rules: Mapping[str, EvidenceRule],
+    presentation_stage_rules: tuple[PresentationStageRule, ...] = (),
 ) -> dict[str, frozenset[str]]:
     """실제 지식 카드와 접근 정책에 명시된 증거 제시 대상만 허용한다.
 
@@ -99,6 +100,21 @@ def build_case001_recipients(
                 continue
 
             recipients[evidence_id].add(npc_id)
+
+    # Only the reviewed C01 single-E01 stage contract can
+    # supplement recipient authorization in this release.
+    for rule in presentation_stage_rules:
+        if not isinstance(rule, PresentationStageRule):
+            raise TypeError("Approved stage rule required")
+
+        if (
+            rule.source_id == "TRG-1120-014"
+            and rule.character_id == "C01"
+            and rule.target_stage == 2
+            and rule.evidence_ids == frozenset({"E01"})
+            and "E01" in evidence_rules
+        ):
+            recipients["E01"].add("C01")
 
     return {
         evidence_id: frozenset(npc_ids) for evidence_id, npc_ids in recipients.items()
@@ -208,6 +224,15 @@ def run_case001_npc_dialogue(
         policies=policies,
         npc_cards=resources.npc_cards,
         evidence_rules=resources.evidence_rules,
+        **(
+            {"presentation_stage_rules": presentation_stage_rules}
+            if (
+                state.content_version == "case001_1120"
+                and presented_evidence_id == "E01"
+                and presentation_stage_rules
+            )
+            else {}
+        ),
     )
 
     # 증거 제시와 질문 트리거를 적용한다.

@@ -491,8 +491,11 @@ def classify_semantic_route(
             return SemanticRoute.PERSONAL
 
     normalized = normalize_npc_question(question)
-    from crimescene.chat.npc_question_normalization import ALIBI_QUESTION
-    if normalized == ALIBI_QUESTION:
+    from crimescene.chat.npc_question_normalization import (
+        ALIBI_ACTIVITY_QUESTION,
+        ALIBI_QUESTION,
+    )
+    if normalized in {ALIBI_QUESTION, ALIBI_ACTIVITY_QUESTION}:
         return SemanticRoute.INVESTIGATION
     if normalized == "신기범과 어떤 관계였나요?":
         return SemanticRoute.RELATIONSHIP

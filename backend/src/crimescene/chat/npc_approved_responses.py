@@ -9,6 +9,7 @@ from crimescene.chat.npc_generative_synthesis import parse_synthesis_candidate
 from crimescene.chat.npc_generative_validator import VerifiedSynthesis, _safe_display
 from crimescene.chat.npc_input_security import history_question_allowed
 from crimescene.chat.npc_question_normalization import (
+    ALIBI_ACTIVITY_QUESTION,
     ALIBI_QUESTION,
     RELATION_QUESTION,
     normalize_npc_question,
@@ -37,11 +38,126 @@ class ApprovedResponse:
     mandatory: bool
 
 
+
+def load_approved_schedule_response(manifest, dataset_root):
+    """Load only the separately approved C01 E01 fixed speech."""
+    approvals = manifest.get(
+        "approved_npc_fixed_responses", {}
+    )
+
+    if not approvals:
+        return ()
+
+    source_id = "TRG-1120-014"
+
+    if (
+        not isinstance(approvals, dict)
+        or set(approvals) != {source_id}
+    ):
+        raise PermissionError("Unsupported fixed response approval")
+
+    from crimescene.trigger.expanded_dialogue import (
+        compile_dialogue_index,
+    )
+
+    paths = list(
+        (dataset_root.parent / "case001_1120_source").rglob(
+            "09_NPC_DIALOGUE_TRIGGERS.csv"
+        )
+    )
+
+    if len(paths) != 1:
+        raise ValueError("Fixed response source unavailable")
+
+    source = paths[0]
+
+    if hashlib.sha256(source.read_bytes()).hexdigest() != (
+        manifest.get("dialogue_source_sha256")
+    ):
+        raise PermissionError("Dialogue source hash mismatch")
+
+    with source.open(
+        encoding="utf-8-sig", newline=""
+    ) as handle:
+        rows = list(csv.DictReader(handle))
+
+    index = compile_dialogue_index(rows)
+
+    matches = [
+        (row, metadata)
+        for row, metadata in zip(rows, index)
+        if metadata["source_id"] == source_id
+    ]
+
+    if len(matches) != 1:
+        raise ValueError("Fixed response source mismatch")
+
+    row, metadata = matches[0]
+    digest = metadata["source_sha256"]
+
+    stage_approvals = manifest.get(
+        "approved_presentation_stage_rules", {}
+    )
+
+    if (
+        approvals[source_id] != digest
+        or stage_approvals.get(source_id) != digest
+        or metadata["character_id"] != "C01"
+        or metadata["stage"] != 2
+        or metadata["next_stage"] != 2
+        or metadata["trigger_type"] != "evidence"
+        or metadata["source_evidence_ids"] != "E01"
+        or metadata["condition_key"] != "always"
+        or metadata["output_mode"] != "fixed"
+        or row["tag"] != "CLAIM"
+    ):
+        raise PermissionError("Fixed response approval mismatch")
+
+    speech = row["response_text"].strip()
+
+    if not 6 <= len(speech) <= 320 or not _safe_display(speech):
+        raise PermissionError("Unsafe fixed response")
+
+    return (
+        ApprovedResponse(
+            source_id="PUBLIC-TRG-1120-014-E01",
+            card_id="K-C01-04",
+            character_id="C01",
+            intent="E01_ACK",
+            text=speech,
+            policy=AccessPolicy(
+                required_character="C01",
+                required_evidence=["E01"],
+                required_presentations=["C01:E01"],
+                required_npc_stage=2,
+                required_flags=[],
+                required_ending=None,
+                required_topics=[],
+                required_disclosed_cards=[],
+            ),
+            chapters=("CH01",),
+            max_stage=2,
+            mandatory=True,
+        ),
+    )
+
+
+def is_schedule_ack_context(evidence_dialogue):
+    return (
+        evidence_dialogue is not None
+        and evidence_dialogue.character_id == "C01"
+        and evidence_dialogue.evidence_ids == ("E01",)
+        and not evidence_dialogue.comparison_only
+    )
+
+
 def load_approved_responses(manifest, dataset_root):
     """Called only after release authorization; source hashes bind review to content."""
     contracts = manifest.get("approved_npc_responses", [])
     if not contracts:
-        return ()
+        return load_approved_schedule_response(
+            manifest, dataset_root
+        )
     if not isinstance(contracts, list) or len(contracts) > 100:
         raise ValueError("Invalid approved speech contracts")
     paths = list(
@@ -98,7 +214,9 @@ def load_approved_responses(manifest, dataset_root):
                 mandatory,
             )
         )
-    return tuple(results)
+    return tuple(results) + load_approved_schedule_response(
+        manifest, dataset_root
+    )
 
 
 def authorized_responses(responses, state, character_id, topics=()):
@@ -125,14 +243,21 @@ def authorized_responses(responses, state, character_id, topics=()):
     )
 
 
-def bind_approved_responses(plan, responses, *, question, system_prompt):
+def bind_approved_responses(
+    plan, responses, *, question, system_prompt,
+    evidence_dialogue=None,
+):
     if not history_question_allowed(question):
         return plan
 
     intent = {
+        ALIBI_ACTIVITY_QUESTION: "ALIBI",
         ALIBI_QUESTION: "ALIBI",
         RELATION_QUESTION: "RELATIONSHIP",
     }.get(normalize_npc_question(question))
+
+    if is_schedule_ack_context(evidence_dialogue):
+        intent = "E01_ACK"
 
     responses = tuple(
         response
@@ -184,12 +309,21 @@ def bind_approved_responses(plan, responses, *, question, system_prompt):
     )
 
 
-def approved_response_fallback(plan, responses, question):
+def approved_response_fallback(
+    plan, responses, question, *, evidence_dialogue=None,
+):
     if not history_question_allowed(question):
         return None
-    intent = {ALIBI_QUESTION: "ALIBI", RELATION_QUESTION: "RELATIONSHIP"}.get(
+    intent = {
+        ALIBI_ACTIVITY_QUESTION: "ALIBI",
+        ALIBI_QUESTION: "ALIBI",
+        RELATION_QUESTION: "RELATIONSHIP",
+    }.get(
         normalize_npc_question(question)
     )
+    if is_schedule_ack_context(evidence_dialogue):
+        intent = "E01_ACK"
+
     selected = [
         response
         for response in responses

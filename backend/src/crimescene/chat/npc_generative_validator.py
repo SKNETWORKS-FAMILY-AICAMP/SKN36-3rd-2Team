@@ -39,6 +39,40 @@ logger = logging.getLogger(__name__)
 
 MAX_VALIDATION_BYTES = 55000
 
+NOVELTY_LABELS = frozenset({
+    "NEW_FACT",
+    "RESTATEMENT",
+    "ACKNOWLEDGED_LIMIT",
+    "NOT_COMPARABLE",
+})
+
+
+def _split_novelty_verdict(raw: str) -> tuple[str, str]:
+    """Extract optional novelty telemetry without weakening grounding."""
+    try:
+        parsed = json.loads(
+            raw,
+            object_pairs_hook=_reject_duplicate_json_keys,
+        )
+    except (ValueError, TypeError, RecursionError):
+        return raw, "UNKNOWN"
+
+    if (
+        not isinstance(parsed, dict)
+        or set(parsed) != {"segments", "overall", "novelty"}
+    ):
+        return raw, "UNKNOWN"
+
+    label = parsed["novelty"]
+
+    if not isinstance(label, str) or label not in NOVELTY_LABELS:
+        return raw, "UNKNOWN"
+
+    return json.dumps({
+        "segments": parsed["segments"],
+        "overall": parsed["overall"],
+    }), label
+
 INTERNAL_MARKERS = (
     "verified_context",
     "system_prompt",
@@ -459,6 +493,7 @@ def verify_synthesis(
     history_binding: tuple[str, str] | None = None,
     claim_requirements: tuple[tuple[str, str, bool], ...] = (),
     on_provider_error: Callable[[LLMProviderError], None] | None = None,
+    assess_novelty: bool = False,
 ) -> VerifiedSynthesis | None:
 
     if not isinstance(plan, NPCReplyPlan):
@@ -520,6 +555,7 @@ def verify_synthesis(
                         history_binding=history_binding,
                         allow_partial=False,
                         on_provider_error=on_provider_error,
+                        assess_novelty=assess_novelty,
                     )
         return None
 
@@ -641,6 +677,44 @@ JSON 객체 하나만 반환한다.
         # omit a required story claim.
         allow_partial = False
 
+    novelty_active = (
+        assess_novelty is True
+        and not claim_requirements
+        and any(
+            isinstance(turn, dict)
+            and isinstance(turn.get("previous_verified_reply"), str)
+            and bool(turn["previous_verified_reply"].strip())
+            for turn in payload.get("recent_turns", ())
+        )
+    )
+
+    if novelty_active:
+        validation_prompt += """
+
+[FOLLOWUP NOVELTY VALIDATION]
+이전 검증 대사와 현재 대사의 사실 단위를 비교하세요.
+표현, 어순, 존댓말만 달라진 것은 새로운 사실이 아닙니다.
+이전 대화 자체는 새로운 사건 사실의 근거가 될 수 없습니다.
+현재 승인 자료와 기존 사실 검증 규칙을 반드시 유지하세요.
+
+novelty 필드에 다음 중 하나를 반환하세요.
+- NEW_FACT: 현재 자료로 검증되는 새로운 관련 사실
+- RESTATEMENT: 이미 설명한 사실의 의미상 반복
+- ACKNOWLEDGED_LIMIT: 추가 설명의 한계를 자연스럽게 전달
+- NOT_COMPARABLE: 비교할 수 없는 질문 또는 답변
+
+추가 설명을 요청했고 선택된 자료에 직접 관련된 새로운
+사실이 분명한데 기존 사실만 반복한다면 질문 적합성을
+기준으로 overall을 REJECT로 판정하세요.
+
+단순 재확인 질문, 필요한 사실의 반복, 추가 근거가 없는
+상황을 반복이라는 이유만으로 거절하지 마세요.
+정보를 억지로 확장하도록 요구하지 마세요.
+
+출력 JSON 예시:
+{"segments":["SUPPORTED"],"overall":"PASS","novelty":"NEW_FACT"}
+"""
+
     serialized = json.dumps(
         payload,
         ensure_ascii=False,
@@ -671,6 +745,11 @@ JSON 객체 하나만 반환한다.
             on_provider_error(exc)
 
         return None
+
+    novelty = "UNKNOWN"
+
+    if novelty_active:
+        raw, novelty = _split_novelty_verdict(raw)
 
     if not _accepted_verdict(
         raw,
@@ -711,6 +790,7 @@ JSON 객체 하나만 반환한다.
                         history_binding=history_binding,
                         allow_partial=False,
                         on_provider_error=on_provider_error,
+                        assess_novelty=assess_novelty,
                     )
 
                     if verified is not None:
@@ -724,6 +804,9 @@ JSON 객체 하나만 반환한다.
                     )
 
         return None
+
+    if novelty_active:
+        logger.info("NPC_RESPONSE_NOVELTY=%s", novelty)
 
     logger.info("NPC_SYNTHESIS_VERDICT=PASS")
 

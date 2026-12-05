@@ -236,3 +236,300 @@ def test_validator_receives_same_signed_speech(previous_turn):
         history_binding=(state.session_id, "C02"),
         generate=validate,
     ) is not None
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "그 증거에 대해 더 설명해 주세요.",
+        "그 자료에 대해 좀 더 자세히 말해 주세요.",
+        "그 일정에 대해 더 알려 주세요.",
+        "그 기록을 자세히 설명해 주세요.",
+    ],
+)
+def test_explicit_evidence_followup(previous_turn, question):
+    result = recover(previous_turn, question=question)
+
+    assert result is not None
+    assert result.evidence_ids == ("E01",)
+    assert result.comparison_only is True
+
+
+def make_signed_bridge(previous_turn, monkeypatch):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    import crimescene.chat.npc_conversation_context as context
+
+    _, state, _, _, exchange, _ = previous_turn
+
+    bridge = replace(
+        exchange,
+        user_message="좀 더 자세히 이야기해 주세요.",
+        npc_message="TEST_BRIDGE",
+        source_ids=("K-TEST",),
+        display_text="TEST_SIGNED_BRIDGE",
+        state_revision=state.revision,
+    )
+
+    original_read = context.read_signed_display
+    original_parse = context.parse_canonical_quotes
+
+    def read(*args, **kwargs):
+        # Simulate a valid signed non-evidence continuation.
+        if args[0] == "TEST_BRIDGE":
+            if args[3] == "TEST_SIGNED_BRIDGE":
+                return "추가 설명입니다."
+            return None
+
+        return original_read(*args, **kwargs)
+
+    def parse(*args, **kwargs):
+        if args[0] == "TEST_BRIDGE":
+            return (
+                SimpleNamespace(
+                    source_id="K-TEST",
+                    quote="추가 설명입니다.",
+                ),
+            )
+
+        return original_parse(*args, **kwargs)
+
+    monkeypatch.setattr(context, "read_signed_display", read)
+    monkeypatch.setattr(context, "parse_canonical_quotes", parse)
+
+    return exchange, bridge
+
+
+def test_restores_across_verified_followup(
+    previous_turn, monkeypatch
+):
+    _, state, *_ = previous_turn
+    exchange, bridge = make_signed_bridge(
+        previous_turn, monkeypatch
+    )
+
+    before = state.model_dump()
+
+    result = recover(
+        previous_turn,
+        history=(exchange, bridge),
+    )
+
+    assert result is not None
+    assert result.evidence_ids == ("E01",)
+    assert result.comparison_only is True
+    assert result.first_presentation is False
+    assert state.model_dump() == before
+
+
+def test_followup_never_crosses_refusal(
+    previous_turn, monkeypatch
+):
+    from dataclasses import replace
+
+    exchange, bridge = make_signed_bridge(
+        previous_turn, monkeypatch
+    )
+
+    refused = replace(bridge, source_ids=())
+
+    assert recover(
+        previous_turn,
+        history=(exchange, refused),
+    ) is None
+
+
+def test_followup_never_crosses_new_topic(
+    previous_turn, monkeypatch
+):
+    from dataclasses import replace
+
+    exchange, bridge = make_signed_bridge(
+        previous_turn, monkeypatch
+    )
+
+    unrelated = replace(
+        bridge,
+        user_message="직업이 무엇인가요?",
+    )
+
+    assert recover(
+        previous_turn,
+        history=(exchange, unrelated),
+    ) is None
+
+
+def test_followup_never_crosses_tampered_bridge(
+    previous_turn, monkeypatch
+):
+    from dataclasses import replace
+
+    exchange, bridge = make_signed_bridge(
+        previous_turn, monkeypatch
+    )
+
+    tampered = replace(
+        bridge,
+        display_text="TAMPERED",
+    )
+
+    assert recover(
+        previous_turn,
+        history=(exchange, tampered),
+    ) is None
+
+
+def test_followup_scan_is_bounded(
+    previous_turn, monkeypatch
+):
+    exchange, bridge = make_signed_bridge(
+        previous_turn, monkeypatch
+    )
+
+    assert recover(
+        previous_turn,
+        history=(exchange, bridge, bridge, bridge),
+    ) is not None
+
+    assert recover(
+        previous_turn,
+        history=(exchange, bridge, bridge, bridge, bridge),
+    ) is None
+
+
+def build_novelty_candidate(previous_turn):
+    plan, _, _, _, _, speech = previous_turn
+
+    return propose_synthesis(
+        plan,
+        generate=lambda *args, **kwargs: json.dumps({
+            "text": speech,
+            "citations": [
+                ref
+                for ref, item in _character_source_options(plan).items()
+                if item["source_id"] == DOC_ID
+            ],
+        }, ensure_ascii=False),
+    )
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "NEW_FACT",
+        "RESTATEMENT",
+        "ACKNOWLEDGED_LIMIT",
+        "NOT_COMPARABLE",
+    ],
+)
+def test_novelty_verdict_with_signed_history(
+    previous_turn, label, caplog
+):
+    import logging
+    from unittest.mock import Mock
+
+    plan, state, _, _, exchange, _ = previous_turn
+    candidate = build_novelty_candidate(previous_turn)
+
+    caplog.set_level(logging.INFO)
+
+    validator = Mock(return_value=json.dumps({
+        "segments": ["SUPPORTED"],
+        "overall": "PASS",
+        "novelty": label,
+    }))
+
+    result = verify_synthesis(
+        plan,
+        candidate,
+        history=(exchange,),
+        current_revision=state.revision,
+        history_binding=(state.session_id, "C02"),
+        assess_novelty=True,
+        generate=validator,
+    )
+
+    assert result is not None
+    validator.assert_called_once()
+    assert "FOLLOWUP NOVELTY VALIDATION" in (
+        validator.call_args.kwargs["system_prompt"]
+    )
+    assert f"NPC_RESPONSE_NOVELTY={label}" in caplog.text
+
+
+@pytest.mark.parametrize("label", ["INVALID", 123, None])
+def test_invalid_novelty_verdict_rejected(
+    previous_turn, label
+):
+    plan, state, _, _, exchange, _ = previous_turn
+    candidate = build_novelty_candidate(previous_turn)
+
+    assert verify_synthesis(
+        plan,
+        candidate,
+        history=(exchange,),
+        current_revision=state.revision,
+        history_binding=(state.session_id, "C02"),
+        assess_novelty=True,
+        generate=lambda *a, **k: json.dumps({
+            "segments": ["SUPPORTED"],
+            "overall": "PASS",
+            "novelty": label,
+        }),
+    ) is None
+
+
+def test_novelty_never_overrides_grounding(previous_turn):
+    plan, state, _, _, exchange, _ = previous_turn
+    candidate = build_novelty_candidate(previous_turn)
+
+    assert verify_synthesis(
+        plan,
+        candidate,
+        history=(exchange,),
+        current_revision=state.revision,
+        history_binding=(state.session_id, "C02"),
+        assess_novelty=True,
+        generate=lambda *a, **k: json.dumps({
+            "segments": ["REJECTED"],
+            "overall": "REJECT",
+            "novelty": "NEW_FACT",
+        }),
+    ) is None
+
+
+def test_novelty_requires_verified_history(previous_turn):
+    plan, state, *_ = previous_turn
+    candidate = build_novelty_candidate(previous_turn)
+
+    def validate(*args, **kwargs):
+        assert "FOLLOWUP NOVELTY VALIDATION" not in (
+            kwargs["system_prompt"]
+        )
+        return '{"segments":["SUPPORTED"],"overall":"PASS"}'
+
+    assert verify_synthesis(
+        plan,
+        candidate,
+        history=(),
+        current_revision=state.revision,
+        assess_novelty=True,
+        generate=validate,
+    ) is not None
+
+
+def test_legacy_verdict_remains_compatible(previous_turn):
+    plan, state, _, _, exchange, _ = previous_turn
+    candidate = build_novelty_candidate(previous_turn)
+
+    assert verify_synthesis(
+        plan,
+        candidate,
+        history=(exchange,),
+        current_revision=state.revision,
+        history_binding=(state.session_id, "C02"),
+        assess_novelty=True,
+        generate=lambda *a, **k: (
+            '{"segments":["SUPPORTED"],"overall":"PASS"}'
+        ),
+    ) is not None

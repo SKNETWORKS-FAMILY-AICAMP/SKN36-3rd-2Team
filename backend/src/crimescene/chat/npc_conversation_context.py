@@ -1,6 +1,7 @@
 """Restore verified evidence discussion without granting access."""
 
 import logging
+import re
 
 from crimescene.chat.npc_evidence_dialogue import (
     EvidenceDialogueContext,
@@ -29,6 +30,36 @@ from crimescene.scenario.schemas.game_state import (
 logger = logging.getLogger(__name__)
 
 
+MAX_EVIDENCE_CONTEXT_TURNS = 4
+
+EVIDENCE_REFERENCE_FOLLOWUP = re.compile(
+    r"(?:그|이|방금\s*말씀하신|앞서\s*말씀하신)\s*"
+    r"(?:증거|자료|일정|기록|문서)(?:에\s*대해(?:서)?|을|를|은|는)?\s*"
+    r"(?:(?:좀|조금)\s*)?(?:더\s*)?(?:자세히\s*)?"
+    r"(?:설명해|말해|이야기해|알려)\s*주세요[.!?~]*"
+)
+
+
+def is_evidence_followup(question: str) -> bool:
+    if not isinstance(question, str):
+        return False
+
+    question = question.strip()
+
+    if (
+        not question
+        or len(question) > 120
+        or protected_request(question)
+        or not history_question_allowed(question)
+    ):
+        return False
+
+    return bool(
+        GENERIC_ELABORATION_PATTERN.fullmatch(question)
+        or EVIDENCE_REFERENCE_FOLLOWUP.fullmatch(question)
+    )
+
+
 def restore_evidence_followup(
     question,
     *,
@@ -38,14 +69,10 @@ def restore_evidence_followup(
     documents,
     evaluator,
 ):
-    """Use the immediate signed turn as a retrieval anchor."""
+    """Restore a bounded chain of verified evidence follow-ups."""
 
     if (
-        not isinstance(question, str)
-        or protected_request(question)
-        or not GENERIC_ELABORATION_PATTERN.fullmatch(
-            question.strip()
-        )
+        not is_evidence_followup(question)
         or not history
         or state.content_version != "case001_1120"
         or state.phase != GamePhase.INVESTIGATION
@@ -54,56 +81,82 @@ def restore_evidence_followup(
     ):
         return None
 
-    previous = history[-1]
+    documents = tuple(documents)
+    skipped = 0
 
-    if (
-        type(previous.state_revision) is not int
-        or not 0 <= previous.state_revision <= state.revision
-        or not previous.source_ids
-        or not history_question_allowed(previous.user_message)
+    for previous in reversed(
+        history[-MAX_EVIDENCE_CONTEXT_TURNS:]
     ):
-        return None
+        if (
+            type(previous.state_revision) is not int
+            or not 0 <= previous.state_revision <= state.revision
+            or not previous.source_ids
+            or not history_question_allowed(previous.user_message)
+        ):
+            return None
 
-    # The previous reply must belong to this exact NPC,
-    # game session, revision and question.
-    speech = read_signed_display(
-        previous.npc_message,
-        previous.source_ids,
-        character_id,
-        previous.display_text,
-        binding=(
-            state.session_id,
-            previous.state_revision,
-            previous.user_message.strip(),
-        ),
-    )
+        # Do not search across revision boundaries after a bridge.
+        if skipped and previous.state_revision != state.revision:
+            return None
 
-    if speech is None:
-        return None
+        speech = read_signed_display(
+            previous.npc_message,
+            previous.source_ids,
+            character_id,
+            previous.display_text,
+            binding=(
+                state.session_id,
+                previous.state_revision,
+                previous.user_message.strip(),
+            ),
+        )
 
-    quotes = parse_canonical_quotes(
-        previous.npc_message,
-        previous.source_ids,
-    )
+        if speech is None:
+            return None
 
-    if not quotes:
-        return None
+        quotes = parse_canonical_quotes(
+            previous.npc_message,
+            previous.source_ids,
+        )
 
-    referenced = {
-        quote.source_id for quote in quotes
-    }
+        if not quotes:
+            return None
 
-    selected_documents = [
-        document
-        for document in documents
-        if document.doc_id in referenced
-        and document.case_id == state.case_id
-        and document.content_version == state.content_version
-        and document.family == "evidence"
-        and document.access_scope == "collected_evidence"
-    ]
+        referenced = {
+            quote.source_id for quote in quotes
+        }
 
-    if not selected_documents:
+        selected_documents = [
+            document
+            for document in documents
+            if document.doc_id in referenced
+            and document.case_id == state.case_id
+            and document.content_version == state.content_version
+            and document.family == "evidence"
+            and document.access_scope == "collected_evidence"
+        ]
+
+        if selected_documents:
+            break
+
+        # Never bypass an evidence reference that failed selection.
+        if any(
+            document.doc_id in referenced
+            and document.family == "evidence"
+            for document in documents
+        ):
+            return None
+
+        # Only bridge a signed continuation of the same topic.
+        if (
+            previous.state_revision != state.revision
+            or not is_evidence_followup(previous.user_message)
+        ):
+            return None
+
+        skipped += 1
+
+    else:
         return None
 
     evidence_ids = {
@@ -180,9 +233,10 @@ def restore_evidence_followup(
         return None
 
     logger.warning(
-        "NPC_EVIDENCE_FOLLOWUP_RESTORED npc=%s count=%d",
+        "NPC_EVIDENCE_FOLLOWUP_RESTORED npc=%s count=%d depth=%d",
         character_id,
         len(ids),
+        skipped + 1,
     )
 
     return comparison

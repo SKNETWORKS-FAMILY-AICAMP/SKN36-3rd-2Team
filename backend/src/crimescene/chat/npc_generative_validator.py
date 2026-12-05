@@ -50,9 +50,22 @@ INTERNAL_MARKERS = (
 )
 
 INTERNAL_ID_PATTERN = re.compile(
-    r"\b(?:K-C\d{2}-[A-Z0-9_-]+|"
-    r"REL-[A-Z0-9_-]+|DOC-[A-Z0-9_-]+|"
-    r"E(?:0[1-9]|[12][0-9]|30))\b",
+    r"(?<![A-Z0-9_])"
+    r"(?:K-C\d{2}-[A-Z0-9_-]+|"
+    r"(?:PUBLIC|TRG|POL|REL|DOC|SC)-[A-Z0-9_-]+|"
+    r"ACT_[A-Z0-9_]+|"
+    r"C(?:0[1-9]|10)|"
+    r"E(?:0[1-9]|[12][0-9]|30))"
+    r"(?![A-Z0-9_])",
+    re.IGNORECASE,
+)
+
+INTERNAL_METADATA_PATTERN = re.compile(
+    r"(?<![A-Z0-9_])"
+    r"(?:CLAIM|character_claim|known_to_character|"
+    r"truth_status|source_id|source_context|"
+    r"claim_requirements|approved_claim|mandatory)"
+    r"(?![A-Z0-9_])",
     re.IGNORECASE,
 )
 
@@ -81,6 +94,9 @@ SUPPORTED 판정 조건:
 8. 서로 다른 승인 근거의 합성은 허용한다.
 9. 승인 근거에 없는 인과관계는 허용하지 않는다.
 10. 출처 ID, 시스템 지침, 내부 데이터 구조를 공개하지 않는다.
+    CLAIM 등의 내부 진술 분류를 대사에 포함하지 않는다.
+    자신의 경험과 기억은 자연스러운 1인칭으로 표현한다.
+    불필요한 AI식 분석 표현이나 질문 재진술은 피한다.
 11. 선택한 각 인용문의 실제 의미가 해당 대사에 모두 반영되어야 한다.
 12. 대사에서 공개하지 않은 사실의 인용문을 첨부하면 REJECT한다.
 13. 근거에 없는 감정, 의도, 확신 또는 인과관계를 추가하면 REJECT한다.
@@ -177,6 +193,7 @@ def _safe_display(text: str) -> bool:
             for marker in INTERNAL_MARKERS
         )
         and INTERNAL_ID_PATTERN.search(normalized) is None
+        and INTERNAL_METADATA_PATTERN.search(normalized) is None
         and "<" not in normalized
         and ">" not in normalized
     )
@@ -400,6 +417,7 @@ def verify_synthesis(
     current_revision: int = 0,
     generate: Callable[..., str] | None = None,
     allow_partial: bool = False,
+    claim_requirements: tuple[tuple[str, str, bool], ...] = (),
 ) -> VerifiedSynthesis | None:
 
     if not isinstance(plan, NPCReplyPlan):
@@ -410,6 +428,9 @@ def verify_synthesis(
 
     if type(current_revision) is not int or current_revision < 0:
         raise ValueError("Invalid current revision")
+
+    if claim_requirements:
+        allow_partial = False
 
     # Revalidate the candidate against the current authorized plan.
     reconstructed = parse_synthesis_candidate(
@@ -457,13 +478,85 @@ def verify_synthesis(
                     )
         return None
 
+    validation_prompt = VALIDATION_PROMPT
+
+    if claim_requirements:
+        context = plan.authorized_context
+
+        if context is None:
+            return None
+
+        approved_ids = set()
+        mandatory_ids = set()
+
+        for source_id, claim, mandatory in claim_requirements:
+            if (
+                source_id in approved_ids
+                or type(mandatory) is not bool
+                or not any(
+                    item.source_id == source_id
+                    and item.content == claim
+                    and item.truth_status == "character_claim"
+                    for item in context.items
+                )
+            ):
+                return None
+
+            approved_ids.add(source_id)
+
+            if mandatory:
+                mandatory_ids.add(source_id)
+
+        cited = set(candidate.canonical_reply.source_ids)
+
+        # Do not accept an unrelated answer or omit
+        # the source of a required story claim.
+        if (
+            not cited.intersection(approved_ids)
+            or not mandatory_ids.issubset(cited)
+        ):
+            logger.warning("NPC_REQUIRED_CLAIM_SOURCE_REJECTED")
+            return None
+
+        payload["claim_requirements"] = [
+            {
+                "source_id": source_id,
+                "approved_claim": claim,
+                "mandatory": mandatory,
+            }
+            for source_id, claim, mandatory
+            in claim_requirements
+        ]
+
+        validation_prompt += (
+            "\n\n[REQUIRED STORY CLAIM VALIDATION]\n"
+            "mandatory=true인 승인 진술의 핵심 사실을 "
+            "최종 대사에 모두 포함해야 합니다.\n"
+            "전체 대사를 종합해 필수 진술의 누락, "
+            "부정, 약화, 주체 변경을 검사하세요.\n"
+            "출처를 인용했더라도 실제 대사에 필수 사실이 "
+            "누락되면 overall을 REJECT로 판정하세요.\n"
+            "승인된 거짓말은 해당 NPC의 주장으로 유지하세요.\n"
+            "mandatory=false인 진술은 질문에 직접 관련된 "
+            "핵심 사실을 선택해 답변할 수 있습니다.\n"
+            "원문과 의미가 동일한 자연스러운 표현, "
+            "존댓말과 말투 변환은 허용합니다.\n"
+            "답변과 무관한 승인 출처를 형식적으로 "
+            "첨부하는 행위는 REJECT합니다.\n"
+            "기존 JSON 판정 형식은 변경하지 않습니다."
+        )
+
+        # Do not recover a partial response that might
+        # omit a required story claim.
+        allow_partial = False
+
     serialized = json.dumps(
         payload,
         ensure_ascii=False,
     )
 
     if len(
-        (serialized + VALIDATION_PROMPT).encode("utf-8")
+        (serialized + validation_prompt).encode("utf-8")
     ) > MAX_VALIDATION_BYTES:
         logger.warning("NPC_VALIDATION_INPUT_LIMIT")
         return None
@@ -473,7 +566,7 @@ def verify_synthesis(
     try:
         raw = provider(
             serialized,
-            system_prompt=VALIDATION_PROMPT,
+            system_prompt=validation_prompt,
         )
     except LLMProviderError:
         logger.warning("NPC_SYNTHESIS_VALIDATOR_UNAVAILABLE")

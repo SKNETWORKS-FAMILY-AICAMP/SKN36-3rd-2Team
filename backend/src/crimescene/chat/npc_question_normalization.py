@@ -7,7 +7,7 @@ from crimescene.chat.npc_input_security import history_question_allowed
 _RELATION = re.compile(
     r"(?:신기범(?:\s*씨)?|기범|피해자)\s*(?:과|와|이랑|랑|하고)\s*"
     r"(?:무슨|어떤)\s*(?:사이|관계)"
-    r"(?:야|였어|예요|인가요|였나요|였어요|입니까)?[?!.~]*"
+    r"(?:야|였어|예요|인가요|였나요|였어요|입니까|였습니까|이죠|였죠)?[?!.~]*"
 )
 RELATION_QUESTION = "신기범과 어떤 관계였나요?"
 
@@ -28,11 +28,24 @@ _TEMPORAL = re.compile(
 )
 
 _ALIBI = re.compile(
-    r"(?:그날(?:\s*밤)?|사건\s*당일(?:\s*밤)?|당시)\s*"
-    r"어디(?:에)?\s*(?:있었어|있었어요|있었나요|있었습니까|계셨나요|계셨어요)?"
+    r"(?:그날(?:\s*밤)?|사건\s*당일(?:\s*밤)?|사망한\s*날(?:\s*밤)?|당시)\s*"
+    r"어디(?:에)?\s*(?:있었어|있었어요|있었나요|있었습니까|계셨나요|계셨어요|계셨죠|계셨습니까|있었죠)?"
     r"[?!.~]*"
 )
 ALIBI_QUESTION = "그날 어디에 있었나요?"
+
+# 행동을 묻는 질문은 장소 질문으로 바꾸지 않는다.
+_ALIBI_ACTIVITY = re.compile(
+    r"(?:그날(?:\s*밤)?|사건\s*당일(?:\s*밤)?|"
+    r"사망한\s*날(?:\s*밤)?|당시)\s*"
+    r"(?:뭐|뭘|무엇을)\s*"
+    r"(?:했어|했어요|했나요|했죠|했습니까|"
+    r"하셨나요|하셨죠|하셨어요|하셨습니까|"
+    r"하고\s*(?:있었어|있었어요|있었나요|있었죠|"
+    r"계셨나요|계셨죠|계셨어요|계셨습니까))"
+    r"[?!.~]*"
+)
+ALIBI_ACTIVITY_QUESTION = "그날 무엇을 했나요?"
 
 
 def normalize_npc_question(question: str) -> str:
@@ -40,6 +53,8 @@ def normalize_npc_question(question: str) -> str:
     if not history_question_allowed(question):
         return question
     text = " ".join(question.split())
+    if _ALIBI_ACTIVITY.fullmatch(text):
+        return ALIBI_ACTIVITY_QUESTION
     if _ALIBI.fullmatch(text):
         return ALIBI_QUESTION
     if _RELATION.fullmatch(text):

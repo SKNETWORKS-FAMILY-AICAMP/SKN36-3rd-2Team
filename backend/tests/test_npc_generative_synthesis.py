@@ -464,3 +464,73 @@ def test_partial_answer_survives_other_segment_unsupported_time(plan):
     assert result.display_text == proposal["segments"][0]["text"]
     assert result.canonical_reply.source_ids == ("K-C01-01",)
     provider.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "CLAIM 유형의 진술입니다.",
+        "CLAIM은 제 진술입니다.",
+        "character_claim으로 분류됩니다.",
+        "known_to_character 정보입니다.",
+        "truth_status에 기록되어 있습니다.",
+        "source_context를 확인하세요.",
+        "claim_requirements에 해당합니다.",
+        "E01을 확인해 주세요.",
+        "E04는 제가 가지고 있습니다.",
+        "C01은 행사장에 있었습니다.",
+        "TRG-1120-014를 확인하세요.",
+        "PUBLIC-TRG-1120-014-E01입니다.",
+        "POL-C01-01을 확인하세요.",
+        "ACT_SECURITY_VERIFIED 상태입니다.",
+    ],
+)
+def test_issue364_internal_metadata_blocked(
+    plan,
+    proposal,
+    text,
+):
+    from crimescene.chat.npc_generative_validator import (
+        verify_synthesis,
+    )
+
+    proposal["segments"][0]["text"] = text
+
+    candidate = parse_synthesis_candidate(
+        json.dumps(proposal, ensure_ascii=False),
+        plan,
+    )
+
+    assert candidate is not None
+
+    validator = Mock(
+        return_value=(
+            '{"segments":["SUPPORTED"],"overall":"PASS"}'
+        )
+    )
+
+    assert verify_synthesis(
+        plan,
+        candidate,
+        generate=validator,
+    ) is None
+
+    validator.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "CCTV 기록을 확인해 보겠습니다.",
+        "저는 행사장에 있었습니다.",
+        "제 기억으로는 저녁에 도착했습니다.",
+        "제가 맡은 일은 시설 점검이었습니다.",
+        "면담이 있었던 것은 맞습니다.",
+    ],
+)
+def test_issue364_natural_display_allowed(text):
+    from crimescene.chat.npc_generative_validator import (
+        _safe_display,
+    )
+
+    assert _safe_display(text)

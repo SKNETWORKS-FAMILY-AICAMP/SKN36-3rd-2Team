@@ -536,7 +536,10 @@ def prepare_npc_chat_rag(
             resources.approved_responses, state, character_id, topics,
         )
         reply_plan = bind_approved_responses(
-            reply_plan, responses, question=question, system_prompt=system_prompt,
+            reply_plan, responses,
+            question=question,
+            system_prompt=system_prompt,
+            evidence_dialogue=evidence_dialogue,
         )
 
     # --------------------------------------------------------

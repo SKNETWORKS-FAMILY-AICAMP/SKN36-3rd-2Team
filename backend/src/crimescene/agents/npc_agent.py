@@ -259,6 +259,18 @@ class NPCAgent:
                 policies=self._policies,
                 npc_cards=self._resources.npc_cards,
                 evidence_rules=self._resources.evidence_rules,
+                **(
+                    {
+                        "presentation_stage_rules":
+                            self._presentation_stage_rules,
+                    }
+                    if (
+                        context.content_version == "case001_1120"
+                        and evidence_id == "E01"
+                        and self._presentation_stage_rules
+                    )
+                    else {}
+                ),
             )
 
             try:

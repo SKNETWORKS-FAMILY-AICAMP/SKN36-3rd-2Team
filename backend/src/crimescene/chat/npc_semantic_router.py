@@ -495,6 +495,15 @@ def classify_semantic_route(
         ALIBI_ACTIVITY_QUESTION,
         ALIBI_QUESTION,
     )
+    if fast_path_enabled() and history_question_allowed(question):
+        from crimescene.chat.npc_question_normalization import (
+            is_occupation_question,
+        )
+
+        if is_occupation_question(question):
+            logger.info("NPC_PROFILE_FAST_PATH=OCCUPATION")
+            return SemanticRoute.IDENTITY
+
     if normalized in {ALIBI_QUESTION, ALIBI_ACTIVITY_QUESTION}:
         return SemanticRoute.INVESTIGATION
     if normalized == "신기범과 어떤 관계였나요?":

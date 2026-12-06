@@ -22,6 +22,9 @@ export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; 
   const [order, setOrder] = useState<Order>('found')
   const [query, setQuery] = useState('')
   const [onlyMarked, setOnlyMarked] = useState(false)
+  // 챕터별 보기. 항목에 실제로 있는 챕터만 버튼으로 보여 준다
+  const [chapter, setChapter] = useState('all')
+  const chapters = [...new Set(items.map((i) => i.chapterId).filter((c): c is string => !!c))].sort()
   const marks = useNoteStore((s) => s.marks)
   const toggleMark = useNoteStore((s) => s.toggleMark)
   // 항목 아래에 펼친 근거 증거(한 번에 하나). 값은 「항목ID:증거ID」
@@ -36,6 +39,7 @@ export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; 
   }
   const q = query.trim().toLowerCase()
   const filtered = items.filter((item) =>
+    (chapter === 'all' || item.chapterId === chapter) &&
     (!onlyMarked || marks.includes(item.id)) &&
     (!q || [item.title, item.description, item.timeLabel].some((t) => t?.toLowerCase().includes(q))))
   const shown = order === 'time' ? [...filtered].sort(byTime) : filtered
@@ -53,6 +57,11 @@ export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; 
         {canMark && (
           <button type="button" aria-pressed={onlyMarked} onClick={() => setOnlyMarked(!onlyMarked)}>표시한 것만</button>
         )}
+        {chapters.length > 1 && ['all', ...chapters].map((c) => (
+          <button key={c} type="button" aria-pressed={chapter === c} onClick={() => setChapter(c)}>
+            {c === 'all' ? '전체' : c}
+          </button>
+        ))}
         <input
           type="search"
           className={styles.filterInput}

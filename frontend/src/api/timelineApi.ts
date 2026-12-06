@@ -15,6 +15,8 @@ export interface TimelineItem {
   discoveredRevision: number
   /** 이 항목의 근거 증거 ID. 서버가 플레이어가 확보한 것만 준다 */
   sourceIds?: string[]
+  /** 이 항목을 알게 된 챕터 */
+  chapterId?: string | null
 }
 
 export interface Timeline {

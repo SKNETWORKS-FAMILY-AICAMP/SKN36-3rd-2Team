@@ -21,9 +21,16 @@ import { api } from '../../api/client'
 import { ApiHttpError, SERVER_PRESENT_MAX } from '../../api/httpApi'
 import { inspectLegacyEvidence, investigateWithNpc, listLegacyEvidence, progressErrorText } from '../../api/progressApi'
 import { NPC_ACTIONS } from '../../data/npcActions'
+import { evidencePhoto } from '../../data/evidenceImages'
 
 import type { AvailableEvidence, Message } from '../../api/types'
 import styles from './Chat.module.css'
+/** 제시할 증거 칸의 작은 사진. 못 불러오면 숨긴다 */
+function ChipThumb({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return null
+  return <img className={styles.chipThumb} src={src} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
+}
 
 const EMPTY: never[] = []
 // 타이핑 효과를 이미 보여 준 답변 (다른 인물에게 갔다 돌아와도 다시 재생하지 않음)
@@ -267,7 +274,7 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
         behavior: 'smooth',
       })
     }
-  }, [messages.length, typing])
+}, [messages.length, typing, error])
 
   // ============================================================
   // 확보 가능한 증거 조회
@@ -749,12 +756,20 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
             {draft.length > 0 && (
               <div className={styles.picked} data-tutorial="interview-picked">
                 <FileSearch size={14} />
-                {draft.map((id) => (
-                  <span key={id} className={styles.chip}>
-                    {label(id)}
-                    <button type="button" onClick={() => removeDraft(id)} aria-label={`${label(id)} 빼기`}><X size={12} /></button>
-                  </span>
-                ))}
+                {draft.map((id, n) => {
+                  const photo = evidencePhoto(session?.sessionId, id, evidence[id]?.hasPrivatePhoto)
+                  return (
+                    <span key={id} className={styles.chip}>
+                      <i className={styles.chipNo}>{n + 1}</i>
+                      {photo && <ChipThumb key={photo.thumb} src={photo.thumb} />}
+                      <button type="button" className={styles.chipName} onClick={() => setPickOpen(true)} title="눌러서 증거 바꾸기">{label(id)}</button>
+                      <button type="button" onClick={() => removeDraft(id)} aria-label={`${label(id)} 빼기`}><X size={12} /></button>
+                    </span>
+                  )
+                })}
+                {draft.length < MAX_DRAFT && (
+                  <button type="button" className={styles.chipAdd} onClick={() => setPickOpen(true)}>＋ {draft.length + 1}번 증거 고르기</button>
+                )}
                 <span>{overServer ? '두 증거 함께 제시는 서버 준비 중입니다. 하나를 빼 주세요.' : '질문을 함께 적거나 그대로 보내세요.'}</span>
               </div>
             )}

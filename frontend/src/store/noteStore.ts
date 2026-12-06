@@ -45,6 +45,7 @@ const WIDTH_KEY = 'serin-notes-width'
 const DOCKED_WIDTH_KEY = 'serin-play-notes-width'
 export const NOTE_MIN_W = 320
 export const NOTE_DEFAULT_W = 560
+export const NOTE_DOCKED_DEFAULT_W = 380
 export const clampWidth = (w: number) => {
   const vw = window.innerWidth
   const max = vw <= 700 ? vw : Math.max(NOTE_MIN_W, vw - 80) // 좁은 화면은 화면 전체까지 허용
@@ -63,7 +64,7 @@ function loadDockedWidth(): number {
     const v = Number(localStorage.getItem(DOCKED_WIDTH_KEY))
     if (Number.isFinite(v) && v > 0) return Math.max(NOTE_MIN_W, Math.round(v))
   } catch { /* ignore */ }
-  return NOTE_DEFAULT_W
+  return NOTE_DOCKED_DEFAULT_W
 }
 
 interface NoteStore {

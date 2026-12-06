@@ -17,3 +17,9 @@
   .docked { height: max(420px, 70dvh); border-left: 0; border-top: 1px solid var(--brass-700); }
   .docked .grip { display: none; }
 }
+
+/* 공용 우측 패널 안에서는 실제 부모 높이를 사용합니다. */
+.docked { height: 100%; min-height: 0; border-top: 0; }
+.docked header { padding: 8px 12px; }
+.docked > div:not(.grip) { overflow: hidden; }
+@media (min-width: 1024px) { .docked .grip { display: block; left: 0; } }

@@ -106,20 +106,32 @@ def build_case001_recipients(
 
             recipients[evidence_id].add(npc_id)
 
-    # Only the reviewed C01 single-E01 stage contract can
-    # supplement recipient authorization in this release.
+    # Explicit reviewed stage contracts may supplement recipients.
+    # This does not authorize evidence acquisition or private cards.
+    from crimescene.chat.npc_approved_responses import (
+        FIXED_EVIDENCE_CONTRACTS,
+    )
+
     for rule in presentation_stage_rules:
         if not isinstance(rule, PresentationStageRule):
             raise TypeError("Approved stage rule required")
 
+        contract = FIXED_EVIDENCE_CONTRACTS.get(rule.source_id)
+
+        if contract is None:
+            continue
+
+        npc, eid, stage, _, _, _ = contract
+        required = frozenset(eid.split("+"))
+
         if (
-            rule.source_id == "TRG-1120-014"
-            and rule.character_id == "C01"
-            and rule.target_stage == 2
-            and rule.evidence_ids == frozenset({"E01"})
-            and "E01" in evidence_rules
+            rule.character_id == npc
+            and rule.target_stage == stage
+            and rule.evidence_ids == required
+            and required.issubset(evidence_rules)
         ):
-            recipients["E01"].add("C01")
+            for evidence_id in required:
+                recipients[evidence_id].add(npc)
 
     # The published acquisition policy is independent of NPC knowledge.
     # Authorize only the reviewed legacy E04 presentation dependency.
@@ -292,7 +304,6 @@ def run_case001_npc_dialogue(
             {"presentation_stage_rules": presentation_stage_rules}
             if (
                 state.content_version == "case001_1120"
-                and presented_evidence_id == "E01"
                 and presentation_stage_rules
             )
             else {}
@@ -434,6 +445,23 @@ def run_case001_npc_dialogue(
                     "revision": event.state.revision + 1,
                 }
             )
+
+    # Comparison requests return earlier and cannot create
+    # acknowledgement flags. Persist with the grounded turn.
+    if presented_evidence_id == "E01" and not presented_evidence_ids:
+        from crimescene.chat.npc_approved_responses import (
+            record_e01_acknowledgement,
+        )
+
+        next_state = record_e01_acknowledgement(
+            next_state,
+            character_id=active_npc,
+            presented_evidence_id=presented_evidence_id,
+            reply=turn.reply,
+            responses=getattr(
+                resources, "approved_responses", ()
+            ),
+        )
 
     return Case001DialogueResult(
         turn=turn,

@@ -128,6 +128,7 @@ def test_registered_release_rejects_unbound_manifest(manifest, version):
 
 def test_exact_release_checksums():
     assert runtime.RELEASE_MANIFEST_CHECKSUMS == {
+        "v0.21.0": "f93e2da4518cfc428a1ca89ab135dcec9c2f4fea0553684eb83ca8dc40df8573",
         "v0.20.0": "000557b8afaf1e2bc77d1713a444d00beb1faa773d198383aa4b0f2848e64ff1",
         "v0.15.0": (
             "dfc2e83129875cf643d89b67d0f99398b"

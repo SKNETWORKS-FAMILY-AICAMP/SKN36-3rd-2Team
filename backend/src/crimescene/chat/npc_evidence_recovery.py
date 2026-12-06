@@ -21,6 +21,23 @@ from crimescene.chat.npc_shared_evidence import build_shared_evidence_items
 from crimescene.chat.npc_verified_quotes import parse_canonical_quotes
 
 
+# Compatibility only. Release authorization remains
+# the responsibility of the verified release loader.
+SCHEDULE_RECOVERY_RELEASES = frozenset({
+    "v0.20.0",
+    "v0.21.0",
+})
+
+
+def supports_schedule_recovery(resources) -> bool:
+    version = getattr(resources, "release_version", None)
+
+    return (
+        isinstance(version, str)
+        and version in SCHEDULE_RECOVERY_RELEASES
+    )
+
+
 def _schedule_items(state, character_id, context, resources):
     documents = tuple(resources.documents)
     relevant = [d for d in documents if d.source_evidence_ids == ["E01"]]
@@ -75,7 +92,7 @@ def restore_presented_schedule(
     """An anchor is provenance, not an authorization or a topic selector."""
     if (
         not long_term_memory_enabled()
-        or getattr(resources, "release_version", None) != "v0.20.0"
+        or not supports_schedule_recovery(resources)
         or getattr(resources, "content_version", None) != state.content_version
         or not isinstance(anchor, PresentationAnchor)
         or anchor.session_id != state.session_id
@@ -184,7 +201,7 @@ def schedule_fallback(plan, base, *, state, character_id, comparison, resources)
         or comparison is None
         or character_id != "C01"
         or comparison.evidence_ids != ("E01",)
-        or getattr(resources, "release_version", None) != "v0.20.0"
+        or not supports_schedule_recovery(resources)
     ):
         return base
     items = _schedule_items(state, character_id, comparison, resources)

@@ -66,8 +66,8 @@ QUESTIONS = (
 )
 
 
-@pytest.fixture
-def recovery(setup, issue364_schedule_release, monkeypatch):
+@pytest.fixture(params=["v0.20.0", "v0.21.0"])
+def recovery(setup, issue364_schedule_release, monkeypatch, request):
     _, state, _, document, evaluator = setup
     manifest, root = issue364_schedule_release
     local = os.getenv("CASE001_RECOVERY_SOURCE_ROOT")
@@ -141,7 +141,7 @@ def recovery(setup, issue364_schedule_release, monkeypatch):
     )
     resources = SimpleNamespace(
         content_version=state.content_version,
-        release_version="v0.20.0",
+        release_version=request.param,
         documents=(document,),
         evaluator=evaluator,
         approved_responses=responses,

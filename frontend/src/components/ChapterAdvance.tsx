@@ -7,7 +7,7 @@ import styles from './ChapterAdvance.module.css'
 
 const BRANCH = ['CH02', 'CH03']
 const DESC: Record<string, string> = {
-  CH02: '2016년 기록 조사 · 먼저 진행 권장',
+  CH02: '2016년 기록 조사',
   CH03: '2026년 사건 밤 조사',
   CH04: '최종 추리',
 }
@@ -90,7 +90,7 @@ export default function ChapterAdvance() {
           {options.map(({ code, revisit }) => (
             <button key={code} type="button" disabled={busy} onClick={() => void go(code)}>
               {titles[code] && titles[code] !== code ? `${code} · ${titles[code]}` : code}
-              {DESC[code] && <small>{DESC[code]}</small>}
+              {DESC[code] && <small>{DESC[code]}{code === 'CH02' && !revisit ? ' · 먼저 진행 권장' : ''}</small>}
               {revisit && <small>다시 조사</small>}
             </button>
           ))}

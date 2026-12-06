@@ -185,6 +185,12 @@ li:nth-child(even) .polaroid { transform: rotate(1.4deg); }
 /* 제시할 증거 칩(최대 2개) */
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; color: var(--brass-400); font-weight: 600; background: rgba(198,164,115,.12); border: 1px solid var(--brass-700); border-radius: 12px; }
 .picked .chip button { margin-left: 0; }
+.picked .chip { flex-wrap: nowrap; }
+.chipNo { display: grid; place-items: center; width: 16px; height: 16px; font-style: normal; font-size: 11px; font-weight: 700; color: var(--ink-900); background: var(--brass-400); border-radius: 50%; }
+.chipThumb { width: 24px; height: 16px; object-fit: cover; border-radius: 2px; border: 1px solid var(--brass-700); }
+.picked .chip .chipName { color: inherit; font: inherit; font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; }
+.picked .chipAdd { margin-left: 0; padding: 2px 8px; font: inherit; font-size: 12px; color: var(--paper-300); background: none; border: 1px dashed var(--paper-400); border-radius: 12px; cursor: pointer; }
+.picked .chipAdd:hover { color: var(--brass-400); border-color: var(--brass-400); }
 .picked > span:last-child { margin-left: 4px; }
 .sendPresent { width: auto; padding: 0 12px; display: flex; gap: 6px; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; }
 /* 증거 고르기 창: 고른 순서 번호, 2개 찬 뒤 나머지는 흐리게 */

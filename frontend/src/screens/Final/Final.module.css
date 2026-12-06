@@ -213,3 +213,31 @@
 .endingArt { margin: 18px 0 8px; display: grid; justify-items: center; gap: 12px; }
 .endingArt img { width: 100%; max-height: 52vh; object-fit: contain; box-shadow: var(--shadow-deep); }
 .endingArt :global(.btn) { margin-top: 0; }
+
+
+/* FE-A-04: 기존 먹색·황동·종이 색상으로 결과와 사건 기록을 구분합니다. */
+.resultHeader { margin: 16px 0 24px; }
+.resultHeader .ending { margin: 14px 0 0; white-space: pre-wrap; }
+.resultCard { display: block; width: 100%; max-height: 42vh; object-fit: contain; margin: 0 0 24px; }
+.cinematicImage { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .36; pointer-events: none; }
+.galleryControls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
+.galleryControls span { color: var(--paper-300); font-family: var(--font-mono); font-size: 13px; }
+.mediaNotice { color: var(--paper-300); margin: 12px 0; font-size: 14px; }
+.mediaNotice :global(.btn), .reportNote :global(.btn) { margin: 8px 0 0; }
+.caseReport { margin: 30px 0; padding: clamp(18px, 3vw, 30px); background: #e6dabf; color: #2a2118; box-shadow: var(--shadow-deep); border: 1px solid #aa946d; }
+.reportKicker { color: #6e5730; font-family: var(--font-mono); font-size: 12px; letter-spacing: .1em; }
+.caseReport h2 { color: #3a2c20; font-size: clamp(23px, 3vw, 30px); margin: 6px 0; }
+.caseReport header > p:last-child { font-size: 14px; color: #5c4a34; }
+.reportStats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 20px 0; }
+.reportStats > div { padding: 12px; border: 1px solid rgba(60,45,25,.25); background: rgba(255,255,255,.16); min-width: 0; }
+.reportStats dt { font-size: 12px; color: #6e5730; margin-bottom: 8px; }
+.reportStats dd { margin: 0; font-size: clamp(15px, 2vw, 20px); font-weight: 600; overflow-wrap: anywhere; }
+.reportNote { margin: 12px 0; padding: 12px; border: 1px solid rgba(60,45,25,.25); color: #5c4a34; font-size: 14px; }
+.reportNote :global(.btn) { color: #3a2c20; border-color: #6e5730; }
+.reportEvidence { border-top: 1px solid rgba(60,45,25,.25); padding-top: 14px; }
+.reportEvidence h3 { margin: 12px 0 8px; font-size: 15px; color: #6e5730; }
+.reportEvidence ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); list-style: none; padding: 0; margin: 0 0 18px; gap: 6px 14px; }
+.reportEvidence li, .reportEvidence p { font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.reportEvidence li span { font-family: var(--font-mono); color: #6e5730; margin-right: 4px; }
+@media (max-width: 760px) { .reportStats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .reportEvidence ul { grid-template-columns: 1fr; } }

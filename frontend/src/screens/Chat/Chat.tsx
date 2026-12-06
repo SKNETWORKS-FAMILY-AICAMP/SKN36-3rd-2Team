@@ -145,7 +145,8 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
     if (!session || !legacy || legacyBusy) return
     setLegacyBusy(true); setActionMsg(null)
     try {
-      const r = await inspectLegacyEvidence(session.sessionId, evidenceId, legacy.revision, draft)
+      const fresh = await listLegacyEvidence(session.sessionId, npcId!, draft)
+      const r = await inspectLegacyEvidence(session.sessionId, evidenceId, fresh.revision, draft)
       await useGameStore.getState().handleEvents(r.created ? [{ type: 'evidence_found', id: r.evidenceId }] : [])
       setActionMsg(r.created ? '새 자료를 확보했습니다. 증거함에서 확인하세요.' : '이미 확보한 자료입니다.')
     } catch (e) {

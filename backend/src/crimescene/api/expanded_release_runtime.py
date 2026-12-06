@@ -268,6 +268,7 @@ def load_expanded_release_resources(
 
         published_resources = replace(
             resources,
+            release_version=release_version,
             approved_responses=load_approved_responses(manifest, dataset_root),
             ch01_reference_date=approved_ch01_date(manifest),
             documents=tuple(updated),

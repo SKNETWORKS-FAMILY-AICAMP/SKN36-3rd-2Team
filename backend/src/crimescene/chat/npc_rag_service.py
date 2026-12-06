@@ -91,6 +91,7 @@ class NPCRAGResources:
     collection_name: str | None = None
     ch01_reference_date: str | None = None
     approved_responses: tuple = ()
+    release_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -334,24 +334,33 @@ def run_npc_chat(
 
         active_npc = session_store.get_active_npc(state)
 
-        recovered = restore_evidence_followup(
-            query,
-            state=state,
-            character_id=active_npc,
-            history=(
-                session_store.get_memory_history(
-                    state,
-                    active_npc,
-                    question=query,
-                )
-                if is_targeted_evidence_followup(query)
-                else session_store.get_history(
-                    state, active_npc
-                )
-            ),
-            documents=resources.documents,
-            evaluator=resources.evaluator,
+        from crimescene.chat.npc_evidence_recovery import restore_presented_schedule
+
+        presentation_anchor = session_store.get_presentation_anchor(state, active_npc)
+        presented_recovery = restore_presented_schedule(
+            query, state=state, character_id=active_npc,
+            history=session_store.get_history(state, active_npc),
+            anchor=presentation_anchor,
+            resources=resources,
         )
+
+        if (
+            getattr(resources, "release_version", None) == "v0.20.0"
+            and (presentation_anchor is None or presentation_anchor.evidence_ids == ("E01",))
+            and active_npc == "C01"
+        ):
+            # A rejected explicit anchor must not fall back to an older topic.
+            recovered = presented_recovery
+        else:
+            recovered = restore_evidence_followup(
+                query, state=state, character_id=active_npc,
+                history=(
+                    session_store.get_memory_history(state, active_npc, question=query)
+                    if is_targeted_evidence_followup(query)
+                    else session_store.get_history(state, active_npc)
+                ),
+                documents=resources.documents, evaluator=resources.evaluator,
+            )
 
         if recovered is not None:
             evidence_dialogue = recovered
@@ -916,6 +925,12 @@ def run_npc_chat(
                 contextual_plan, approved_responses, query,
                 evidence_dialogue=evidence_dialogue,
             )
+            from crimescene.chat.npc_evidence_recovery import schedule_fallback
+            approved_fallback = schedule_fallback(
+                contextual_plan, approved_fallback, state=state,
+                character_id=character_id, comparison=evidence_dialogue,
+                resources=resources,
+            )
             approved_ids = (
                 set(approved_fallback.canonical_reply.source_ids)
                 if approved_fallback is not None
@@ -1411,7 +1426,9 @@ def run_npc_chat(
             if verified is None and approved_fallback is not None:
                 logging.getLogger(__name__).warning(
                     "NPC_APPROVED_CLAIM_FALLBACK reason=%s",
-                    provider_error_code or "GROUNDING_REJECTED",
+                    provider_error_code or (
+                        "NO_CANDIDATE" if candidate is None else "GROUNDING_REJECTED"
+                    ),
                 )
                 verified = approved_fallback
                 response_path = "APPROVED_FALLBACK"

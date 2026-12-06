@@ -19,9 +19,17 @@ function loadSeen(sessionId: string): number {
 /** 발견 순/시각 순 전환, 「새로 알게 됨」, 플레이어가 직접 하는 모순 표시 */
 export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; seen: number; canMark: boolean }) {
   const [order, setOrder] = useState<Order>('found')
+  const [query, setQuery] = useState('')
+  const [onlyMarked, setOnlyMarked] = useState(false)
   const marks = useNoteStore((s) => s.marks)
   const toggleMark = useNoteStore((s) => s.toggleMark)
-  const shown = order === 'time' ? [...items].sort(byTime) : items
+  const q = query.trim().toLowerCase()
+  const filtered = items.filter((item) =>
+    (!onlyMarked || marks.includes(item.id)) &&
+    (!q || [item.title, item.description, item.timeLabel].some((t) => t?.toLowerCase().includes(q))))
+  const shown = order === 'time' ? [...filtered].sort(byTime) : filtered
+  // 시각 순에서 같은 시각에 알게 된 사실이 여럿이면 첫 항목에 개수를 보여 준다(모순 판단은 하지 않는다)
+  const sameTime = (label?: string | null) => (label ? shown.filter((i) => i.timeLabel === label).length : 0)
 
   return (
     <>
@@ -31,13 +39,30 @@ export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; 
             {o === 'found' ? '발견 순' : '시각 순'}
           </button>
         ))}
+        {canMark && (
+          <button type="button" aria-pressed={onlyMarked} onClick={() => setOnlyMarked(!onlyMarked)}>표시한 것만</button>
+        )}
+        <input
+          type="search"
+          className={styles.filterInput}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="제목·내용 검색"
+          aria-label="타임라인 검색"
+        />
       </div>
+      {shown.length === 0 && <p className={styles.noMatch} role="status">조건에 맞는 항목이 없습니다.</p>}
       <ol className={styles.list}>
-        {shown.map((item) => {
+        {shown.map((item, i) => {
           const marked = canMark && marks.includes(item.id)
+          const group = order === 'time' ? sameTime(item.timeLabel) : 0
+          const first = group > 1 && shown[i - 1]?.timeLabel !== item.timeLabel
           return (
             <li key={item.id} className={marked ? styles.marked : undefined}>
-              <span className={styles.time}>{item.timeLabel || '시각 미상'}</span>
+              <span className={styles.time}>
+                {item.timeLabel || '시각 미상'}
+                {first && <small className={styles.same}>같은 시각 {group}건</small>}
+              </span>
               <p>
                 {item.discoveredRevision > seen && <em className={styles.new}>새로 알게 됨</em>}
                 <b>{item.title}</b>

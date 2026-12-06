@@ -416,11 +416,14 @@ export default function Relations({ embedded = false, onNpcSelect }: EmbedProps 
                   )
                   .map((edge) => (
                     <li key={edge.id}>
-                      {npcName(
-                        edge.source === picked.id
-                          ? edge.target
-                          : edge.source,
-                      )}
+                      <button
+                        type="button"
+                        className={styles.relLink}
+                        onClick={() => setSel((edge.source === picked.id ? edge.target : edge.source) as SelectedId)}
+                        title="눌러서 이 인물 보기"
+                      >
+                        {npcName(edge.source === picked.id ? edge.target : edge.source)}
+                      </button>
                       {' · '}
                       {edge.label}
                     </li>
@@ -451,6 +454,10 @@ export default function Relations({ embedded = false, onNpcSelect }: EmbedProps 
                     <MessageCircle size={16} />
                     {picked.name}와 대화하기
                   </button>
+                )}
+              {picked.id !== VICTIM_ID &&
+                (session?.phase === 'ACCUSATION' || session?.phase === 'FINISHED') && (
+                  <p className={styles.talkClosed}>조사가 끝나 더 이상 대화할 수 없습니다.</p>
                 )}
             </div>
           )}

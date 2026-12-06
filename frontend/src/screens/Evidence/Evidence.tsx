@@ -81,7 +81,8 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
               <div className={styles.meter} aria-label={`수집률 ${pct}퍼센트`}>
                 <span className={styles.pct}>{pct}<small>%</small></span>
                 <span className={styles.bar}><i style={{ width: `${pct}%` }} /></span>
-                <span className={styles.lbl}>수집률 · 확보 {found.length} / {slots.length}</span>
+                <span className={styles.lbl}>수집률 · 점수 {coll.score} / {coll.total}</span>
+                <span className={styles.lbl}>확보한 증거 {found.length} / {slots.length}</span>
               </div>
             ) : (
               <div className={styles.meter} aria-label={`확보 ${found.length}개`}>

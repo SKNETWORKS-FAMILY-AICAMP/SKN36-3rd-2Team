@@ -59,7 +59,7 @@ export const fieldSubviews: Record<string, FieldScene> = {
   ] },
   corridor: { id: 'corridor', name: '1층 복도', floor: '1층', image: 'bg_corridor.webp', hotspots: [] },
   admin: { id: 'admin', name: '행정 자료 보관 구역', floor: '2층', image: 'bg_admin.webp', hotspots: [
-    { id: 'sample-admin-box', label: '문서함', x: 54, y: 60, labelSide: 'center', zoom: 'admin_box.webp', actions: [{ id: 'inspect-e14-a', label: '학적 관련 기록 조사' }] },
+    { id: 'sample-admin-box', label: '문서함', x: 54, y: 60, labelSide: 'center', zoom: 'admin_box.webp', actions: [{ id: 'inspect-e14-a', label: '학적 관련 기록 조사' }, { id: 'inspect-e18-a', label: '우편 접수 기록 조사' }] },
   ] },
   student: { id: 'student', name: '학생회 자료 구역', floor: '1층', image: 'bg_council.webp', hotspots: [
     { id: 'sample-student-box', label: '보관함', x: 46, y: 61, labelSide: 'center', zoom: 'council_box.webp', actions: [{ id: 'inspect-e12-a', label: '학생회 회람 자료 조사' }] },
@@ -77,12 +77,12 @@ export interface MapRoom {
 export const floorMaps: { name: string; rooms: MapRoom[] }[] = [
   { name: '1층', rooms: [
     { name: '행사장', image: 'bg_hall.webp', description: '동창회 장소 · 구조 안내', rect: [3, 9, 73, 28] },
-    { name: '옛 교실 자료실', image: 'bg_albumroom.webp', place: 'album', rect: [3, 39, 35, 15] },
+    { name: '옛 교실·졸업앨범실', image: 'bg_albumroom.webp', place: 'album', rect: [3, 39, 35, 15] },
     { name: '상담실', image: 'bg_counsel.webp', place: 'counsel', rect: [41, 39, 35, 15] },
     { name: '계단', image: 'bg_stairs.webp', place: 'stairs', rect: [79, 9, 18, 43] },
     { name: '엘리베이터', image: 'bg_elevator.webp', description: '층간 이동 시설', rect: [79, 54, 18, 14] },
     { name: '로비', image: 'bg_lobby_optimized.webp', place: 'lobby', rect: [3, 56, 73, 22] },
-    { name: '경비실', image: 'bg_security.webp', place: 'security', rect: [3, 80, 21, 16] },
+    { name: '보안 통제실', image: 'bg_security.webp', place: 'security', rect: [3, 80, 21, 16] },
     { name: '안내데스크', image: 'bg_desk.webp', description: '로비에서 살펴볼 수 있는 세부 공간', rect: [26, 80, 20, 16] },
     { name: '후문', image: 'bg_backdoor.webp', description: '구조 안내', rect: [79, 80, 18, 16] },
   ] },

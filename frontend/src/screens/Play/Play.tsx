@@ -441,11 +441,54 @@ export default function Play() {
   const canEnterSubview = (parentId: string, subId: string) =>
     hasSubviewAccess(currentAccess, parentId, subId)
 
-  const fieldGuidePlace = canEnterPlace('lobby')
-    ? 'lobby'
-    : availablePlaces.find(
-        (p) => canEnterPlace(p.id) && p.hotspots.some((h) => Boolean(h.zoom)),
-      )?.id
+  // 확보 여부는 서버의 증거함 목록으로 판단합니다.
+  // 일반 조사 ID의 증거 키와 기존 별칭만 연결하며 해금 조건은 서버에 맡깁니다.
+  const acquiredEvidenceKeys = new Set((session?.foundEvidence ?? []).map((id) => id.toLowerCase()))
+  const isActionAcquired = (actionId: string) => {
+    const evidenceKey = /^inspect-(e\d+)-[a-z]$/i.exec(actionId)?.[1].toLowerCase()
+      ?? (actionId === 'inspect-sensor-record' ? 'e23'
+        : actionId === 'inspect-emergency-door-record' ? 'e25'
+          : undefined)
+    return evidenceKey !== undefined && acquiredEvidenceKeys.has(evidenceKey)
+  }
+
+  const hotspotAcquisitionLabel = (hotspot: Hotspot) => {
+    const actions = hotspot.subview
+      ? (fieldSubviews[hotspot.subview]?.hotspots.flatMap((point) => point.actions ?? []) ?? [])
+      : (hotspot.actions ?? [])
+    if (actions.length === 0 || !actions.some((action) => isActionAcquired(action.id))) return ''
+    return actions.every((action) => isActionAcquired(action.id)) ? ' · 확보함' : ' · 일부 확보함'
+  }
+
+  // 현재 서버 응답에 공개된 미확보 조사 동작만 튜토리얼 대상으로 사용합니다.
+  const hasAvailableAction = (parentId: string, spaceId: string | null, actionId: string) => {
+    if (!currentAccess || phase !== 'INVESTIGATION' || isActionAcquired(actionId)) return false
+    const parent = currentAccess.locations.find((item) => item.id === parentId)
+    if (!parent?.accessible) return false
+    const target = spaceId
+      ? parent.subspaces.find((item) => item.id === spaceId)
+      : parent
+    return Boolean(target?.accessible && target.actions.some(
+      (action) => action.actionId === actionId && action.available,
+    ))
+  }
+
+  const hasAvailableHotspotAction = (parentId: string, spaceId: string | null, hotspot: Hotspot) =>
+    Boolean(hotspot.actions?.some((action) => hasAvailableAction(parentId, spaceId, action.id)))
+
+  const leadsToAvailableAction = (parentId: string, hotspot: Hotspot) =>
+    Boolean(hotspot.subview && canEnterSubview(parentId, hotspot.subview) &&
+      fieldSubviews[hotspot.subview]?.hotspots.some(
+        (point) => Boolean(point.zoom) && hasAvailableHotspotAction(parentId, hotspot.subview ?? null, point),
+      ))
+
+  const guidePlaces = availablePlaces.filter((p) => canEnterPlace(p.id))
+  const fieldGuidePlace = guidePlaces.find((p) => p.hotspots.some(
+    (h) => (Boolean(h.zoom) && hasAvailableHotspotAction(p.id, null, h)) ||
+      leadsToAvailableAction(p.id, h),
+  ))?.id ?? (previewOnly
+    ? (canEnterPlace('lobby') ? 'lobby' : guidePlaces.find((p) => p.hotspots.some((h) => Boolean(h.zoom)))?.id)
+    : undefined)
   const interviewNpcs = NPC_PUBLIC.filter((npc) => session?.unlockedNpcs.includes(npc.id))
   const canInterview = phase === 'INVESTIGATION' && interviewNpcs.length > 0
 
@@ -482,21 +525,8 @@ export default function Play() {
     (!activeSubviewId || canEnterSubview(place.id, activeSubviewId)) &&
     (!hotspot.subview || canEnterSubview(place.id, hotspot.subview))
 
-  const canInvestigate = (actionId: string) => {
-    if (!currentAccess || phase !== 'INVESTIGATION' || inInterview) return false
-
-    const parent = currentAccess.locations.find((item) => item.id === place.id)
-    if (!parent?.accessible) return false
-
-    const target = activeSubviewId
-      ? parent.subspaces.find((item) => item.id === activeSubviewId)
-      : parent
-
-    return Boolean(
-      target?.accessible &&
-      target.actions.some((action) => action.actionId === actionId && action.available),
-    )
-  }
+  const canInvestigate = (actionId: string) =>
+    !inInterview && hasAvailableAction(place.id, activeSubviewId, actionId)
 
   // #269: 행정·학생회 자료는 장소 이동 없이 탐색합니다.
   const documentSubview =
@@ -509,6 +539,15 @@ export default function Play() {
   const documentHotspots = visibleScene.hotspots.filter(
     (h) => h.subview === 'admin' || h.subview === 'student',
   )
+
+  const tutorialCandidates = visibleScene.hotspots.filter(canInspect)
+  const fieldTutorialTarget = tutorialCandidates.find(
+    (h) => Boolean(h.zoom) && hasAvailableHotspotAction(place.id, activeSubviewId, h),
+  ) ?? tutorialCandidates.find(
+    (h) => leadsToAvailableAction(place.id, h),
+  ) ?? (previewOnly ? tutorialCandidates.find((h) => Boolean(h.zoom)) : undefined)
+  const fieldTutorialAttr = (hotspot: Hotspot) =>
+    fieldTutorialTarget?.id === hotspot.id ? 'field-hotspot' : undefined
 
   const selectedNpc =
     locationReady && interviewNpcs.some((npc) => npc.id === npcId)
@@ -539,21 +578,43 @@ export default function Play() {
     sc0203Result?.sessionId === sessionId
       ? sc0203Result : null
 
-  const fallbackGoal = activeSubviewId
-    ? '세부 공간을 살펴보세요.'
-    : '조사 지점을 선택해 현장을 살펴보세요.'
+  // 현재 서버가 허용하는 실제 화면의 조사 동작만 안내합니다.
+  // 목표와 조사 동작의 연결 관계를 추측하거나 해금 조건을 복제하지 않습니다.
+  const availableFieldRoutes: { placeId: string; subviewId: string | null; path: string }[] = []
+  for (const parent of fieldPlaces) {
+    if (!canEnterPlace(parent.id)) continue
+    for (const point of parent.hotspots) {
+      if (point.zoom) {
+        const action = point.actions?.find((item) => hasAvailableAction(parent.id, null, item.id))
+        if (action) {
+          availableFieldRoutes.push({
+            placeId: parent.id, subviewId: null,
+            path: [parent.name, point.label, action.label].join(' → '),
+          })
+        }
+      }
+      if (!point.subview || !canEnterSubview(parent.id, point.subview)) continue
+      const space = fieldSubviews[point.subview]
+      if (!space) continue
+      for (const child of space.hotspots) {
+        if (!child.zoom) continue
+        const action = child.actions?.find((item) => hasAvailableAction(parent.id, point.subview ?? null, item.id))
+        if (action) {
+          availableFieldRoutes.push({
+            placeId: parent.id, subviewId: point.subview,
+            path: [parent.name, point.label, child.label, action.label].join(' → '),
+          })
+        }
+      }
+    }
+  }
 
-  const hasAvailableFieldAction = Boolean(
-    currentAccess?.locations.some(
-      (location) => location.accessible && (
-        location.actions.some((action) => action.available) ||
-        location.subspaces.some(
-          (space) => space.accessible &&
-            space.actions.some((action) => action.available),
-        )
-      ),
-    ),
-  )
+  const nextFieldRoute =
+    (inInterview ? undefined : availableFieldRoutes.find(
+      (route) => route.placeId === place.id && route.subviewId === activeSubviewId,
+    ) ?? availableFieldRoutes.find((route) => route.placeId === place.id)) ??
+    availableFieldRoutes[0]
+  const selectedNpcName = interviewNpcs.find((npc) => npc.id === selectedNpc)?.name
 
   const allObjectivesCompleted =
     objectiveItems.length > 0 &&
@@ -588,18 +649,18 @@ export default function Play() {
             : session?.canAccuse
               ? '최종 추리 또는 남은 수사 목표를 확인하세요.'
               : allObjectivesCompleted
-                ? '목표 및 힌트를 확인하고, 다음 챕터 버튼이 표시되면 이동 조건을 확인하세요.'
-                : inInterview
-                  ? '면담할 인물을 선택하고 질문하거나 확보한 증거를 제시하세요.'
-                  : hasAvailableFieldAction && canInterview
-                    ? '이동 가능한 장소에서 조사하거나 면담을 진행하세요.'
-                    : hasAvailableFieldAction
-                      ? '이동 가능한 장소의 조사 지점을 살펴보세요.'
-                      : canInterview
-                        ? '면담실에서 인물의 진술과 추가 단서를 확인하세요.'
-                        : canShowField
-                          ? `${fallbackGoal} 목표와 힌트도 확인할 수 있습니다.`
-                          : '목표 및 힌트에서 다음 진행 조건을 확인하세요.'
+                ? '현재 공개된 목표는 모두 완료했습니다. 다음 챕터 버튼이 표시되면 이동 조건을 확인하세요.'
+                : inInterview && canCompleteSc0203 && !visibleSc0203Result?.dialogue.length
+                  ? '학적 변경 경위 면담 버튼으로 공식 면담 기록을 확인할 수 있습니다.'
+                  : inInterview && selectedNpcName
+                    ? `${selectedNpcName}에게 질문하거나 확보한 증거를 제시하세요.${nextFieldRoute ? ` 현장 조사 가능: ${nextFieldRoute.path}` : ''}`
+                    : inInterview
+                      ? '면담할 인물을 선택하세요.'
+                      : nextFieldRoute
+                        ? `현재 조사 가능: ${nextFieldRoute.path}`
+                        : canInterview
+                          ? '현재 화면에서 추가로 확보할 수 있는 현장 자료가 없습니다. 면담실에서 진술을 확인하거나 목표·힌트를 참고하세요.'
+                          : '현재 조사 가능한 지점이 없습니다. 목표·힌트에서 다음 진행 조건을 확인하세요.'
 
   // 복원 대상은 현재 세션의 유효한 장소, 세부 장소, 면담 인물로 제한합니다.
   useLayoutEffect(() => {
@@ -959,6 +1020,7 @@ export default function Play() {
         setFieldStatus('조사 결과를 확인하지 못했습니다. 상태를 먼저 확인해 주세요.')
       }
     } finally {
+      setObjectiveRetry((n) => n + 1)
       setAccessRetry((n) => n + 1)
       fieldLock.current = false
       setFieldBusy(false)
@@ -1087,7 +1149,7 @@ export default function Play() {
           {(session?.canAccuse || session?.phase === 'INVESTIGATION') && <button type="button" onClick={() => navigate('/accuse')}>{session?.canAccuse ? '최종 추리' : '수사 포기'}</button>}
         </div>
       </header>
-      {tutorialStep && (inInterview || (canShowField && canEnterPlace(place.id))) && !modal && !documentSubview && !helpOpen && (!notePanelOpen || inInterview) && (isInterviewTutorial(tutorialStep) === inInterview) && <FieldTutorial key={tutorialStep} step={tutorialStep} onSkip={finishFieldTutorial} onNext={advanceTutorial} onPrevious={previousTutorial} /> }
+      {tutorialStep && (inInterview || (canShowField && canEnterPlace(place.id))) && !modal && !documentSubview && !helpOpen && (!notePanelOpen || inInterview) && (isInterviewTutorial(tutorialStep) === inInterview) && <FieldTutorial key={tutorialStep === 'inspect' ? `inspect:${fieldTutorialTarget?.id ?? 'none'}` : tutorialStep} step={tutorialStep} onSkip={finishFieldTutorial} onNext={advanceTutorial} onPrevious={previousTutorial} /> }
       <div className={`${styles.layout} ${notePanelOpen ? styles.notesOpen : ''}`} style={{ '--play-note-width': `${notePanelWidth}px` } as CSSProperties}>
         <aside className={styles.sidebar} data-tutorial="field-place-list">
           <h3>조사 장소</h3>
@@ -1195,8 +1257,8 @@ export default function Play() {
             <img className={styles.background} src={backgroundUrl(visibleScene.image)} alt={`${visibleScene.name} 배경`} draggable={false} />
             {visibleScene.hotspots.filter((h) => h.placement !== 'navigation' && h.subview !== 'admin' && h.subview !== 'student').map((h) => (
               <button key={h.id} type="button" className={`${styles.hotspot} ${h.labelSide === 'before' ? `${styles.hotspotLeft} ${styles.hotspotBefore}` : h.labelSide === 'above' ? styles.hotspotAbove : h.labelSide === 'left' ? styles.hotspotLeft : h.labelSide === 'right' ? styles.hotspotRight : styles.hotspotCenter}`} style={{ left: `${h.x}%`, top: `${h.y}%`, maxWidth: h.labelSide === 'left' ? `calc(${h.x}% + var(--hotspot-anchor-offset) - 4px)` : h.labelSide === 'before' ? `calc(${h.x}% - 4px)` : h.labelSide === 'right' ? `calc(${100 - h.x}% + var(--hotspot-anchor-offset) - 4px)` : `calc(${Math.min(h.x, 100 - h.x) * 2}% - 6px)` }}
-                data-tutorial={visibleScene.hotspots.find((point) => point.zoom)?.id === h.id ? 'field-hotspot' : undefined} onClick={() => inspect(h)} disabled={!canInspect(h)} aria-label={h.label}>
-                <span className={styles.dot} aria-hidden="true" /> <span className={styles.hotLabel}>{h.label}</span>
+                data-tutorial={fieldTutorialAttr(h)} onClick={() => inspect(h)} disabled={!canInspect(h)} aria-label={`${h.label}${hotspotAcquisitionLabel(h)}`}>
+                <span className={styles.dot} aria-hidden="true" /> <span className={styles.hotLabel}>{h.label}{hotspotAcquisitionLabel(h)}</span>
               </button>
             ))}
           </div>
@@ -1204,7 +1266,7 @@ export default function Play() {
             <div className={styles.sceneNavigation} role="group" aria-label="관련 장소 이동">
               <span className={styles.navigationLabel}>관련 장소</span>
               {visibleScene.hotspots.filter((h) => h.placement === 'navigation').map((h) => (
-                <button key={h.id} type="button" className={styles.navigationButton} disabled={!canInspect(h)} onClick={() => inspect(h)}>
+                <button key={h.id} type="button" className={styles.navigationButton} data-tutorial={fieldTutorialAttr(h)} aria-label={h.label} disabled={!canInspect(h)} onClick={() => inspect(h)}>
                   {h.label} <span aria-hidden="true">→</span>
                 </button>
               ))}
@@ -1219,12 +1281,14 @@ export default function Play() {
                   type="button"
                   className={styles.navigationButton}
                   aria-haspopup="dialog"
+                  data-tutorial={fieldTutorialAttr(h)}
+                  aria-label={`${h.label}${hotspotAcquisitionLabel(h)}`}
                   disabled={!canInspect(h)}
                   onClick={() => inspect(h)}
                 >
                   {h.subview === 'admin'
                     ? '행정 자료 살펴보기'
-                    : '학생회 자료 살펴보기'}
+                    : '학생회 자료 살펴보기'}{hotspotAcquisitionLabel(h)}
                 </button>
               ))}
             </div>
@@ -1270,7 +1334,7 @@ export default function Play() {
               disabled={!canInspect(h)}
               onClick={() => inspect(h)}
             >
-              {h.label} 살펴보기
+              {h.label} 살펴보기{hotspotAcquisitionLabel(h)}
             </button>
           ))}
         </Panel>
@@ -1292,7 +1356,9 @@ export default function Play() {
         </>}
         {modal.kind === 'room' && <><img className={styles.detailImage} src={backgroundUrl(modal.room.image)} alt={modal.room.name} /><p>{modal.room.description ?? '건물 구조를 확인할 수 있는 공간입니다.'}</p><button type="button" onClick={() => setModal({ kind: 'map' })}>← 설계도로 돌아가기</button></>}
         {modal.kind === 'zoom' && modal.hotspot.zoom && <><img className={styles.detailImage} src={zoomUrl(modal.hotspot.zoom)} alt={`${modal.hotspot.label} 확대`} />{modal.hotspot.actions?.length ? <>
-          <p>조사 버튼을 눌러 자료를 확인하세요. 확보한 증거는 증거함에서 볼 수 있습니다.</p>
+          <p>{modal.hotspot.actions.every((action) => isActionAcquired(action.id))
+            ? '이 조사 지점의 증거를 모두 확보했습니다. 증거함에서 다시 확인할 수 있습니다.'
+            : '조사 버튼을 눌러 자료를 확인하세요. 확보한 증거는 증거함에서 볼 수 있습니다.'}</p>
           {modal.hotspot.actions.map((action) => (
             <div key={action.id}>
               <button
@@ -1300,13 +1366,14 @@ export default function Play() {
                 disabled={fieldBusy || !canInvestigate(action.id)}
                 onClick={() => void runInvestigation(action.id)}
               >
-                {action.label}
+                {action.label}{isActionAcquired(action.id) ? ' · 확보함' : ''}
               </button>
-              {!canInvestigate(action.id) && session?.phase === 'INVESTIGATION' && (
-                <p>{accessError ? '조사 가능 여부를 확인하지 못했습니다. 상태를 다시 확인해 주세요.' : !currentAccess ? '조사 가능 여부를 확인하는 중입니다.' : '현재 조사할 수 없는 자료입니다. 수사 목표와 다른 단서를 확인하세요.'}</p>
-              )}
             </div>
           ))}
+          {session?.phase === 'INVESTIGATION' &&
+            modal.hotspot.actions.some((action) => !isActionAcquired(action.id) && !canInvestigate(action.id)) && (
+              <p role="status">{accessError ? '조사 가능 여부를 확인하지 못했습니다. 상태를 다시 확인해 주세요.' : !currentAccess ? '조사 가능 여부를 확인하는 중입니다.' : '비활성화된 자료는 현재 조사할 수 없습니다. 수사 목표와 다른 단서를 확인하세요.'}</p>
+            )}
           {session?.phase !== 'INVESTIGATION' && <p>오프닝을 완료한 실제 게임 세션에서 조사할 수 있습니다.</p>}
           {fieldStatus && <p role="status">{fieldStatus}</p>}
           {session && <button type="button" disabled={fieldBusy} onClick={() => void syncFieldState()}>상태 다시 확인</button>}
@@ -1324,7 +1391,8 @@ export default function Play() {
                 </div>
                 <p>{objectiveDescription(item)}</p>
               </li>)}</ul>}
-          {sessionId && <button type="button" onClick={() => setObjectiveRetry((n) => n + 1)}>목표 다시 확인</button>}
+          {sessionId && <button type="button" disabled={fieldBusy} onClick={() => setObjectiveRetry((n) => n + 1)}>목표 다시 확인</button>}
+          <h3>다음 행동</h3><p>{nextActionText}</p>
           <h3>힌트</h3><p data-tutorial="interview-hint-text">{hint || '수사 진행이 어렵다면 힌트를 확인하세요.'}</p><button type="button" disabled={!session || session.phase !== 'INVESTIGATION' || hintBusy} onClick={() => void requestHint()}>{hintBusy ? '불러오는 중…' : '힌트 확인'}</button></>}
       </Panel>}
     </div>

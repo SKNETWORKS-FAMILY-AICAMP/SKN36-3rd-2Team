@@ -3,9 +3,13 @@
 .title { font-family: var(--font-serif); font-size: var(--fs-h2); color: var(--paper-100); letter-spacing: var(--track-label); }
 .empty { margin: auto; max-width: 260px; text-align: center; font-size: var(--fs-small); color: var(--paper-400); }
 
-.order { display: flex; gap: var(--sp-1); }
+.order { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .order button { height: var(--btn-h-sm); padding: 0 var(--sp-3); font-size: var(--fs-small); color: var(--paper-300); background: none; border: var(--line); border-radius: 6px; cursor: pointer; }
 .order button[aria-pressed='true'] { color: var(--ink-950); background: var(--brass-500); border-color: var(--brass-500); }
+.filterInput { flex: 1 1 140px; min-width: 0; height: var(--btn-h-sm); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-small); color: var(--paper-100); background: var(--ink-800); border: var(--line); border-radius: 6px; }
+.filterInput::placeholder { color: var(--paper-400); }
+.noMatch { margin: 0; font-size: var(--fs-small); color: var(--paper-400); }
+.same { display: block; margin-top: 2px; font-family: inherit; font-size: var(--fs-cap); color: var(--paper-300); }
 
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .list li { display: grid; grid-template-columns: 64px 1fr; gap: var(--sp-1) var(--sp-3); padding: var(--sp-3); background: var(--ink-800); border: var(--line); border-left: 3px solid var(--ink-600); border-radius: 6px; }

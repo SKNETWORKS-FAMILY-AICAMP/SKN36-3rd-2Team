@@ -29,7 +29,10 @@
 .card h3 { font-size: 13px; color: var(--paper-400); font-weight: 400; margin-bottom: 6px; }
 .list { margin: 0 0 18px; padding-left: 18px; font-size: 14px; }
 .none { list-style: none; margin-left: -18px; color: var(--paper-400); }
+.relLink { padding: 0; font: inherit; color: var(--paper-100); background: none; border: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.relLink:hover { color: var(--brass-400); }
 .talk { width: 100%; display: inline-flex; gap: 8px; align-items: center; justify-content: center; padding: 11px; font-size: 14px; background: var(--brass-500); color: var(--ink-950); border: 0; cursor: pointer; }
+.talkClosed { margin: 0; font-size: 13px; color: var(--paper-400); }
 .talk:hover { background: var(--brass-400); }
 
 @media (max-width: 900px) {

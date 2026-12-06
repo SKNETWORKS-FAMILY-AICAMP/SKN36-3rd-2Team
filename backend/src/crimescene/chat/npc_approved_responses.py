@@ -39,22 +39,65 @@ class ApprovedResponse:
 
 
 
+# Explicit contract metadata only.
+# Actual speech is loaded from the reviewed source CSV.
+FIXED_EVIDENCE_CONTRACTS = {
+    "TRG-1120-014": (
+        "C01", "E01", 2, "K-C01-04", "CLAIM", "E01_ACK",
+    ),
+    "TRG-1120-015": (
+        "C01", "E20", 2, "K-C01-04", "FACT", "E20_BEFORE_ACK",
+    ),
+    "TRG-1120-016": (
+        "C01", "E20", 2, "K-C01-04", "FACT", "E20_AFTER_ACK",
+    ),
+    "TRG-1120-038": (
+        "C02", "E28", 2, "K-C02-05", "CLAIM", "E28_ACK",
+    ),
+    "TRG-1120-041": (
+        "C02", "E29", 2, "K-C02-05", "CLAIM", "E29_ACK",
+    ),
+    "TRG-1120-042": (
+        "C02", "E28+E29", 3, "K-C02-05", "CLAIM", "E28_E29_ACK",
+    ),
+    "TRG-1120-067": (
+        "C04", "E04", 2, "K-C04-02", "FACT", "E04_ACK",
+    ),
+    "TRG-1120-069": (
+        "C04", "E22", 3, "K-C04-02", "FACT", "E22_ACK",
+    ),
+}
+
+
+E01_ACK_FLAG = "ACT_C01_E01_ACKNOWLEDGED"
+
+FIXED_CONDITIONS = {
+    "TRG-1120-015": "E01_not_acknowledged",
+    "TRG-1120-016": "E01_acknowledged",
+}
+
+E20_CONTRACT_IDS = frozenset(FIXED_CONDITIONS)
+
+
 def load_approved_schedule_response(manifest, dataset_root):
-    """Load only the separately approved C01 E01 fixed speech."""
-    approvals = manifest.get(
-        "approved_npc_fixed_responses", {}
-    )
+    """Load explicitly approved evidence speech without exposing private cards."""
+
+    approvals = manifest.get("approved_npc_fixed_responses", {})
 
     if not approvals:
         return ()
 
-    source_id = "TRG-1120-014"
-
     if (
         not isinstance(approvals, dict)
-        or set(approvals) != {source_id}
+        or not set(approvals).issubset(FIXED_EVIDENCE_CONTRACTS)
     ):
         raise PermissionError("Unsupported fixed response approval")
+
+    if (
+        set(approvals).intersection(E20_CONTRACT_IDS)
+        and not E20_CONTRACT_IDS.issubset(approvals)
+    ):
+        raise PermissionError("Incomplete E20 branch approval")
 
     from crimescene.trigger.expanded_dialogue import (
         compile_dialogue_index,
@@ -83,63 +126,100 @@ def load_approved_schedule_response(manifest, dataset_root):
 
     index = compile_dialogue_index(rows)
 
-    matches = [
-        (row, metadata)
-        for row, metadata in zip(rows, index)
-        if metadata["source_id"] == source_id
-    ]
-
-    if len(matches) != 1:
-        raise ValueError("Fixed response source mismatch")
-
-    row, metadata = matches[0]
-    digest = metadata["source_sha256"]
-
     stage_approvals = manifest.get(
         "approved_presentation_stage_rules", {}
     )
 
-    if (
-        approvals[source_id] != digest
-        or stage_approvals.get(source_id) != digest
-        or metadata["character_id"] != "C01"
-        or metadata["stage"] != 2
-        or metadata["next_stage"] != 2
-        or metadata["trigger_type"] != "evidence"
-        or metadata["source_evidence_ids"] != "E01"
-        or metadata["condition_key"] != "always"
-        or metadata["output_mode"] != "fixed"
-        or row["tag"] != "CLAIM"
-    ):
-        raise PermissionError("Fixed response approval mismatch")
+    if not isinstance(stage_approvals, dict):
+        raise PermissionError("Invalid presentation stage approvals")
 
-    speech = row["response_text"].strip()
+    results = []
 
-    if not 6 <= len(speech) <= 320 or not _safe_display(speech):
-        raise PermissionError("Unsafe fixed response")
+    for row, metadata in zip(rows, index):
+        source_id = metadata["source_id"]
 
-    return (
-        ApprovedResponse(
-            source_id="PUBLIC-TRG-1120-014-E01",
-            card_id="K-C01-04",
-            character_id="C01",
-            intent="E01_ACK",
-            text=speech,
-            policy=AccessPolicy(
-                required_character="C01",
-                required_evidence=["E01"],
-                required_presentations=["C01:E01"],
-                required_npc_stage=2,
-                required_flags=[],
-                required_ending=None,
-                required_topics=[],
-                required_disclosed_cards=[],
-            ),
-            chapters=("CH01",),
-            max_stage=2,
-            mandatory=True,
-        ),
-    )
+        if source_id not in approvals:
+            continue
+
+        npc, eid, stage, card, tag, intent = (
+            FIXED_EVIDENCE_CONTRACTS[source_id]
+        )
+
+        digest = metadata["source_sha256"]
+        evidence_ids = tuple(eid.split("+"))
+
+        trigger_type = (
+            "evidence_combo"
+            if len(evidence_ids) > 1
+            else "evidence"
+        )
+
+        if (
+            approvals[source_id] != digest
+            or stage_approvals.get(source_id) != digest
+            or metadata["character_id"] != npc
+            or metadata["stage"] != stage
+            or metadata["next_stage"] != stage
+            or metadata["trigger_type"] != trigger_type
+            or metadata["source_evidence_ids"] != eid
+            or metadata["condition_key"] != FIXED_CONDITIONS.get(
+                source_id, "always"
+            )
+            or metadata["output_mode"] != "fixed"
+            or metadata["output_order"] != "1"
+            or row["tag"] != tag
+        ):
+            raise PermissionError("Fixed response approval mismatch")
+
+        # New contracts may not refer to unpublished evidence.
+        if eid != "E01" and not set(evidence_ids).issubset(
+            manifest.get("approved_evidence", {})
+        ):
+            raise PermissionError("Fixed response evidence unpublished")
+
+        speech = row["response_text"].strip()
+
+        if not 6 <= len(speech) <= 320 or not _safe_display(speech):
+            raise PermissionError("Unsafe fixed response")
+
+        results.append(
+            ApprovedResponse(
+                source_id=f"PUBLIC-{source_id}-{'-'.join(evidence_ids)}",
+                card_id=card,
+                character_id=npc,
+                intent=intent,
+                text=speech,
+                policy=AccessPolicy(
+                    required_character=npc,
+                    required_evidence=list(evidence_ids),
+                    required_presentations=[
+                        f"{npc}:{item}"
+                        for item in evidence_ids
+                    ],
+                    required_npc_stage=stage,
+                    required_flags=(
+                        [E01_ACK_FLAG]
+                        if intent == "E20_AFTER_ACK"
+                        else []
+                    ),
+                    required_ending=None,
+                    required_topics=[],
+                    required_disclosed_cards=[],
+                ),
+                chapters=(
+                    ("CH01",)
+                    if eid == "E01"
+                    else ("CH01", "CH02", "CH03", "CH04")
+                ),
+                max_stage=stage,
+                mandatory=True,
+            )
+        )
+
+    if len(results) != len(approvals):
+        raise PermissionError("Fixed response coverage mismatch")
+
+    return tuple(results)
 
 
 def is_schedule_ack_context(evidence_dialogue):
@@ -148,6 +228,74 @@ def is_schedule_ack_context(evidence_dialogue):
         and evidence_dialogue.character_id == "C01"
         and evidence_dialogue.evidence_ids == ("E01",)
         and (not evidence_dialogue.comparison_only or evidence_dialogue.restored_presentation)
+    )
+
+
+def evidence_response_intent(
+    evidence_dialogue,
+    responses=(),
+):
+    if is_schedule_ack_context(evidence_dialogue):
+        return "E01_ACK"
+
+    if (
+        evidence_dialogue is None
+        or evidence_dialogue.comparison_only
+    ):
+        return None
+
+    selected = set(evidence_dialogue.evidence_ids)
+
+    available = {
+        response.intent
+        for response in responses
+        if response.character_id == evidence_dialogue.character_id
+    }
+
+    # A combined contract is selected only when the complete
+    # evidence and stage policy has already been authorized.
+    ordered = sorted(
+        FIXED_EVIDENCE_CONTRACTS.values(),
+        key=lambda contract: (
+            len(contract[1].split("+")),
+            contract[2],
+        ),
+        reverse=True,
+    )
+
+    for npc, eid, _, _, _, intent in ordered:
+        required = set(eid.split("+"))
+
+        if (
+            evidence_dialogue.character_id == npc
+            and intent in available
+            and selected
+            and selected.issubset(required)
+        ):
+            return intent
+
+    return None
+
+
+# Initial story claims are restricted to reviewed
+# character/card pairs. They never authorize the private card.
+INITIAL_CLAIM_CONTRACTS = {
+    ("C01", "K-C01-04", "MEETING"),
+    ("C04", "K-C04-02", "CCTV_FAILURE"),
+}
+
+
+def approved_question_intent(question):
+    from crimescene.chat.npc_question_normalization import (
+        initial_claim_intent,
+    )
+
+    return {
+        ALIBI_ACTIVITY_QUESTION: "ALIBI",
+        ALIBI_QUESTION: "ALIBI",
+        RELATION_QUESTION: "RELATIONSHIP",
+    }.get(normalize_npc_question(question)) or initial_claim_intent(
+        question
     )
 
 
@@ -187,7 +335,10 @@ def load_approved_responses(manifest, dataset_root):
             or row["npc_id"] != npc
             or contract["source_sha256"] != digest
             or contract["text_sha256"] != hashlib.sha256(speech.encode()).hexdigest()
-            or intent not in {"ALIBI", "RELATIONSHIP"}
+            or (
+                intent not in {"ALIBI", "RELATIONSHIP"}
+                and (npc, cid, intent) not in INITIAL_CLAIM_CONTRACTS
+            )
             or policy.required_character != npc
             or not isinstance(chapters, list)
             or not chapters
@@ -200,6 +351,23 @@ def load_approved_responses(manifest, dataset_root):
             or (cid, intent) in seen
         ):
             raise PermissionError("Unbound approved speech")
+        if intent in {"MEETING", "CCTV_FAILURE"}:
+            if (
+                (npc, cid, intent) not in INITIAL_CLAIM_CONTRACTS
+                or stage != 1
+                or mandatory is not True
+                or policy.required_npc_stage not in (None, 1)
+                or policy.required_evidence
+                or policy.required_presentations
+                or policy.required_flags
+                or policy.required_ending is not None
+                or policy.required_topics
+                or policy.required_disclosed_cards
+            ):
+                raise PermissionError(
+                    "Invalid initial story claim contract"
+                )
+
         seen.add((cid, intent))
         results.append(
             ApprovedResponse(
@@ -232,6 +400,21 @@ def authorized_responses(responses, state, character_id, topics=()):
         response
         for response in responses
         if response.character_id == character_id
+        and not (
+            response.intent == "MEETING"
+            and (
+                E01_ACK_FLAG in state.flags
+                or "E01" in state.presented.get("C01", ())
+            )
+        )
+        and not (
+            response.intent == "CCTV_FAILURE"
+            and "E22" in state.presented.get("C04", ())
+        )
+        and not (
+            response.intent == "E20_BEFORE_ACK"
+            and E01_ACK_FLAG in state.flags
+        )
         and state.current_chapter in response.chapters
         and state.npc_stages.get(character_id, 1) <= response.max_stage
         and PolicyEvaluator({"speech": response.policy}).is_allowed(
@@ -243,6 +426,46 @@ def authorized_responses(responses, state, character_id, topics=()):
     )
 
 
+def record_e01_acknowledgement(
+    state,
+    *,
+    character_id,
+    presented_evidence_id,
+    reply,
+    responses,
+):
+    """Persist acknowledgement only from an authorized grounded turn."""
+
+    if (
+        character_id != "C01"
+        or presented_evidence_id != "E01"
+        or E01_ACK_FLAG in state.flags
+        or not reply.grounded
+        or "PUBLIC-TRG-1120-014-E01" not in reply.source_ids
+    ):
+        return state
+
+    permitted = authorized_responses(
+        responses,
+        state,
+        character_id,
+    )
+
+    if not any(
+        response.source_id == "PUBLIC-TRG-1120-014-E01"
+        and response.intent == "E01_ACK"
+        and response.mandatory
+        for response in permitted
+    ):
+        return state
+
+    return type(state).model_validate({
+        **state.model_dump(),
+        "flags": [*state.flags, E01_ACK_FLAG],
+        "revision": state.revision + 1,
+    })
+
+
 def bind_approved_responses(
     plan, responses, *, question, system_prompt,
     evidence_dialogue=None,
@@ -250,14 +473,13 @@ def bind_approved_responses(
     if not history_question_allowed(question):
         return plan
 
-    intent = {
-        ALIBI_ACTIVITY_QUESTION: "ALIBI",
-        ALIBI_QUESTION: "ALIBI",
-        RELATION_QUESTION: "RELATIONSHIP",
-    }.get(normalize_npc_question(question))
+    intent = approved_question_intent(question)
 
-    if is_schedule_ack_context(evidence_dialogue):
-        intent = "E01_ACK"
+    if evidence_dialogue is not None:
+        intent = evidence_response_intent(evidence_dialogue, responses)
+
+        if intent is None:
+            return plan
 
     responses = tuple(
         response
@@ -314,15 +536,19 @@ def approved_response_fallback(
 ):
     if not history_question_allowed(question):
         return None
-    intent = {
-        ALIBI_ACTIVITY_QUESTION: "ALIBI",
-        ALIBI_QUESTION: "ALIBI",
-        RELATION_QUESTION: "RELATIONSHIP",
-    }.get(
-        normalize_npc_question(question)
-    )
-    if is_schedule_ack_context(evidence_dialogue):
-        intent = "E01_ACK"
+    intent = approved_question_intent(question)
+    if evidence_dialogue is not None:
+        intent = evidence_response_intent(
+            evidence_dialogue,
+            tuple(
+                response
+                for response in responses
+                if response.source_id in plan.source_ids
+            ),
+        )
+
+        if intent is None:
+            return None
 
     selected = [
         response
@@ -353,11 +579,13 @@ def approved_response_fallback(
     return VerifiedSynthesis(candidate) if candidate is not None else None
 
 
-def build_relationship_retry_plan(
+def build_approved_question_plan(
     plan: NPCReplyPlan,
     claim_requirements: tuple[tuple[str, str, bool], ...],
+    *,
+    allow_alibi: bool = True,
 ) -> NPCReplyPlan:
-    """Retry a direct relationship question with existing approved claims."""
+    """Isolate direct questions using currently authorized claims."""
 
     from dataclasses import replace
     from crimescene.retriever.npc_output_guard import (
@@ -379,9 +607,18 @@ def build_relationship_retry_plan(
     system, user = plan.messages
     original = json.loads(user["content"])
 
-    if normalize_npc_question(
+    normalized = normalize_npc_question(
         original["player_question"]
-    ) != RELATION_QUESTION:
+    )
+
+    is_relationship = normalized == RELATION_QUESTION
+
+    is_alibi = allow_alibi and normalized in {
+        ALIBI_QUESTION,
+        ALIBI_ACTIVITY_QUESTION,
+    }
+
+    if not (is_relationship or is_alibi):
         return plan
 
     required_ids = {
@@ -438,6 +675,17 @@ def build_relationship_retry_plan(
                     "친밀도, 감정, 과거 만남을 만들어내지 않는다.\n"
                     "내부 근거나 정책의 존재를 설명하지 않는다.\n"
                     "자연스러운 1인칭으로 답한다."
+                    if is_relationship else (
+                        "\n\n[ALIBI CLAIM]\n"
+                        "승인된 행적 진술만 사용한다.\n"
+                        "행동의 주체, 시각과 장소를 변경하지 않는다.\n"
+                        "승인된 거짓말의 의미를 유지한다.\n"
+                        "다른 인물의 행적을 자신의 행적으로 말하지 않는다.\n"
+                        "관계나 직업 설명으로 행적 질문을 대신하지 않는다.\n"
+                        "내부 근거나 정책의 존재를 설명하지 않는다.\n"
+                        "캐릭터의 기존 말투를 유지한다.\n"
+                        "자연스러운 1인칭으로 답한다."
+                    )
                 ),
             },
             {
@@ -456,3 +704,16 @@ def build_relationship_retry_plan(
         raise RuntimeError("Relationship retry binding mismatch")
 
     return result
+
+
+
+def build_relationship_retry_plan(
+    plan: NPCReplyPlan,
+    claim_requirements: tuple[tuple[str, str, bool], ...],
+) -> NPCReplyPlan:
+    """Preserve the existing relationship-only API."""
+    return build_approved_question_plan(
+        plan,
+        claim_requirements,
+        allow_alibi=False,
+    )

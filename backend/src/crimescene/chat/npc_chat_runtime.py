@@ -334,7 +334,10 @@ def run_npc_chat(
 
         active_npc = session_store.get_active_npc(state)
 
-        from crimescene.chat.npc_evidence_recovery import restore_presented_schedule
+        from crimescene.chat.npc_evidence_recovery import (
+            restore_presented_schedule,
+            supports_schedule_recovery,
+        )
 
         presentation_anchor = session_store.get_presentation_anchor(state, active_npc)
         presented_recovery = restore_presented_schedule(
@@ -345,7 +348,7 @@ def run_npc_chat(
         )
 
         if (
-            getattr(resources, "release_version", None) == "v0.20.0"
+            supports_schedule_recovery(resources)
             and (presentation_anchor is None or presentation_anchor.evidence_ids == ("E01",))
             and active_npc == "C01"
         ):
@@ -489,6 +492,147 @@ def run_npc_chat(
     # ==================================================
     # 3. Hybrid RAG 검색 및 권한 검증
     # ==================================================
+
+    # Independently approved fixed speech needs no generation.
+    # Keep the existing E01 document recovery path unchanged.
+    if (
+        evidence_dialogue is not None
+        and not evidence_dialogue.comparison_only
+        and semantic_state_allowed(state)
+    ):
+        from crimescene.chat.npc_approved_responses import (
+            approved_response_fallback,
+            authorized_responses,
+            bind_approved_responses,
+            evidence_response_intent,
+        )
+        from crimescene.chat.npc_claim_contract_guard import (
+            FIXED_EVIDENCE_SOURCE_IDS,
+            validate_fixed_evidence_claims,
+        )
+        from crimescene.chat.npc_input_security import (
+            history_question_allowed,
+        )
+
+        fixed_character = session_store.get_active_npc(state)
+
+        evidence_dialogue.validate(state, fixed_character)
+
+        release_responses = getattr(
+            resources, "approved_responses", ()
+        )
+
+        if (
+            isinstance(release_responses, tuple)
+            and release_responses
+            and history_question_allowed(query)
+        ):
+            permitted = authorized_responses(
+                release_responses,
+                state,
+                fixed_character,
+                topics,
+            )
+
+            fixed_intent = evidence_response_intent(
+                evidence_dialogue,
+                permitted,
+            )
+
+            selected_fixed = tuple(
+                response
+                for response in permitted
+                if response.intent == fixed_intent
+                and response.source_id in FIXED_EVIDENCE_SOURCE_IDS
+            )
+
+            if selected_fixed:
+                if len(selected_fixed) != 1:
+                    raise PermissionError(
+                        "Ambiguous fixed speech contract"
+                    )
+
+                fixed_plan = bind_approved_responses(
+                    NPCReplyPlan(
+                        False, FALLBACK_REPLY, (), ()
+                    ),
+                    selected_fixed,
+                    question=query,
+                    system_prompt="Approved NPC speech",
+                    evidence_dialogue=evidence_dialogue,
+                )
+
+                fixed_verified = approved_response_fallback(
+                    fixed_plan,
+                    selected_fixed,
+                    query,
+                    evidence_dialogue=evidence_dialogue,
+                )
+
+                requirements = tuple(
+                    (
+                        response.source_id,
+                        response.text,
+                        response.mandatory,
+                    )
+                    for response in selected_fixed
+                )
+
+                if (
+                    fixed_verified is None
+                    or not validate_fixed_evidence_claims(
+                        fixed_verified.display_text,
+                        requirements,
+                    )
+                ):
+                    raise PermissionError(
+                        "Invalid fixed speech contract"
+                    )
+
+                if not signing_key_configured():
+                    raise LLMProviderError(
+                        "NPC 대화 서비스 설정을 확인해 주세요.",
+                        status_code=503,
+                    )
+
+                if (
+                    state.revision != initial_revision
+                    or session_store.get_active_npc(state)
+                    != fixed_character
+                ):
+                    raise RuntimeError("NPC state changed")
+
+                reply = fixed_verified.canonical_reply
+
+                stored_display = pack_verified_display(
+                    fixed_verified,
+                    character_id=fixed_character,
+                    binding=(
+                        state.session_id,
+                        state.revision,
+                        query.strip(),
+                    ),
+                )
+
+                exchange = session_store.append_verified_exchange(
+                    state,
+                    fixed_character,
+                    user_message=query,
+                    reply=reply,
+                    display_text=stored_display,
+                )
+
+                logging.getLogger(__name__).warning(
+                    "NPC_GENERATIVE_PATH path=APPROVED_FIXED npc=%s",
+                    fixed_character,
+                )
+
+                return NPCChatTurn(
+                    character_id=fixed_character,
+                    reply=reply,
+                    exchange=exchange,
+                    display_text=fixed_verified.display_text,
+                )
 
     # Keep evidence presentation and exact public identity
     # handling on the existing, independently verified paths.
@@ -961,9 +1105,19 @@ def run_npc_chat(
                 and is_occupation_question(query)
             )
 
-            relationship_claim_turn = (
-                profile_relationship_question
+            from crimescene.chat.npc_question_normalization import (
+                ALIBI_QUESTION,
+                ALIBI_ACTIVITY_QUESTION,
+            )
+
+            direct_claim_turn = (
+                not evidence_turn
                 and bool(claim_requirements)
+                and normalize_npc_question(query) in {
+                    RELATION_QUESTION,
+                    ALIBI_QUESTION,
+                    ALIBI_ACTIVITY_QUESTION,
+                }
             )
 
             if claim_requirements:
@@ -1164,6 +1318,38 @@ def run_npc_chat(
                 if proposal is None:
                     return None, None
 
+                # Deterministic checks precede the LLM validator.
+                # Only claims already bound to the authorized plan
+                # are eligible for this additional validation.
+                from crimescene.chat.npc_claim_contract_guard import (
+                    validate_fixed_evidence_claims,
+                )
+
+                if not validate_fixed_evidence_claims(
+                    proposal.display_text,
+                    claim_requirements,
+                ):
+                    logging.getLogger(__name__).warning(
+                        "NPC_FIXED_EVIDENCE_CLAIM_REJECTED npc=%s",
+                        character_id,
+                    )
+                    return proposal, None
+
+                if direct_claim_turn:
+                    from crimescene.chat.npc_claim_contract_guard import (
+                        validate_direct_claims,
+                    )
+
+                    if not validate_direct_claims(
+                        proposal.display_text,
+                        claim_requirements,
+                    ):
+                        logging.getLogger(__name__).warning(
+                            "NPC_DIRECT_CLAIM_REJECTED npc=%s",
+                            character_id,
+                        )
+                        return proposal, None
+
                 def record_validation_provider_error(
                     exc: LLMProviderError,
                 ) -> None:
@@ -1247,12 +1433,12 @@ def run_npc_chat(
 
             first_history = rag_result.history
 
-            if relationship_claim_turn:
+            if direct_claim_turn:
                 from crimescene.chat.npc_approved_responses import (
-                    build_relationship_retry_plan,
+                    build_approved_question_plan,
                 )
 
-                narrowed = build_relationship_retry_plan(
+                narrowed = build_approved_question_plan(
                     first_plan,
                     claim_requirements,
                 )
@@ -1262,7 +1448,11 @@ def run_npc_chat(
                     first_history = ()
 
                     logging.getLogger(__name__).warning(
-                        "NPC_APPROVED_RELATIONSHIP_FIRST npc=%s",
+                        (
+                            "NPC_APPROVED_RELATIONSHIP_FIRST npc=%s"
+                            if profile_relationship_question
+                            else "NPC_APPROVED_ALIBI_FIRST npc=%s"
+                        ),
                         character_id,
                     )
 
@@ -1392,12 +1582,12 @@ def run_npc_chat(
                     ),
                 )
 
-                if relationship_claim_turn:
+                if direct_claim_turn:
                     from crimescene.chat.npc_approved_responses import (
-                        build_relationship_retry_plan,
+                        build_approved_question_plan,
                     )
 
-                    retry_plan = build_relationship_retry_plan(
+                    retry_plan = build_approved_question_plan(
                         retry_plan,
                         claim_requirements,
                     )

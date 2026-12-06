@@ -115,6 +115,55 @@ _ALIBI_ACTIVITY = re.compile(
 ALIBI_ACTIVITY_QUESTION = "그날 무엇을 했나요?"
 
 
+# Issue #406: narrowly scoped investigation intents.
+MEETING_QUESTION = "사건 당일 신기범을 만났나요?"
+CCTV_FAILURE_QUESTION = "CCTV가 중단된 이유는 무엇인가요?"
+
+_MEETING_CLAIM = re.compile(
+    r"(?:(?:어제|그날(?:\s*밤)?|사건\s*당일(?:\s*밤)?)\s*)?"
+    r"(?:신기범(?:\s*씨)?|기범|피해자)"
+    r"(?:을|를|과|와|이랑|랑|하고)?\s*"
+    r"(?:직접\s*)?"
+    r"(?:만났어|만났어요|만났나요|만났습니까|"
+    r"만나셨나요|만나셨어요|만나셨습니까|"
+    r"면담했어|면담했나요|면담하셨나요|"
+    r"면담한\s*적\s*있나요)"
+    r"[?!.~]*"
+)
+
+_CCTV_FAILURE = re.compile(
+    r"(?:그날\s*|당시\s*)?"
+    r"(?:CCTV|씨씨티비|보안\s*카메라|감시\s*카메라)"
+    r"(?:가|는|를|을)?\s*"
+    r"(?:"
+    r"왜\s*(?:꺼졌어|꺼졌어요|꺼졌나요|"
+    r"멈췄어|멈췄어요|멈췄나요|"
+    r"중단됐나요|중단되었나요|중단됐어요)"
+    r"|(?:중단|정지|장애)의?\s*(?:원인|이유)"
+    r"(?:이|가|은|는)?\s*"
+    r"(?:뭐야|뭐예요|뭔가요|무엇인가요|무엇입니까)"
+    r"|고장\s*(?:났나요|났어요|났어)"
+    r")"
+    r"[?!.~]*",
+    re.IGNORECASE,
+)
+
+
+def initial_claim_intent(question: str) -> str | None:
+    if not history_question_allowed(question):
+        return None
+
+    value = _bounded_profile_question(question)
+
+    if _MEETING_CLAIM.fullmatch(value):
+        return "MEETING"
+
+    if _CCTV_FAILURE.fullmatch(value):
+        return "CCTV_FAILURE"
+
+    return None
+
+
 def normalize_npc_question(question: str) -> str:
     """전체 일치한 질문만 변환한다. 복합 요청·보호 입력은 그대로 둔다."""
     if _is_explicit_relation_alias(question):

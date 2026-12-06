@@ -22,6 +22,13 @@ function EvidenceThumb({ src }: { src: string }) {
   if (failed) return <FileText size={28} />
   return <img className={styles.thumb} src={src} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
 }
+type RouteFilter = 'all' | 'initial' | 'question' | 'present'
+const ROUTE_FILTERS: { key: RouteFilter; label: string }[] = [
+  { key: 'all', label: '전체' },
+  { key: 'initial', label: '현장' },
+  { key: 'question', label: '질문' },
+  { key: 'present', label: '제시' },
+]
 
 // onClose: 통합 화면 팝업을 닫는 함수(「이 증거로 질문」 뒤에 부른다)
 export default function Evidence({ embedded = false, onNpcSelect, onClose }: EmbedProps & { onClose?: () => void } = {}) {
@@ -39,6 +46,9 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
   // 증거 비교: 켜면 증거를 최대 2개까지 골라 나란히 본다. 3번째를 고르면 먼저 고른 것이 빠진다.
   const [compareMode, setCompareMode] = useState(false)
   const [picks, setPicks] = useState<string[]>([])
+  // 목록 거르기: 이름·번호 검색과 획득 경로. 거르는 중에는 확보한 증거만 보인다
+  const [query, setQuery] = useState('')
+  const [route, setRoute] = useState<RouteFilter>('all')
   // 처음 들어올 때의 '새 증거' 목록을 기억해 NEW 표시를 하고, 내비게이션 점은 지운다
 
   useEffect(() => { void ensure() }, [ensure])
@@ -64,6 +74,16 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
     if (!compareMode) { setSelected(id); setDocIdx(0); return }
     setPicks((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id].slice(-2)))
   }
+  const q = query.trim().toLowerCase()
+  const filtering = q !== '' || route !== 'all'
+  const visible = slots
+    .map((id, i) => ({ id, i }))
+    .filter(({ id }) => {
+      if (!filtering) return true
+      if (!found.includes(id)) return false
+      if (route !== 'all' && cache[id]?.acquiredBy !== route) return false
+      return !q || id.toLowerCase().includes(q) || evidenceName(id, cache, session).toLowerCase().includes(q)
+    })
   const coll = session?.collection
   const pct = coll && coll.total > 0 ? Math.round((coll.score / coll.total) * 100) : 0
 
@@ -108,8 +128,24 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
             </div>
           </header>
 
+          <div className={styles.filterBar} role="search">
+            <input
+              type="search"
+              className={styles.filterInput}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="증거 이름·번호 검색"
+              aria-label="증거 검색"
+            />
+            <span className={styles.filterGroup} role="group" aria-label="획득 경로">
+              {ROUTE_FILTERS.map((f) => (
+                <button key={f.key} type="button" className={styles.filterBtn} aria-pressed={route === f.key} onClick={() => setRoute(f.key)}>{f.label}</button>
+              ))}
+            </span>
+          </div>
+
           <ul className={styles.grid}>
-            {slots.map((id, i) => {
+            {visible.map(({ id, i }) => {
               const has = found.includes(id)
               const d = cache[id]
               const photo = has && d
@@ -136,6 +172,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
               )
             })}
           </ul>
+          {filtering && visible.length === 0 && <p className={styles.empty}>조건에 맞는 증거가 없습니다.</p>}
         </section>
 
         <aside className={styles.viewer} aria-label={compareMode ? '증거 비교' : '증거 상세'}>

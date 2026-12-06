@@ -14,7 +14,7 @@ import styles from './Accuse.module.css'
 const RECON_ERROR: Record<number, string> = {
   403: '지금은 재구성을 제출할 수 없습니다. 보유하지 않은 증거가 포함됐을 수 있습니다.',
   409: '게임 상태가 바뀌었습니다. 다시 제출해 주세요.',
-  422: '항목마다 증거를 2~3개씩, 3개 항목 이상 골라 주세요.',
+  422: '네 항목 모두 증거를 2~3개씩 골라 주세요.',
   503: '재구성 기능을 지금 사용할 수 없습니다.',
 }
 
@@ -83,7 +83,7 @@ export default function Accuse() {
     if (!session || busy) return
     setBusy(true); setError(null)
     try {
-      // 2개 이상 고른 항목만 보낸다 (서버 규칙: 항목당 2~3개, 3항목 이상)
+      // 2개 이상 고른 항목만 보낸다 (서버 규칙: 항목당 2~3개, 4항목 모두)
       const selections = Object.fromEntries(filled.map(({ key }) => [key, recon[key]!]))
       setReconResult((await api.reconstruct(session.sessionId, selections)) ? 'accepted' : 'rejected')
     } catch (e) {
@@ -136,7 +136,7 @@ export default function Accuse() {
         {showRecon && (
           <section aria-label="사건 재구성" className={styles.recon}>
             <h2>사건 재구성</h2>
-            <p>항목마다 근거가 되는 증거를 2~3개 고르세요. 3개 항목 이상 채우면 제출할 수 있습니다. 재구성 없이도 지목할 수 있습니다.</p>
+            <p>항목마다 근거가 되는 증거를 2~3개 고르세요. 네 항목을 모두 채우면 제출할 수 있습니다. 같은 증거를 여러 항목에 써도 됩니다. 재구성 없이도 지목할 수 있습니다.</p>
             {reconResult !== 'accepted' && RECON_AXES.map(({ key, label }) => (
               <div key={key} className={styles.reconRow}>
                 <span className={styles.reconLabel}>{label} <small>{recon[key]?.length ?? 0}/3</small></span>
@@ -152,7 +152,7 @@ export default function Accuse() {
             ))}
             <div className={styles.row}>
               {reconResult && <span role="status">{reconResult === 'accepted' ? '재구성이 확인되었습니다.' : '재구성이 성립하지 않았습니다. 증거 조합을 다시 살펴보세요.'}</span>}
-              {reconResult !== 'accepted' && <button type="button" className="btn btn--primary" disabled={busy || filled.length < 3} onClick={() => void submitRecon()}>재구성 제출</button>}
+              {reconResult !== 'accepted' && <button type="button" className="btn btn--primary" disabled={busy || filled.length < RECON_AXES.length} onClick={() => void submitRecon()}>재구성 제출</button>}
             </div>
           </section>
         )}

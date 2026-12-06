@@ -96,6 +96,11 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
   const present = useChatStore((s) => s.present)
 
   const [text, setText] = useState('')
+  // 불러온 대화 안에서 찾기(서버 검색 아님). 맞는 말풍선만 남긴다
+  const [findText, setFindText] = useState('')
+  const fq = findText.trim().toLowerCase()
+  const hits = fq ? messages.filter((m) => m.text.toLowerCase().includes(fq)).length : 0
+  useEffect(() => { setFindText('') }, [npcId])
   const [pickOpen, setPickOpen] = useState(false)
   // 고르는 창 안 「나란히 보기」(증거 2개를 좌우로)
   const [sideBySide, setSideBySide] = useState(false)
@@ -566,6 +571,20 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
             </em>}
           </header>
 
+          {messages.length > 0 && (
+            <div className={styles.findBar} role="search">
+              <input
+                type="search"
+                className={styles.findInput}
+                value={findText}
+                onChange={(e) => setFindText(e.target.value)}
+                placeholder="이 대화에서 찾기"
+                aria-label="대화 검색"
+              />
+              {fq && <span role="status">{hits}건</span>}
+            </div>
+          )}
+
           {/* 증거 확보 안내 */}
 
           {(available.length > 0 || collectError) && (
@@ -636,7 +655,9 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
                 </p>
               )}
 
-            {messages.map((message, i) => (
+            {fq && hits === 0 && <p className={styles.hint} role="status">「{findText.trim()}」이(가) 들어간 대화가 없습니다.</p>}
+
+            {messages.map((message, i) => (fq && !message.text.toLowerCase().includes(fq)) ? null : (
               <div
                 key={message.id}
                 className={[

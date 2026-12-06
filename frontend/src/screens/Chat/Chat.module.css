@@ -204,3 +204,6 @@ li:nth-child(even) .polaroid { transform: rotate(1.4deg); }
 .modalWide { width: min(980px, 100%); max-height: 90vh; overflow-y: auto; }
 /* 면담 중 「관련 자료 확인」 결과 안내 */
 .actionMsg { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: var(--paper-300, #c9bb9c); }
+.findBar { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: var(--line); font-size: var(--fs-cap); color: var(--paper-400); }
+.findInput { flex: 1; min-width: 0; height: var(--btn-h-sm); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-small); color: var(--paper-100); background: var(--ink-800); border: var(--line); border-radius: 6px; }
+.findInput::placeholder { color: var(--paper-400); }

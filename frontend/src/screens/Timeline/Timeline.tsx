@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { getTimeline, type Timeline as TimelineData, type TimelineItem } from '../../api/timelineApi'
-import { useGameStore } from '../../store/gameStore'
+import { evidenceName, useGameStore } from '../../store/gameStore'
 import { useNoteStore } from '../../store/noteStore'
+import { EvidenceCompare } from '../Evidence/EvidenceParts'
 import type { EmbedProps } from '../embed'
 import styles from './Timeline.module.css'
 
@@ -23,6 +24,16 @@ export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; 
   const [onlyMarked, setOnlyMarked] = useState(false)
   const marks = useNoteStore((s) => s.marks)
   const toggleMark = useNoteStore((s) => s.toggleMark)
+  // 항목 아래에 펼친 근거 증거(한 번에 하나). 값은 「항목ID:증거ID」
+  const [openEv, setOpenEv] = useState<string | null>(null)
+  const session = useGameStore((s) => s.session)
+  const cache = useGameStore((s) => s.evidence)
+  const loadEvidence = useGameStore((s) => s.loadEvidence)
+  const toggleEv = (key: string, evidenceId: string) => {
+    if (openEv === key) { setOpenEv(null); return }
+    void loadEvidence(evidenceId)
+    setOpenEv(key)
+  }
   const q = query.trim().toLowerCase()
   const filtered = items.filter((item) =>
     (!onlyMarked || marks.includes(item.id)) &&
@@ -72,6 +83,24 @@ export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; 
                 <button type="button" className={styles.mark} aria-pressed={marked} onClick={() => toggleMark(item.id)}>
                   {marked ? '모순 표시 해제' : '모순 표시'}
                 </button>
+              )}
+              {item.sourceIds && item.sourceIds.length > 0 && (
+                <span className={styles.sources}>
+                  {item.sourceIds.map((eid) => {
+                    const key = `${item.id}:${eid}`
+                    const label = item.sourceIds!.length > 1 ? `증거 보기 · ${evidenceName(eid, cache, session)}` : '증거 보기'
+                    return (
+                      <button key={eid} type="button" className={styles.source} aria-expanded={openEv === key} onClick={() => toggleEv(key, eid)}>
+                        {openEv === key ? '증거 닫기' : label}
+                      </button>
+                    )
+                  })}
+                </span>
+              )}
+              {openEv?.startsWith(`${item.id}:`) && (
+                <div className={styles.sourceDetail}>
+                  <EvidenceCompare ids={[openEv.slice(item.id.length + 1)]} />
+                </div>
               )}
             </li>
           )

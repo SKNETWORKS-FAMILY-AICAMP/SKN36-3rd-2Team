@@ -12,6 +12,11 @@ from crimescene.scenario.fund_gap_puzzle import (
 )
 
 
+
+from crimescene.api.expanded_chapter_runtime import (
+    resolve_component_release_version,
+)
+
 MAX_PUZZLE_BYTES = 128 * 1024
 
 
@@ -47,6 +52,8 @@ def configure_expanded_puzzle(
     ):
         raise PermissionError("Invalid puzzle release")
 
+    component_version = resolve_component_release_version(manifest, release_version)
+
     if "approved_fund_gap_puzzle" not in manifest:
 
         print("FUND GAP PUZZLE: NOT APPROVED")
@@ -66,7 +73,7 @@ def configure_expanded_puzzle(
         }
         or approval["status"] != "APPROVED"
         or approval["content_version"] != "case001_1120"
-        or approval["release_version"] != release_version
+        or approval["release_version"] != component_version
         or approval["scene_id"] != "SC-0202"
         or not isinstance(approval["sha256"], str)
         or re.fullmatch(
@@ -122,7 +129,7 @@ def configure_expanded_puzzle(
             "Invalid private puzzle data"
         ) from None
 
-    if puzzle.release_version != release_version:
+    if puzzle.release_version != component_version:
         raise PermissionError("Puzzle version mismatch")
 
     app.state.fund_gap_puzzle = puzzle

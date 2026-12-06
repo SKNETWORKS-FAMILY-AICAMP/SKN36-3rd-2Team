@@ -11,6 +11,11 @@ from crimescene.scenario.loaders.expanded_case_truth_loader import (
 )
 
 
+
+from crimescene.api.expanded_chapter_runtime import (
+    resolve_component_release_version,
+)
+
 APPROVAL_FIELDS = frozenset({
     "status",
     "content_version",
@@ -47,6 +52,8 @@ def load_approved_expanded_truth(
     ):
         raise PermissionError("Invalid truth release identity")
 
+    component_version = resolve_component_release_version(manifest, release_version)
+
     approval = manifest.get("approved_truth")
 
     if not isinstance(approval, dict):
@@ -58,7 +65,7 @@ def load_approved_expanded_truth(
     if (
         approval["status"] != "APPROVED"
         or approval["content_version"] != "case001_1120"
-        or approval["release_version"] != release_version
+        or approval["release_version"] != component_version
         or approval["access_scope"] != "ENGINE_ONLY"
     ):
         raise PermissionError("Invalid expanded truth approval")

@@ -22,3 +22,7 @@
 .marked .mark { color: var(--blood-400); }
 .list p b { color: var(--paper-100); font-weight: 600; }
 .desc { display: block; margin-top: 2px; font-size: var(--fs-small); color: var(--paper-300); }
+.sources { grid-column: 2; display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.source { padding: 0; font-size: var(--fs-cap); color: var(--brass-400); background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.source[aria-expanded='true'] { color: var(--paper-300); }
+.sourceDetail { grid-column: 1 / -1; margin-top: var(--sp-2); }

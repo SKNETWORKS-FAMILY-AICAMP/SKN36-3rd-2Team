@@ -61,6 +61,8 @@ export default function Timeline({ embedded = false }: EmbedProps = {}) {
   const revision = useGameStore((s) => s.session?.revision)
   const [data, setData] = useState<TimelineData | null>(null)
   const [failed, setFailed] = useState(false)
+  // 첫 응답을 받기 전에는 「불러오는 중」, 받았는데 서버에 타임라인이 없으면(null) 「서버 준비 중」
+  const [loaded, setLoaded] = useState(false)
   // 이번에 열었을 때의 기준. 화면을 닫기 전까지는 같은 항목에 「새로 알게 됨」이 남는다
   const [seen, setSeen] = useState(0)
 
@@ -73,10 +75,10 @@ export default function Timeline({ embedded = false }: EmbedProps = {}) {
     getTimeline(sessionId)
       .then((t) => {
         if (!alive) return
-        setData(t); setFailed(false)
+        setData(t); setFailed(false); setLoaded(true)
         if (t) try { localStorage.setItem(seenKey(sessionId), String(t.revision)) } catch { /* ignore */ }
       })
-      .catch(() => { if (alive) setFailed(true) })
+      .catch(() => { if (alive) { setFailed(true); setLoaded(true) } })
     return () => { alive = false }
   }, [sessionId, revision])
 
@@ -84,7 +86,8 @@ export default function Timeline({ embedded = false }: EmbedProps = {}) {
     <section className={`${styles.page} ${embedded ? styles.embedded : ''}`} aria-label="타임라인">
       <h2 className={styles.title}>타임라인</h2>
       {failed ? <p className={styles.empty} role="status">타임라인을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.</p>
-        : !data ? <p className={styles.empty} role="status">서버 준비 중입니다. 알게 된 사실이 생기면 여기에 순서대로 쌓입니다.</p>
+        : !loaded ? <p className={styles.empty} role="status">불러오는 중입니다.</p>
+: !data ? <p className={styles.empty} role="status">서버 준비 중입니다. 알게 된 사실이 생기면 여기에 순서대로 쌓입니다.</p>
         : data.items.length === 0 ? <p className={styles.empty} role="status">아직 알게 된 사실이 없습니다. 증거를 모으고 인물에게 질문해 보세요.</p>
         : <TimelineList items={data.items} seen={seen} canMark={data.contradictionMarkingAvailable} />}
     </section>

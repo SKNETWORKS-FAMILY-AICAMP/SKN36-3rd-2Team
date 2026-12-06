@@ -86,7 +86,9 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
   const [pickOpen, setPickOpen] = useState(false)
   // 고르는 창 안 「나란히 보기」(증거 2개를 좌우로)
   const [sideBySide, setSideBySide] = useState(false)
-  const closePick = () => { setPickOpen(false); setSideBySide(false) }
+  // 이미 2개를 골랐는데 3번째를 누르면 보여 주는 안내
+  const [pickNotice, setPickNotice] = useState('')
+  const closePick = () => { setPickOpen(false); setSideBySide(false); setPickNotice('') }
   // 제시할 증거(칩, 최대 2개): 입력창 위에 표시되고, 다음 전송 때 질문과 함께 보낸다
   const draft = useChatStore((s) => s.draft)
   const { addDraft, removeDraft, clearDraft } = useChatStore.getState()
@@ -777,7 +779,7 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
             {legacy?.ids.map((id) => (
               <button key={id} type="button" className="btn" onClick={() => void takeLegacy(id)} disabled={busy || legacyBusy}>
                 <FolderSearch size={16} />
-                {legacyBusy ? '확인 중…' : `자료 확보 · ${label(id)}`}
+                {legacyBusy ? '확인 중…' : `자료 확보${evidence[id]?.title ?? session?.evidenceNames?.[id] ? ` · ${label(id)}` : ''}`}
               </button>
             ))}
             {actionMsg && <p className={styles.actionMsg} role="status">{actionMsg}</p>}
@@ -927,6 +929,7 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
               ) : (
                 <>
                   <p className={styles.none} aria-live="polite">{SERVER_PRESENT_MAX < MAX_DRAFT ? `나란히 보기는 ${MAX_DRAFT}개, 제시는 ${SERVER_PRESENT_MAX}개까지 됩니다` : `한 번에 최대 ${MAX_DRAFT}개까지 고를 수 있습니다`} · {draft.length} / {MAX_DRAFT}</p>
+                  {pickNotice && <p className={styles.none} role="alert">{pickNotice}</p>}
                   <ul>
                     {found.map((id) => {
                       const on = draft.includes(id)
@@ -935,8 +938,12 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
                           <button
                             type="button"
                             aria-pressed={on}
-                            disabled={!on && draft.length >= MAX_DRAFT}
-                            onClick={() => (on ? removeDraft(id) : addDraft(id))}
+                            aria-disabled={!on && draft.length >= MAX_DRAFT}
+                            onClick={() => {
+                              if (on) removeDraft(id)
+                              else if (!addDraft(id)) { setPickNotice(`최대 ${MAX_DRAFT}개까지 선택할 수 있습니다`); return }
+                              setPickNotice('')
+                            }}
                           >
                             <FileSearch size={16} />
                             <span>{label(id)}</span>

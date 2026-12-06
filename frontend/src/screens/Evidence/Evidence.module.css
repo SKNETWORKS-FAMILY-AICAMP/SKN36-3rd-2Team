@@ -12,6 +12,13 @@
 .bar { display: block; height: 6px; background: var(--ink-600); }
 .bar i { display: block; height: 100%; background: var(--brass-500); transition: width .6s var(--ease-soft); }
 .lbl { font-size: 12px; color: var(--paper-400); }
+.filterBar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 16px; }
+.filterInput { flex: 1 1 160px; min-width: 140px; padding: 8px 10px; font: inherit; font-size: 13px; color: var(--paper-100); background: var(--ink-700); border: 1px solid var(--ink-600); }
+.filterInput:focus-visible { outline: 1px solid var(--brass-500); }
+.filterGroup { display: flex; gap: 6px; }
+.filterBtn { padding: 6px 12px; font-size: 13px; color: var(--paper-300); background: var(--ink-700); border: 1px solid var(--ink-600); cursor: pointer; }
+.filterBtn:hover { border-color: var(--brass-500); }
+.filterBtn[aria-pressed='true'] { color: var(--paper-100); border-color: var(--brass-400); background: rgba(198,164,115,.12); }
 
 .grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 18px; }
 .item { width: 100%; aspect-ratio: 4 / 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; border: 0; cursor: pointer; transform: rotate(var(--tilt)); transition: transform .2s; text-align: center; }

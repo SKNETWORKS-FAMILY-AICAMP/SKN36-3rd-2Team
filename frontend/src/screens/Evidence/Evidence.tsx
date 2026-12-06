@@ -42,6 +42,10 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
   // 「이 증거로 질문」: 면담 입력창 위 칩(최대 2개)에 붙인다
   const draft = useChatStore((s) => s.draft)
   const addDraft = useChatStore((s) => s.addDraft)
+  const clearDraft = useChatStore((s) => s.clearDraft)
+  const askWho = session?.activeCharacterId ? npcName(session.activeCharacterId) : null
+  const goAsk = () => { if (embedded) onClose?.(); else navigate('/chat') }
+  const askWithPicks = () => { clearDraft(); picks.forEach((id) => addDraft(id)); goAsk() }
   const [docIdx, setDocIdx] = useState(0)
   // 증거 비교: 켜면 증거를 최대 2개까지 골라 나란히 본다. 3번째를 고르면 먼저 고른 것이 빠진다.
   const [compareMode, setCompareMode] = useState(false)
@@ -186,6 +190,11 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                 <FundGapEntry picks={picks} enabled={picks.length === 2 && session?.currentChapter === 'CH02' && session.phase === 'INVESTIGATION'} />
                 {/* 수사 중에 증거 2개를 고르면 보인다. 맞는 조합인지는 서버가 정한다 */}
                 <InferenceEntry picks={picks} />
+                {picks.length === 2 && (
+                  <button type="button" className={`btn btn--sm ${styles.askBtn}`} onClick={askWithPicks}>
+                    {askWho ? `${askWho}에게 두 증거로 질문` : '두 증거로 질문'}
+                  </button>
+                )}
               </div>
             )
           ) : !detail ? (
@@ -235,9 +244,9 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                       type="button"
                       className={`btn btn--sm ${styles.askBtn}`}
                       disabled={draft.includes(detail.id) || draft.length >= MAX_DRAFT}
-                      onClick={() => { if (!addDraft(detail.id)) return; if (embedded) onClose?.(); else navigate('/chat') }}
+                      onClick={() => { if (addDraft(detail.id)) goAsk() }}
                     >
-                      {draft.includes(detail.id) ? '질문 칸에 붙음 ✓' : draft.length >= MAX_DRAFT ? `최대 ${MAX_DRAFT}개까지 붙일 수 있음` : '이 증거로 질문'}
+                      {draft.includes(detail.id) ? '질문 칸에 붙음 ✓' : draft.length >= MAX_DRAFT ? `최대 ${MAX_DRAFT}개까지 붙일 수 있음` : askWho ? `${askWho}에게 이 증거로 질문` : '이 증거로 질문'}
                     </button>
                   </>
                 )

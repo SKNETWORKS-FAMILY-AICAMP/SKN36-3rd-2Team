@@ -40,7 +40,7 @@ function StatementCompare({ pair, onClose }: { pair: SavedStatement[]; onClose: 
 }
 
 // 직접 쓰는 빈 노트. 시스템이 내용을 채우지 않는다. 항목은 "나만의 추리" 하나뿐이다.
-export default function Notebook({ compact = false }: { compact?: boolean }) {
+export default function Notebook({ compact = false, mode = 'all' }: { compact?: boolean; mode?: 'all' | 'statements' | 'notes' }) {
   const notes = useNoteStore((s) => s.notes)
   const setNote = useNoteStore((s) => s.setNote)
   const statements = useNoteStore((s) => s.statements)
@@ -60,8 +60,9 @@ export default function Notebook({ compact = false }: { compact?: boolean }) {
   const togglePick = (id: string) => setPicks((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length < 2 ? [...cur, id] : cur))
 
   return (
-    <div className={`${styles.book} ${compact ? styles.compact : ''}`}>
+    <div className={`${styles.book} ${compact ? styles.compact : ''} ${mode !== 'all' ? styles.separated : ''}`}>
       <div className={styles.page}>
+        {mode !== 'notes' && <>
         <div className={styles.head}>
           <h3 className="serif">저장한 진술</h3>
           <button type="button" className={styles.cmpBtn} aria-pressed={comparing} disabled={!comparing && statements.length < 2} title={statements.length < 2 ? '진술을 2개 이상 저장하면 대조할 수 있습니다.' : undefined} onClick={toggleCompare}>
@@ -103,6 +104,8 @@ export default function Notebook({ compact = false }: { compact?: boolean }) {
           </ul>
         )}
         {open && pickedList.length === 2 && <StatementCompare pair={pickedList} onClose={() => setOpen(false)} />}
+        </>}
+        {mode !== 'statements' && <>
         <h3 className="serif">{section.title}</h3>
         <textarea
           value={notes.theory}
@@ -112,6 +115,7 @@ export default function Notebook({ compact = false }: { compact?: boolean }) {
           aria-label={section.title}
         />
         <p className={styles.saved}>자동 저장 · 이 기기에만 보관되며 서버로 보내지 않습니다</p>
+        </>}
       </div>
     </div>
   )

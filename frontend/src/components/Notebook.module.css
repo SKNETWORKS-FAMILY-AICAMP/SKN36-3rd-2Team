@@ -57,3 +57,11 @@
 .people { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .people button { font-size: 12px; padding: 2px 10px; color: #3a2c20; background: transparent; border: 1px solid rgba(80,60,30,.35); border-radius: 999px; cursor: pointer; }
 .people button[aria-pressed='true'] { color: #e6dabf; background: #3a2c20; border-color: #3a2c20; }
+/* Play: 분리된 진술 / 직접 작성 노트. 기존 독립 화면은 유지합니다. */
+.separated { display: flex; flex-direction: column; height: 100%; min-height: 0; box-shadow: none; }
+.separated .page { flex: 1 1 0; padding: 12px 14px; overflow-y: auto; overflow-x: hidden; }
+.separated .page h3 { font-size: 17px; margin-bottom: 8px; }
+.separated .statements { flex: 0 0 auto; max-height: none; overflow: visible; margin-bottom: 8px; }
+.separated .page textarea { flex: 1 1 100px; min-height: 96px; width: 100%; }
+.separated .entry { overflow-wrap: anywhere; }
+.separated .head, .separated .pickBar { flex-wrap: wrap; }

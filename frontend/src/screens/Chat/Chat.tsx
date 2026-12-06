@@ -68,6 +68,12 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
   const error = useChatStore((s) => s.error)
   const load = useChatStore((s) => s.load)
   const retry = useChatStore((s) => s.retry)
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (typing !== npcId) { setSlow(false); return }
+    const t = setTimeout(() => setSlow(true), 8000)
+    return () => clearTimeout(t)
+  }, [typing, npcId])
   const canRetry = useChatStore((s) => s.canRetry)
   const send = useChatStore((s) => s.send)
   // 진술 저장: 메시지 id는 새로고침하면 바뀌므로 인물+내용으로 구분한다
@@ -714,6 +720,7 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
                     <i />
                     <i />
                   </p>
+                  {slow && <span className={styles.slowNote}>답변을 정리하고 있습니다. 조금만 기다려 주세요.</span>}
                 </div>
               </div>
             )}

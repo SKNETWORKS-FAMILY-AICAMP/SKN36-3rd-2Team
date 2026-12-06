@@ -49,7 +49,21 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
   // 목록 거르기: 이름·번호 검색과 획득 경로. 거르는 중에는 확보한 증거만 보인다
   const [query, setQuery] = useState('')
   const [route, setRoute] = useState<RouteFilter>('all')
-  // 처음 들어올 때의 '새 증거' 목록을 기억해 NEW 표시를 하고, 내비게이션 점은 지운다
+  // 안 열어 본 증거에 「새로」 표시. 열어 본 증거는 브라우저에 세션별로 기억한다
+  const seenKey = `serin-evidence-seen:${session?.sessionId ?? ''}`
+  const [seen, setSeen] = useState<string[]>([])
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(seenKey) ?? '[]')
+      setSeen(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [])
+    } catch { setSeen([]) }
+  }, [seenKey])
+  const markSeen = (id: string) => setSeen((cur) => {
+    if (cur.includes(id)) return cur
+    const next = [...cur, id]
+    try { localStorage.setItem(seenKey, JSON.stringify(next)) } catch { /* 저장소 사용 불가 */ }
+    return next
+  })
 
   useEffect(() => { void ensure() }, [ensure])
 
@@ -71,6 +85,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
   }
 
   const pickItem = (id: string) => {
+    markSeen(id)
     if (!compareMode) { setSelected(id); setDocIdx(0); return }
     setPicks((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id].slice(-2)))
   }
@@ -159,10 +174,11 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                     className={`${styles.item} ${has ? styles.have : styles.lost} ${(compareMode ? picks.includes(id) : selected === id) ? styles.sel : ''}`}
                     onClick={() => pickItem(id)}
                     aria-pressed={compareMode ? picks.includes(id) : undefined}
-                    aria-label={has ? evidenceName(id, cache, session) : '아직 확보하지 못한 증거'}
+                    aria-label={has ? `${evidenceName(id, cache, session)}${seen.includes(id) ? '' : ' · 새로'}` : '아직 확보하지 못한 증거'}
                   >
                     <span className={styles.no}>{id}</span>
                     {compareMode && picks.includes(id) && <i className={styles.pickNo}>{picks.indexOf(id) + 1}</i>}
+                    {has && !seen.includes(id) && <i className={styles.newTag} aria-hidden="true">새로</i>}
                     {photo ? (
                       <EvidenceThumb key={photo.thumb} src={photo.thumb} />
                     ) : has ? <FileText size={28} /> : <Lock size={24} />}

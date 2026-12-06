@@ -68,6 +68,11 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
   const error = useChatStore((s) => s.error)
   const load = useChatStore((s) => s.load)
   const retry = useChatStore((s) => s.retry)
+  // 인물이나 챕터가 바뀌면 이전 면담 오류 문구를 지운다(오류는 인물 구분 없이 하나로 저장됨)
+  const currentChapter = useGameStore((s) => s.session?.currentChapter)
+  useEffect(() => {
+    useChatStore.setState({ error: null, canRetry: false })
+  }, [npcId, currentChapter])
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     if (typing !== npcId) { setSlow(false); return }

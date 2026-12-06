@@ -807,7 +807,10 @@ novelty 필드에 다음 중 하나를 반환하세요.
         raw,
         len(candidate.segments),
     ):
-        logger.info("NPC_SYNTHESIS_VERDICT=REJECT")
+        logger.warning(
+            "NPC_SYNTHESIS_VERDICT=REJECT reason=SEMANTIC_OR_VERDICT_CONTRACT",
+            extra={"npc_stage": "validation", "npc_reason": "SEMANTIC_OR_VERDICT_CONTRACT"},
+        )
 
         if allow_partial is True and len(candidate.segments) > 1:
             indices = _supported_segment_indices(

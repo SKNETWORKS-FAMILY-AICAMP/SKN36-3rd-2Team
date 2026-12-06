@@ -147,7 +147,7 @@ def is_schedule_ack_context(evidence_dialogue):
         evidence_dialogue is not None
         and evidence_dialogue.character_id == "C01"
         and evidence_dialogue.evidence_ids == ("E01",)
-        and not evidence_dialogue.comparison_only
+        and (not evidence_dialogue.comparison_only or evidence_dialogue.restored_presentation)
     )
 
 

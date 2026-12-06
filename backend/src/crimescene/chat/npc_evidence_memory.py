@@ -1,12 +1,22 @@
 """Deterministic recall of explicitly presented evidence."""
 
 import re
+from dataclasses import dataclass
+
 
 from crimescene.chat.npc_input_security import (
     history_question_allowed,
     protected_request,
 )
 from crimescene.scenario.schemas.game_state import GamePhase
+
+
+@dataclass(frozen=True)
+class PresentationAnchor:
+    session_id: str
+    character_id: str
+    evidence_ids: tuple[str, ...]
+    revision: int
 
 
 LAST_EVIDENCE_PATTERN = re.compile(

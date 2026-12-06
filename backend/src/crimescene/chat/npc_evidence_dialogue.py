@@ -32,6 +32,7 @@ class EvidenceDialogueContext:
     first_presentation: bool
     secondary_evidence_id: str | None = None
     comparison_only: bool = False
+    restored_presentation: bool = False
 
     @property
     def evidence_ids(self) -> tuple[str, ...]:
@@ -81,6 +82,14 @@ class EvidenceDialogueContext:
 
         if type(self.comparison_only) is not bool:
             raise TypeError("Invalid comparison status")
+
+        if type(self.restored_presentation) is not bool:
+            raise TypeError("Invalid restoration status")
+        if self.restored_presentation and (
+            not self.comparison_only
+            or not set(self.evidence_ids).issubset(state.presented.get(character_id, ()))
+        ):
+            raise PermissionError("Restoration requires previous presentation")
 
         if self.comparison_only and self.first_presentation:
             raise PermissionError("Invalid comparison context")

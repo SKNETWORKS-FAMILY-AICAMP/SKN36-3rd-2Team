@@ -340,6 +340,14 @@ class NPCSessionStore:
 
             return tuple(history) if history is not None else ()
 
+    def get_presentation_anchor(self, state, character_id):
+        if self.get_active_npc(state) != character_id:
+            raise PermissionError("Inactive NPC")
+        loader = getattr(self._repository, "load_presentation_anchor", None)
+        if not callable(loader):
+            return None
+        return loader(state.session_id, character_id, current_revision=state.revision)
+
     def get_last_presentation_record(
         self,
         state: GameState,

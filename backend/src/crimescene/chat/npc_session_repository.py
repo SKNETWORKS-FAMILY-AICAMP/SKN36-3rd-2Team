@@ -639,6 +639,27 @@ class SQLiteNPCSessionRepository:
 
         return tuple(values), tuple(names)
 
+    def load_presentation_anchor(self, session_id, character_id, *, current_revision):
+        """Read explicit presentation provenance without changing game state."""
+        from crimescene.chat.npc_evidence_memory import PresentationAnchor
+
+        self._validate_revision(current_revision)
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT evidence_ids_json, state_revision FROM npc_last_presentations "
+                "WHERE session_id = ? AND character_id = ? AND state_revision <= ?",
+                (session_id, character_id, current_revision),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            ids = json.loads(row["evidence_ids_json"])
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(ids, list):
+            return None
+        return PresentationAnchor(session_id, character_id, tuple(ids), row["state_revision"])
+
     def load_last_presentation_record(
         self,
         session_id: str,

@@ -1007,6 +1007,11 @@ class _StagedSessionRepository:
             current_revision=current_revision,
         )
 
+    def load_presentation_anchor(self, session_id, character_id, *, current_revision):
+        return self._source.load_presentation_anchor(
+            session_id, character_id, current_revision=current_revision,
+        )
+
     def load_last_presentation_record(
         self,
         session_id: str,

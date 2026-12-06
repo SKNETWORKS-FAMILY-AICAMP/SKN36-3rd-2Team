@@ -181,16 +181,21 @@ def parse_synthesis_candidate(
 ) -> SynthesisCandidate | None:
     """Validate structure and exact source attribution."""
 
+    def rejected(reason):
+        logger.warning("NPC_SYNTHESIS_REJECTED reason=%s", reason,
+                       extra={"npc_stage": "parse", "npc_reason": reason})
+        return None
+
     if not isinstance(plan, NPCReplyPlan):
         raise TypeError("NPCReplyPlan required")
 
     context = plan.authorized_context
 
     if context is None or not _is_plan_bound_to_context(plan, context):
-        return None
+        return rejected("CONTEXT_BINDING")
 
     if not isinstance(raw, str) or len(raw) > MAX_OUTPUT_LENGTH:
-        return None
+        return rejected("INVALID_OUTPUT")
 
     try:
         data = json.loads(
@@ -198,28 +203,28 @@ def parse_synthesis_candidate(
             object_pairs_hook=_reject_duplicate_json_keys,
         )
     except (ValueError, TypeError, RecursionError):
-        return None
+        return rejected("INVALID_JSON")
 
     if not isinstance(data, dict) or set(data) != {"segments"}:
-        return None
+        return rejected("INVALID_SCHEMA")
 
     entries = data["segments"]
 
     if not isinstance(entries, list):
-        return None
+        return rejected("INVALID_SEGMENTS")
 
     if not 1 <= len(entries) <= MAX_SEGMENTS:
-        return None
+        return rejected("NO_RELEVANT_GROUND" if not entries else "SEGMENT_LIMIT")
 
     segments = []
     unique_quotes = {}
 
     for entry in entries:
         if not isinstance(entry, dict):
-            return None
+            return rejected("INVALID_SEGMENT")
 
         if set(entry) != {"text", "quotes"}:
-            return None
+            return rejected("INVALID_SEGMENT_SCHEMA")
 
         text = entry["text"]
         quotes = entry["quotes"]
@@ -231,20 +236,20 @@ def parse_synthesis_candidate(
             or not is_renderable_quote(text)
             or protected_request(text)
         ):
-            return None
+            return rejected("TEXT_GUARD")
 
         if not isinstance(quotes, list) or not 1 <= len(quotes) <= 3:
-            return None
+            return rejected("INVALID_QUOTES")
 
         verified_quotes = []
         seen = set()
 
         for item in quotes:
             if not isinstance(item, dict):
-                return None
+                return rejected("INVALID_QUOTE")
 
             if set(item) != {"source_id", "quote"}:
-                return None
+                return rejected("INVALID_QUOTE_SCHEMA")
 
             source_id = item["source_id"]
             quote = item["quote"]
@@ -254,12 +259,12 @@ def parse_synthesis_candidate(
                 or not isinstance(quote, str)
                 or quote != quote.strip()
             ):
-                return None
+                return rejected("INVALID_QUOTE_VALUE")
 
             key = (source_id, quote)
 
             if key in seen:
-                return None
+                return rejected("DUPLICATE_QUOTE")
 
             seen.add(key)
 
@@ -274,7 +279,7 @@ def parse_synthesis_candidate(
         )
 
     if not 1 <= len(unique_quotes) <= 3:
-        return None
+        return rejected("QUOTE_LIMIT")
 
     # Reuse the existing exact quote and source guard.
     # This callback returns already generated JSON, not a new LLM call.
@@ -291,7 +296,7 @@ def parse_synthesis_candidate(
     )
 
     if not canonical.grounded:
-        return None
+        return rejected("CANONICAL_SOURCE_GUARD")
 
     return SynthesisCandidate(
         segments=tuple(segments),
@@ -894,6 +899,7 @@ def propose_synthesis(
     context = plan.authorized_context
 
     if context is None or not _is_plan_bound_to_context(plan, context):
+        logger.warning("NPC_SYNTHESIS_GENERATION_BLOCKED reason=CONTEXT_BINDING")
         return None
 
     payload = json.loads(plan.messages[1]["content"])
@@ -901,6 +907,7 @@ def propose_synthesis(
     question = payload["player_question"]
 
     if not question.strip() or protected_request(question):
+        logger.warning("NPC_SYNTHESIS_GENERATION_BLOCKED reason=QUESTION_GUARD")
         return None
 
     if (

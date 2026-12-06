@@ -241,3 +241,6 @@
 .reportEvidence li span { font-family: var(--font-mono); color: #6e5730; margin-right: 4px; }
 @media (max-width: 760px) { .reportStats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 480px) { .reportEvidence ul { grid-template-columns: 1fr; } }
+
+.cinematicSettings { position: absolute; top: 16px; right: 20px; z-index: 5; background: var(--ink-800); }
+.reportTop { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }

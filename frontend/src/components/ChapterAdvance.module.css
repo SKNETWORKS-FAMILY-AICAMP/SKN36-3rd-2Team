@@ -3,3 +3,7 @@
 .menu button { text-align: left; }
 .menu small { display: block; margin-top: 2px; font-size: 11px; color: #a29b90; }
 .menu p { margin: 2px 0 0; font-size: 12px; line-height: 1.45; color: #f0c9a0; white-space: normal; }
+
+.menu { animation: menuReveal .18s ease-out; }
+@keyframes menuReveal { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .menu { animation: none; } }

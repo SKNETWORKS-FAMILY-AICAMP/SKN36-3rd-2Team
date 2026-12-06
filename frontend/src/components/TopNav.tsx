@@ -8,6 +8,7 @@ import {
 import { CircleHelp, NotebookPen } from 'lucide-react'
 
 import GameHelp from './GameHelp'
+import GameSettingsButton from './GameSettingsButton'
 import { useGameStore } from '../store/gameStore'
 import { useNoteStore } from '../store/noteStore'
 import styles from './TopNav.module.css'
@@ -107,6 +108,7 @@ export default function TopNav() {
         </nav>
 
         <div className={styles.actions}>
+          <GameSettingsButton iconOnly />
           <button
             type="button"
             className="btn btn--sm"

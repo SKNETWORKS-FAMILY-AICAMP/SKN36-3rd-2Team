@@ -1,0 +1,8 @@
+.loading { display: flex; align-items: center; justify-content: center; gap: 14px;
+  padding: 18px 20px; border: 1px solid var(--brass-700); background: var(--ink-800); color: var(--paper-100); }
+.mark { width: 27px; height: 27px; flex: 0 0 27px; border: 2px solid var(--ink-600);
+  border-top-color: var(--brass-400); border-right-color: var(--brass-700); border-radius: 50%; animation: spin .9s linear infinite; }
+.text { display: grid; gap: 4px; font-size: 14px; }
+.text small { color: var(--brass-400); font: 11px var(--font-mono); letter-spacing: .1em; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .mark { animation: none; border-color: var(--brass-400); } }

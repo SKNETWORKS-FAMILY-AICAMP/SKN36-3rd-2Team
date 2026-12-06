@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import Reveal from './Reveal'
+import LoadingStatus from '../../components/LoadingStatus'
 import { ALBUM, GROUP_PHOTO } from '../../data/characters'
 import {
   ALBUM_TEXT, CASE_INTRO, PHOTO_CAPTION,
@@ -77,7 +78,8 @@ export default function Main() {
   useEffect(() => {
     if (stage !== 'poster' || saved || gallery) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof Element && e.target.closest('button,[role=dialog]')) return
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return
+      if (e.target instanceof Element && e.target.closest('button,input,select,textarea,[contenteditable="true"],[role=dialog]')) return
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
         void begin()
@@ -114,6 +116,7 @@ export default function Main() {
                   </div>
                 </div>
               )}
+              {busy && <div className={styles.startLoading}><LoadingStatus message="사건 기록을 준비하고 있습니다." /></div>}
               {error && (
                 <p role="alert" className={styles.startError}>
                   {error} 다시 시도하세요.

@@ -1,0 +1,19 @@
+.chapterNotice {
+  position: fixed; z-index: 95; top: 76px; left: 50%;
+  transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px);
+  display: grid; gap: 6px; padding: 14px 30px;
+  pointer-events: none; text-align: center;
+  border: 1px solid var(--brass-700); background: var(--ink-800);
+  color: var(--paper-100); box-shadow: var(--shadow-deep);
+  animation: chapterReveal 1.8s ease both;
+}
+.chapterNotice span { font: 12px var(--font-mono); color: var(--brass-400); letter-spacing: .12em; }
+.chapterNotice strong { font: 700 20px var(--font-serif); }
+@keyframes chapterReveal {
+  0% { opacity: 0; transform: translate(-50%, -6px); }
+  16%, 78% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chapterNotice { animation: none; }
+}

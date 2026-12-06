@@ -11,6 +11,8 @@ import { ENDINGS, endingKeyOf, recordEnding, saveEndingScene } from '../../data/
 import { evidenceSlots } from '../../data/publicData'
 import CharacterPortrait from '../../components/CharacterPortrait'
 import VisualNovelDialogue from '../../components/VisualNovelDialogue'
+import LoadingStatus from '../../components/LoadingStatus'
+import GameSettingsButton from '../../components/GameSettingsButton'
 import { npcName } from '../../data/characters'
 import {
   useGameStore,
@@ -461,10 +463,8 @@ export default function Final() {
               CASE 001 · 사건 종료
             </p>
             <h1 className="serif">엔딩 확인</h1>
-            <p className={styles.ending}>
-              {endingError ??
-                '서버에서 엔딩 정보를 불러오는 중입니다.'}
-            </p>
+            {endingError ? <p className={styles.ending} role="alert">{endingError}</p>
+              : <LoadingStatus message="서버에서 엔딩 정보를 불러오는 중입니다." />}
             <button
               type="button"
               className="btn"
@@ -481,10 +481,8 @@ export default function Final() {
       return (
         <div className={styles.page}>
           <main className={styles.wrap}>
-            <p className={styles.ending}>
-              {loadError ??
-                '게임 기록을 확인하는 중입니다.'}
-            </p>
+            {loadError ? <p className={styles.ending} role="alert">{loadError}</p>
+              : <LoadingStatus message="게임 기록을 확인하는 중입니다." />}
 
             {loadError && (
               <button
@@ -518,9 +516,7 @@ export default function Final() {
     return (
       <div className={styles.page}>
         <main className={styles.wrap}>
-          <p className={styles.ending}>
-            마지막 기록을 준비하고 있습니다.
-          </p>
+          <LoadingStatus message="마지막 기록을 준비하고 있습니다." />
         </main>
       </div>
     )
@@ -552,6 +548,7 @@ export default function Final() {
           <img className={styles.cinematicImage} src={sceneUrl} alt="" onError={() => setFailedImages((old) => [...old, sceneUrl])} />
         )}
 
+        <GameSettingsButton className={styles.cinematicSettings} />
         <main className={styles.cinematicMain}>
           <VisualNovelDialogue
             key={`ending-novel-${sessionId}-${step}`}
@@ -591,9 +588,10 @@ export default function Final() {
         animate={{ opacity: 1 }}
         transition={{ duration: reduceMotion ? 0 : 0.8 }}
       >
-        <p className={styles.kicker}>
-          CASE 001 · 마지막 기록: 졸업하지 못한 밤
-        </p>
+        <div className={styles.reportTop}>
+          <p className={styles.kicker}>CASE 001 · 마지막 기록: 졸업하지 못한 밤</p>
+          <GameSettingsButton />
+        </div>
 
         <header className={styles.resultHeader}>
           <p className={styles.verdict}>판정 · {endingLabel}</p>

@@ -38,6 +38,7 @@ li:nth-child(even) .polaroid { transform: rotate(1.4deg); }
 .dots i:nth-child(2) { animation-delay: .2s; }
 .dots i:nth-child(3) { animation-delay: .4s; }
 @keyframes blink { 0%, 80%, 100% { opacity: .25 } 40% { opacity: 1 } }
+.slowNote { display: block; margin-top: 4px; font-size: 12px; color: var(--paper-400); }
 .error { color: var(--blood-400); font-size: 13px; text-align: center; }
 
 .composer { display: flex; align-items: flex-end; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--ink-700); background: var(--ink-950); flex-wrap: wrap; }

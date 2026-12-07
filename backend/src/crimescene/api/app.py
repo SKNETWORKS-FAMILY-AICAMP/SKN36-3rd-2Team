@@ -3391,25 +3391,44 @@ def create_app(
                 set(state.unlocked_characters)
                 & set(EXPECTED_CHARACTER_IDS)
             ):
-                history = get_chat_history(
-                    session_id, npc, request, case001_owner
-                )
+                if internal_partner:
+                    exchanges = repository.load_history(
+                        session_id, npc
+                    )[-64:]
 
-                messages = [
-                    {
-                        "question": (
-                            msg.userMessage if internal_partner
-                            else msg.userMessage[:1500]
-                        ),
-                        "answer": (
-                            msg.displayText if internal_partner
-                            else msg.displayText[:1500]
-                        ),
-                    }
-                    for msg in history.messages[
-                        -(64 if internal_partner else 8):
+                    messages = [
+                        {
+                            "question": exchange.user_message,
+                            "answer": render_stored_npc_message(
+                                exchange.npc_message,
+                                exchange.source_ids,
+                                character_id=npc,
+                                stored_display=exchange.display_text,
+                                binding=(
+                                    session_id,
+                                    exchange.state_revision,
+                                    exchange.user_message,
+                                ),
+                            ),
+                            "revision": exchange.state_revision,
+                            "hasGroundedSource": bool(
+                                exchange.source_ids
+                            ),
+                        }
+                        for exchange in exchanges
                     ]
-                ]
+                else:
+                    history = get_chat_history(
+                        session_id, npc, request, case001_owner
+                    )
+
+                    messages = [
+                        {
+                            "question": msg.userMessage[:1500],
+                            "answer": msg.displayText[:1500],
+                        }
+                        for msg in history.messages[-8:]
+                    ]
 
                 if messages:
                     testimonies.append({

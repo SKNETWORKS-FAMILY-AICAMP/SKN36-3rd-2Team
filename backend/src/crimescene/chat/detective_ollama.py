@@ -123,6 +123,40 @@ def generate_reply(
             "model": MODEL,
         }
 
+    if os.getenv(
+        "CRIMESCENE_DETECTIVE_REASONING_V2", "0"
+    ) == "1":
+        from crimescene.chat import detective_reasoning
+
+        reasoning_reply = detective_reasoning.try_reply(
+            context,
+            question,
+            previous,
+        )
+
+        if reasoning_reply is not None:
+            return {
+                **reasoning_reply,
+                "model": MODEL,
+            }
+
+    if os.getenv(
+        "CRIMESCENE_DETECTIVE_REASONING_V2", "0"
+    ) == "1":
+        from crimescene.chat import detective_collaboration
+
+        collaboration_reply = detective_collaboration.try_reply(
+            context,
+            question,
+            previous,
+        )
+
+        if collaboration_reply is not None:
+            return {
+                **collaboration_reply,
+                "model": MODEL,
+            }
+
     direct_reply = intent.try_reply(
         context,
         question,
@@ -183,6 +217,24 @@ def generate_reply(
                 previous_questions,
                 hybrid=True,
             )
+
+        if os.getenv(
+            "CRIMESCENE_DETECTIVE_REASONING_V2", "0"
+        ) == "1":
+            from crimescene.chat import detective_hypothesis
+
+            hypothesis_reply = detective_hypothesis.try_reply(
+                context,
+                selected,
+                question,
+                hypothesis=hypothesis,
+            )
+
+            if hypothesis_reply is not None:
+                return {
+                    **hypothesis_reply,
+                    "model": MODEL,
+                }
 
         payload = {
             "model": MODEL,
@@ -255,6 +307,17 @@ def generate_reply(
             question,
             hypothesis=hypothesis,
         )
+
+        if os.getenv(
+            "CRIMESCENE_DETECTIVE_REASONING_V2", "0"
+        ) == "1":
+            from crimescene.chat.detective_collaboration import (
+                align_citations,
+            )
+
+            choice, cited_records = align_citations(
+                choice, cited_records, question
+            )
 
         answer = grounding.render_reply(
             choice, cited_records

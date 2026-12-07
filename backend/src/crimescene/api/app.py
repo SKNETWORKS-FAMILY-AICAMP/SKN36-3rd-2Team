@@ -3551,7 +3551,17 @@ def create_app(
 
     from crimescene.chat.detective_jobs import DetectiveJobStore
 
-    detective_jobs = DetectiveJobStore()
+    detective_storage = (
+        repository.detective_memory_storage()
+        if os.getenv(
+            "CRIMESCENE_DETECTIVE_PERSISTENCE_ENABLED", "0"
+        ) == "1"
+        else None
+    )
+
+    detective_jobs = DetectiveJobStore(
+        storage=detective_storage
+    )
 
     def detective_scope(state):
         protected = any(
@@ -3583,13 +3593,22 @@ def create_app(
         if state.phase != GamePhase.INVESTIGATION:
             raise HTTPException(409, "Investigation unavailable")
 
-        return {
-            "enabled": detective_ollama.enabled(),
-            **detective_jobs.read(
+        try:
+            conversation = detective_jobs.read(
                 session_id,
                 detective_scope(state),
                 memory_scope=detective_memory_scope(state),
-            ),
+                expected_state=state,
+            )
+
+        except detective_ollama.DetectiveChatError as exc:
+            raise HTTPException(
+                exc.status_code, str(exc)
+            ) from None
+
+        return {
+            "enabled": detective_ollama.enabled(),
+            **conversation,
         }
 
     @app.post(
@@ -3634,6 +3653,7 @@ def create_app(
                 session_id=session_id,
                 scope=detective_scope(before),
                 memory_scope=detective_memory_scope(before),
+                expected_state=before,
                 question=body.question,
                 context=context,
                 validate=validate,

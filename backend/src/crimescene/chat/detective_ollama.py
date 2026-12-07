@@ -174,6 +174,16 @@ def generate_reply(
         )
 
     try:
+        if os.getenv(
+            "CRIMESCENE_DETECTIVE_HYBRID_RAG", "0"
+        ) == "1":
+            selected = select_context(
+                context,
+                search_question,
+                previous_questions,
+                hybrid=True,
+            )
+
         payload = {
             "model": MODEL,
             "messages": [

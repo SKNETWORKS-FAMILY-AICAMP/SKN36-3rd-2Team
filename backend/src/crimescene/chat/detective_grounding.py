@@ -200,6 +200,8 @@ def select_context(
     context: dict,
     question: str,
     previous_questions: str = "",
+    *,
+    hybrid: bool = False,
 ) -> dict:
     records = collect_records(context)
 
@@ -219,7 +221,19 @@ def select_context(
             + sum(term in text for term in previous_terms)
         )
 
-    records.sort(key=score, reverse=True)
+    if hybrid:
+        from crimescene.chat.detective_retrieval import (
+            rank_records,
+        )
+
+        records = rank_records(
+            records,
+            question,
+            previous_questions,
+            explicit_ids=explicit_ids,
+        )
+    else:
+        records.sort(key=score, reverse=True)
 
     selected = {
         "chapter": context["chapter"],

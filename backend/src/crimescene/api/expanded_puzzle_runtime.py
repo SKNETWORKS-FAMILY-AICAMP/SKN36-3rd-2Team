@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import re
+from dataclasses import dataclass
 
 from pathlib import Path
 
@@ -18,6 +19,15 @@ from crimescene.api.expanded_chapter_runtime import (
 )
 
 MAX_PUZZLE_BYTES = 128 * 1024
+
+
+@dataclass(frozen=True)
+class ApprovedPuzzleBinding:
+    """Bind the verified immutable puzzle to its approving content release."""
+
+    puzzle: FundGapPuzzle
+    component_version: str
+    release_version: str
 
 
 def reject_duplicate_keys(pairs):
@@ -42,8 +52,9 @@ def configure_expanded_puzzle(
     puzzle_path: Path,
 ) -> bool:
 
-    if hasattr(app.state, "fund_gap_puzzle"):
-        del app.state.fund_gap_puzzle
+    for name in ("fund_gap_puzzle", "fund_gap_puzzle_binding"):
+        if hasattr(app.state, name):
+            delattr(app.state, name)
 
     if (
         manifest.get("case_id") != "CASE-001"
@@ -133,6 +144,11 @@ def configure_expanded_puzzle(
         raise PermissionError("Puzzle version mismatch")
 
     app.state.fund_gap_puzzle = puzzle
+    app.state.fund_gap_puzzle_binding = ApprovedPuzzleBinding(
+        puzzle=puzzle,
+        component_version=component_version,
+        release_version=release_version,
+    )
 
     print("FUND GAP PUZZLE: VERIFIED")
 

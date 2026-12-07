@@ -124,6 +124,7 @@ RUNTIME_ATTRIBUTES = (
     "case_truth",
     "expanded_truth_ready",
     "fund_gap_puzzle",
+    "fund_gap_puzzle_binding",
     "fund_gap_puzzle_ready",
     "dialogue_resources",
     "dialogue_policies",

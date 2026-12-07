@@ -475,6 +475,8 @@ def test_lifespan_missing_token_clears_runtime(expanded_runtime):
     env.app.state.case_truth = object()
     env.app.state.expanded_truth_ready = True
     env.app.state.fund_gap_puzzle_ready = True
+    env.app.state.fund_gap_puzzle = object()
+    env.app.state.fund_gap_puzzle_binding = object()
     env.app.state.expanded_runtime_ready = True
 
     with pytest.raises(FileNotFoundError):
@@ -485,6 +487,8 @@ def test_lifespan_missing_token_clears_runtime(expanded_runtime):
     assert not hasattr(env.app.state, "case_truth")
     assert not hasattr(env.app.state, "expanded_truth_ready")
     assert not hasattr(env.app.state, "fund_gap_puzzle_ready")
+    assert not hasattr(env.app.state, "fund_gap_puzzle")
+    assert not hasattr(env.app.state, "fund_gap_puzzle_binding")
 
 
 def test_lifespan_reentry_clears_stale_state(expanded_runtime):

@@ -304,7 +304,9 @@ from test_expanded_ending_http import (
 
 
 @pytest.mark.parametrize("approved", [True, False])
-def test_contact_route_http(runtime, monkeypatch, approved):
+@pytest.mark.parametrize("release", ["v0.20.0", "v0.21.0"])
+@pytest.mark.parametrize("missing", [None, "CH04", "E14", "E16", "E18", "inference"])
+def test_contact_route_http(runtime, monkeypatch, approved, release, missing):
     from unittest.mock import Mock
 
     import crimescene.agents.npc_agent as agent_module
@@ -317,16 +319,24 @@ def test_contact_route_http(runtime, monkeypatch, approved):
     from crimescene.scenario.policy_evaluator import PolicyEvaluator
 
     app, client, repository, sid, rules = runtime
+    app.state.investigation_release_version = release
 
     prepare_e30_contact(runtime, contact=False)
 
     before = repository.load_state(sid)
 
-    ready = GameState.model_validate({
+    ready_data = {
         **before.model_dump(),
         "presented": {},
         "revision": before.revision + 1,
-    })
+    }
+    if missing == "CH04":
+        ready_data["current_chapter"] = "CH02"
+    elif missing in {"E14", "E16", "E18"}:
+        ready_data["evidence"].pop(missing)
+    elif missing == "inference":
+        ready_data["flags"].remove(REQUIRED_INFERENCE)
+    ready = GameState.model_validate(ready_data)
 
     repository.commit_state(
         expected_state=before,
@@ -405,7 +415,7 @@ def test_contact_route_http(runtime, monkeypatch, approved):
 
     saved = repository.load_state(sid)
 
-    if approved:
+    if approved and missing is None:
         assert response.status_code == 200, response.text
         assert len(calls) == 1
 

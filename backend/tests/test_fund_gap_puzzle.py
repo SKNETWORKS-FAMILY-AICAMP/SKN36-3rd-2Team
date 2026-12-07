@@ -60,9 +60,12 @@ def puzzle_data():
 
 
 @pytest.fixture
-def approved_puzzle(runtime, tmp_path, puzzle_data):
+def approved_puzzle(runtime, tmp_path, puzzle_data, request, monkeypatch):
 
     app, _, _, _, _ = runtime
+    release = getattr(request, "param", "v9.9.9")
+    component = "v0.20.0" if release == "v0.21.0" else release
+    puzzle_data["release_version"] = component
 
     path = tmp_path / "fund_gap_puzzle.json"
 
@@ -81,7 +84,7 @@ def approved_puzzle(runtime, tmp_path, puzzle_data):
         "approved_fund_gap_puzzle": {
             "status": "APPROVED",
             "content_version": "case001_1120",
-            "release_version": "v9.9.9",
+            "release_version": component,
             "scene_id": "SC-0202",
             "sha256": (
                 "sha256:"
@@ -90,12 +93,23 @@ def approved_puzzle(runtime, tmp_path, puzzle_data):
         },
     }
 
-    app.state.investigation_release_version = "v9.9.9"
+    if release == "v0.21.0":
+        from crimescene.api import expanded_chapter_runtime as chapters
+        from test_final_release_chapters import checksum
+
+        manifest["approved_truth"] = {"release_version": component}
+        # Synthetic trust anchor only: exercise the real digest verifier.
+        monkeypatch.setattr(chapters, "RELEASE_MANIFEST_CHECKSUMS", {
+            **chapters.RELEASE_MANIFEST_CHECKSUMS,
+            release: checksum(manifest),
+        })
+
+    app.state.investigation_release_version = release
 
     assert configure_expanded_puzzle(
         app=app,
         manifest=manifest,
-        release_version="v9.9.9",
+        release_version=release,
         puzzle_path=path,
     )
 
@@ -154,6 +168,7 @@ def test_public_puzzle_requires_evidence(
     assert get_state(runtime) == before
 
 
+@pytest.mark.parametrize("approved_puzzle", ["v9.9.9", "v0.20.0", "v0.21.0"], indirect=True)
 def test_public_puzzle_does_not_expose_answer(
     runtime,
     approved_puzzle,
@@ -224,6 +239,7 @@ def test_wrong_answers_do_not_modify_state(
     assert get_state(runtime) == before
 
 
+@pytest.mark.parametrize("approved_puzzle", ["v9.9.9", "v0.20.0", "v0.21.0"], indirect=True)
 def test_correct_answer_atomic_and_idempotent(
     runtime,
     approved_puzzle,
@@ -441,6 +457,7 @@ def test_invalid_approval_clears_runtime(
         app.state,
         "fund_gap_puzzle",
     )
+    assert not hasattr(app.state, "fund_gap_puzzle_binding")
 
 
 def test_approval_removal_disables_puzzle(
@@ -465,6 +482,51 @@ def test_approval_removal_disables_puzzle(
         app.state,
         "fund_gap_puzzle",
     )
+    assert not hasattr(app.state, "fund_gap_puzzle_binding")
+
+
+@pytest.mark.parametrize("approved_puzzle", ["v0.20.0", "v0.21.0"], indirect=True)
+@pytest.mark.parametrize("mode", ["release", "missing_binding", "replacement"])
+def test_stale_or_unbound_puzzle_denied(runtime, approved_puzzle, mode):
+    prepare(runtime)
+    app, client, _, sid, _ = runtime
+    if mode == "release":
+        app.state.investigation_release_version = "v0.22.0"
+    elif mode == "missing_binding":
+        del app.state.fund_gap_puzzle_binding
+    else:
+        # Even a same-version replacement has not passed the loader approval.
+        app.state.fund_gap_puzzle = app.state.fund_gap_puzzle.model_copy()
+    before = get_state(runtime)
+    assert client.get(f"/api/games/{sid}/puzzles/fund-gap").status_code == 503
+    assert submit(runtime, ["ROW-002", "ROW-003"]).status_code == 503
+    assert get_state(runtime) == before
+
+
+@pytest.mark.parametrize("approved_puzzle", ["v0.21.0"], indirect=True)
+@pytest.mark.parametrize("mode", ["manifest", "file", "removed", "component"])
+def test_inherited_reload_failure_clears_binding(runtime, approved_puzzle, mode):
+    prepare(runtime)
+    app, client, _, sid, _ = runtime
+    manifest, path = approved_puzzle
+    if mode == "manifest":
+        manifest["unapproved"] = True
+    elif mode == "file":
+        path.write_bytes(path.read_bytes() + b" ")
+    elif mode == "removed":
+        manifest.pop("approved_fund_gap_puzzle")
+    else:
+        manifest["approved_fund_gap_puzzle"]["release_version"] = "v0.21.0"
+    with pytest.raises(PermissionError):
+        configure_expanded_puzzle(
+            app=app, manifest=manifest, release_version="v0.21.0", puzzle_path=path,
+        )
+    assert not hasattr(app.state, "fund_gap_puzzle")
+    assert not hasattr(app.state, "fund_gap_puzzle_binding")
+    before = get_state(runtime)
+    assert client.get(f"/api/games/{sid}/puzzles/fund-gap").status_code == 503
+    assert submit(runtime, ["ROW-002", "ROW-003"]).status_code == 503
+    assert get_state(runtime) == before
 
 
 @pytest.mark.parametrize(
@@ -614,7 +676,7 @@ def full_puzzle_runtime(
             )
 
         assert case_id == "CASE-001"
-        assert investigation_release == "v9.9.9"
+        assert investigation_release == app.state.investigation_release_version
 
         return PlayerScene(
             scene_id=scene_id,
@@ -832,6 +894,7 @@ def play_ch03_puzzle(runtime):
         ("CH03", "CH02"),
     ],
 )
+@pytest.mark.parametrize("approved_puzzle", ["v9.9.9", "v0.20.0", "v0.21.0"], indirect=True)
 def test_puzzle_to_ch04(
     full_puzzle_runtime,
     first,

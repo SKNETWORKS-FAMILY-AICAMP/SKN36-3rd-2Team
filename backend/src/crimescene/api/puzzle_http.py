@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from crimescene.api.django_content_client import (
     ContentServiceError,
 )
+from crimescene.api.expanded_puzzle_runtime import ApprovedPuzzleBinding
 
 from crimescene.scenario.fund_gap_puzzle import (
     FundGapPuzzle,
@@ -118,10 +119,14 @@ def create_puzzle_router(
                 503, "Puzzle approval unavailable"
             )
 
-        if puzzle.release_version != getattr(
-            request.app.state,
-            "investigation_release_version",
-            None,
+        binding = getattr(request.app.state, "fund_gap_puzzle_binding", None)
+        if (
+            not isinstance(binding, ApprovedPuzzleBinding)
+            or binding.puzzle is not puzzle
+            or binding.component_version != puzzle.release_version
+            or binding.release_version != getattr(
+                request.app.state, "investigation_release_version", None,
+            )
         ):
             raise HTTPException(
                 503, "Puzzle release unavailable"

@@ -194,3 +194,52 @@
   font-size: 11px;
   line-height: 1.5;
 }
+
+
+.inlinePanel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--paper-200, #ddd4c4);
+  background: rgba(24, 22, 21, .92);
+  border: 1px solid var(--brass-500, #9b8056);
+  border-radius: 12px;
+}
+
+.inlinePanel > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.inlinePanel .heading h2 {
+  font-size: 19px;
+}
+
+.inlinePanel .description {
+  font-size: 13px;
+}
+
+.inlinePanel .remote {
+  padding: 12px;
+}
+
+.inlinePanel button {
+  white-space: normal;
+}
+
+.inlinePanel .header {
+  flex-wrap: wrap;
+}
+
+.inlinePanel .preview {
+  max-height: 220px;
+}

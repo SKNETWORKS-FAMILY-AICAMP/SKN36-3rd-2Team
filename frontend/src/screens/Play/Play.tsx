@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import GameHelp from '../../components/GameHelp'
+import DetectivePartner from '../../components/DetectivePartner'
 import FieldTutorial, { isInterviewTutorial, nextInterviewTutorial, previousInterviewTutorial, type FieldTutorialStep } from '../../components/FieldTutorial'
 import Toasts from '../../components/Toasts'
 import NotesPanel from '../../components/NotesPanel'
@@ -163,6 +164,9 @@ export default function Play() {
   const ensureSession = useGameStore((s) => s.ensureSession)
   const starting = useGameStore((s) => s.starting)
   const final = useGameStore((s) => s.final)
+  const [detectiveSession, setDetectiveSession] =
+    useState<string | null>(null)
+
   const [restoreError, setRestoreError] = useState('')
   const [restoreRetry, setRestoreRetry] = useState(0)
   const restoreAttempt = useRef<{ retry: number; promise: Promise<void> } | null>(null)
@@ -1193,6 +1197,26 @@ export default function Play() {
               <button type="button" disabled={!session || session.phase !== 'INVESTIGATION' || hintBusy} onClick={() => void requestHint()}>{hintBusy ? '불러오는 중…' : '힌트 확인'}</button>
             </section>}
           </div>
+          {sessionId && phase === 'INVESTIGATION' && !final && (
+            inInterview ? (
+              <button
+                type="button"
+                aria-expanded={detectiveSession === sessionId}
+                onClick={() => setDetectiveSession(
+                  current => current === sessionId ? null : sessionId
+                )}
+              >
+                {detectiveSession === sessionId
+                  ? '동료 형사 닫기'
+                  : '동료 형사'}
+              </button>
+            ) : (
+              <DetectivePartner
+                key={sessionId}
+                sessionId={sessionId}
+              />
+            )
+          )}
           <ChapterAdvance />
           <button type="button" onClick={() => setHelpOpen(true)}>도움말</button>
           <button
@@ -1316,7 +1340,24 @@ export default function Play() {
               </section>
             )}
             <div ref={interviewPanelRef} className={`${styles.embeddedPanel} ${styles.interviewPanel}`} aria-busy={fieldBusy}>
-              <Chat embedded npcId={selectedNpc} onNpcSelect={selectNpc} />
+              <Chat
+                embedded
+                npcId={selectedNpc}
+                onNpcSelect={selectNpc}
+                partnerPanel={
+                  sessionId &&
+                  phase === 'INVESTIGATION' &&
+                  detectiveSession === sessionId &&
+                  !final ? (
+                    <DetectivePartner
+                      key={sessionId}
+                      sessionId={sessionId}
+                      inline
+                      onClose={() => setDetectiveSession(null)}
+                    />
+                  ) : undefined
+                }
+              />
             </div>
           </> : !canShowField ? (
             <p className={styles.notice} role="status">

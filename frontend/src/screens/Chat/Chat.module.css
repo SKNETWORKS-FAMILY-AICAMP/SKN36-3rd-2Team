@@ -212,3 +212,40 @@ li:nth-child(even) .polaroid { transform: rotate(1.4deg); }
 .modal { max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
 .modal header, .modal .none, .modalFoot { flex-shrink: 0; }
 .modal ul { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+
+
+.embedded .main.withPartner {
+  grid-template-columns:
+    minmax(150px, 24%)
+    minmax(0, 1fr)
+    clamp(280px, 29%, 380px);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.partnerSlot {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Narrow workspaces: stack the partner below the conversation. */
+@container interview (max-width: 1050px) {
+  .embedded .main.withPartner {
+    grid-template-columns: minmax(150px, 28%) minmax(0, 1fr);
+    grid-template-rows: minmax(360px, 1fr) auto;
+    overflow-y: auto;
+  }
+
+  .withPartner .partnerSlot {
+    grid-column: 1 / -1;
+    height: 420px;
+  }
+}
+
+@container interview (max-width: 640px) {
+  .embedded .main.withPartner {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 160px minmax(360px, 1fr) auto;
+  }
+}

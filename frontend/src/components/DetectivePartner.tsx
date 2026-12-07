@@ -9,9 +9,15 @@ import RemoteDetectiveConnection from './RemoteDetectiveConnection'
 
 interface Props {
   sessionId: string
+  inline?: boolean
+  onClose?: () => void
 }
 
-export default function DetectivePartner({ sessionId }: Props) {
+export default function DetectivePartner({
+  sessionId,
+  inline = false,
+  onClose,
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const preview = useRef<HTMLTextAreaElement>(null)
   const generation = useRef(0)
@@ -75,30 +81,8 @@ export default function DetectivePartner({ sessionId }: Props) {
     }
   }
 
-  return (
+  const content = (
     <>
-      <button
-        type="button"
-        className="btn btn--sm"
-        aria-label="동료 형사 열기"
-        aria-haspopup="dialog"
-        onClick={() => {
-          if (!dialog.current?.open) {
-            dialog.current?.showModal()
-            setDialogOpen(true)
-          }
-        }}
-      >
-        <Bot size={16} />
-        <span className={styles.buttonLabel}>동료 형사</span>
-      </button>
-
-      <dialog
-        ref={dialog}
-        className={styles.dialog}
-        aria-labelledby="detective-partner-title"
-        onClose={reset}
-      >
         <header className={styles.header}>
           <Bot size={30} />
 
@@ -111,7 +95,14 @@ export default function DetectivePartner({ sessionId }: Props) {
             type="button"
             className="btn btn--sm"
             aria-label="닫기"
-            onClick={() => dialog.current?.close()}
+            onClick={() => {
+              if (inline) {
+                reset()
+                onClose?.()
+              } else {
+                dialog.current?.close()
+              }
+            }}
           >
             <X size={18} />
           </button>
@@ -209,7 +200,7 @@ export default function DetectivePartner({ sessionId }: Props) {
           </p>
         )}
 
-        {dialogOpen && (
+        {(inline || dialogOpen) && (
           <RemoteDetectiveConnection sessionId={sessionId} />
         )}
 
@@ -217,6 +208,45 @@ export default function DetectivePartner({ sessionId }: Props) {
           개인 ChatGPT 계정을 사용하는 선택 기능입니다.
           AI의 추론은 실제 사건 정답과 다를 수 있습니다.
         </small>
+    </>
+  )
+
+  if (inline) {
+    return (
+      <aside
+        className={styles.inlinePanel}
+        aria-label="동료 형사"
+      >
+        {content}
+      </aside>
+    )
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn--sm"
+        aria-label="동료 형사 열기"
+        aria-haspopup="dialog"
+        onClick={() => {
+          if (!dialog.current?.open) {
+            dialog.current?.showModal()
+            setDialogOpen(true)
+          }
+        }}
+      >
+        <Bot size={16} />
+        <span className={styles.buttonLabel}>동료 형사</span>
+      </button>
+
+      <dialog
+        ref={dialog}
+        className={styles.dialog}
+        aria-labelledby="detective-partner-title"
+        onClose={reset}
+      >
+        {content}
       </dialog>
     </>
   )

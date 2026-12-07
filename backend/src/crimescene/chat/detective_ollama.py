@@ -7,6 +7,7 @@ from threading import Lock
 
 from crimescene.chat import detective_grounding as grounding
 from crimescene.chat import detective_relevance as relevance
+from crimescene.chat import detective_intent as intent
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -119,6 +120,18 @@ def generate_reply(
                 "확보한 증거를 기준으로 질문해 주세요."
             ),
             "evidenceIds": [],
+            "model": MODEL,
+        }
+
+    direct_reply = intent.try_reply(
+        context,
+        question,
+        previous,
+    )
+
+    if direct_reply is not None:
+        return {
+            **direct_reply,
             "model": MODEL,
         }
 

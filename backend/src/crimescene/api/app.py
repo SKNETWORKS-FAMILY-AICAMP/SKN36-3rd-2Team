@@ -3450,6 +3450,133 @@ def create_app(
         }
 
 
+    from crimescene.chat import detective_ollama
+    from crimescene.chat.detective_ollama import DetectiveChatRequest
+
+    @app.post("/api/games/{session_id}/detective/chat")
+    def chat_with_detective(
+        session_id: str,
+        body: DetectiveChatRequest,
+        request: Request,
+        response: Response,
+        case001_owner: str | None = Cookie(default=None),
+    ):
+        response.headers["Cache-Control"] = "private, no-store"
+
+        before = load_owned_request(
+            session_id, request, case001_owner
+        )
+
+        if not detective_ollama.enabled():
+            raise HTTPException(503, "Detective unavailable")
+
+        context = build_detective_context(
+            session_id, request, response, case001_owner
+        )
+
+        try:
+            result = detective_ollama.generate_reply(
+                context, body.question
+            )
+        except detective_ollama.DetectiveChatError as exc:
+            raise HTTPException(
+                exc.status_code, str(exc)
+            ) from None
+
+        if repository.load_state(session_id) != before:
+            raise HTTPException(409, "Game state changed")
+
+        return result
+
+
+    from crimescene.chat.detective_jobs import DetectiveJobStore
+
+    detective_jobs = DetectiveJobStore()
+
+    def detective_scope(state):
+        protected = any(
+            eid in {"E26", "E30"}
+            and item.stage in {"found", "resolved"}
+            for eid, item in state.evidence.items()
+        )
+
+        return state.current_chapter, protected
+
+    @app.get("/api/games/{session_id}/detective/conversation")
+    def get_detective_conversation(
+        session_id: str,
+        request: Request,
+        response: Response,
+        case001_owner: str | None = Cookie(default=None),
+    ):
+        response.headers["Cache-Control"] = "private, no-store"
+
+        state = load_owned_request(
+            session_id, request, case001_owner
+        )
+
+        if state.phase != GamePhase.INVESTIGATION:
+            raise HTTPException(409, "Investigation unavailable")
+
+        return {
+            "enabled": detective_ollama.enabled(),
+            **detective_jobs.read(
+                session_id,
+                detective_scope(state),
+            ),
+        }
+
+    @app.post(
+        "/api/games/{session_id}/detective/jobs",
+        status_code=202,
+    )
+    def start_detective_job(
+        session_id: str,
+        body: DetectiveChatRequest,
+        request: Request,
+        response: Response,
+        case001_owner: str | None = Cookie(default=None),
+    ):
+        response.headers["Cache-Control"] = "private, no-store"
+
+        before = load_owned_request(
+            session_id, request, case001_owner
+        )
+
+        if not detective_ollama.enabled():
+            raise HTTPException(503, "Detective unavailable")
+
+        context = build_detective_context(
+            session_id,
+            request,
+            response,
+            case001_owner,
+        )
+
+        def validate():
+            if repository.load_state(session_id) != before:
+                raise detective_ollama.DetectiveChatError(
+                    "수사 상태가 변경되었습니다. 다시 질문해 주세요.",
+                    409,
+                )
+
+        validate()
+
+        try:
+            return detective_jobs.start(
+                session_id=session_id,
+                scope=detective_scope(before),
+                question=body.question,
+                context=context,
+                validate=validate,
+            )
+
+        except detective_ollama.DetectiveChatError as exc:
+            raise HTTPException(
+                exc.status_code, str(exc)
+            ) from None
+
+
     def create_owner_scoped_detective_partner_mcp(
         session_id: str,
         request: Request,

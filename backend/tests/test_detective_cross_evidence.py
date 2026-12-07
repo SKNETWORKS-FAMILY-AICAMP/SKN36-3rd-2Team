@@ -1,0 +1,246 @@
+from copy import deepcopy
+
+import pytest
+
+from crimescene.chat import detective_public_claims as claims
+from crimescene.chat import detective_cross_evidence as engine
+from crimescene.chat import detective_ollama as service
+
+
+@pytest.fixture
+def context():
+    return {
+        "chapter": "CH01",
+        "transcriptsExcluded": False,
+        "evidence": [
+            {
+                "id": "E01",
+                "title": "신기범 일정표",
+                "body": (
+                    "[신기범 개인 일정표 / 2026.10.17 토]\n"
+                    "14:00 거래처 자료 대조\n"
+                    "17:30 민석 - 본관 CCTV, 후문\n"
+                    "19:00 유라 - 건강 확인\n"
+                    "19:40 비공개 면담\n"
+                    "20:10 윤태식 - 신고 전 상의\n"
+                    "21:00 기록실 - 장부 원본 확인 (H)\n\n"
+                    "비고: H는 원본에 기재된 별칭이며 "
+                    "실명·전화번호는 이 일정표만으로 "
+                    "확인할 수 없다. "
+                    "본관 내부 기록실 약속은 예정 사항이다."
+                ),
+            },
+            {
+                "id": "E11",
+                "title": "수정 전 기념앨범 원본",
+                "body": "최종본에서 지워진 이름 자리와 원본 단체사진 대조",
+            },
+            {
+                "id": "E19",
+                "title": "신기범 수신 익명 소포",
+                "body": (
+                    "과거 자료가 신기범에게 재전달. "
+                    "발송인 칸 미기재. "
+                    "[비공개 참조]과 같은 서식"
+                ),
+            },
+            {
+                "id": "E20",
+                "title": "신기범의 일정 알림과 미발송 메일",
+                "body": (
+                    "두 부분: PC 일정 알림(20시대 이사장 면담 예정 한 줄) / "
+                    "미발송 메일(2016/2026 거래 코드 공통성 암시)"
+                ),
+            },
+        ],
+        "testimonies": [{
+            "characterId": "C01",
+            "characterName": "윤태식",
+            "messages": [{
+                "question": (
+                    "기록에 '20:10 윤태식 - 신고 전 상의'라고 "
+                    "적혀 있는데, 이 일정이 실제로 이루어졌나요?"
+                ),
+                "answer": (
+                    "면담이 있었던 건 맞습니다. "
+                    "다만 기록에 적힌 것처럼 신고 전 상의를 "
+                    "했는지는 정확히 기억하지 못합니다. "
+                    "내용은 사적인 문제였고, "
+                    "지금 이 사건과 관계없다고 생각합니다."
+                ),
+                "revision": 1,
+                "hasGroundedSource": True,
+            }],
+        }],
+    }
+
+
+def test_catalog_matches_actual_sources(context):
+    assert len(claims.collect(context)) == 8
+
+
+def test_uncollected_evidence_not_loaded(context):
+    context["evidence"] = context["evidence"][:1]
+
+    assert {
+        item.evidence_id
+        for item in claims.collect(context)
+    } == {"E01"}
+
+
+def test_changed_source_invalidates_claim(context):
+    context["evidence"][3]["body"] += " 변경된 기록"
+
+    assert not any(
+        item.evidence_id == "E20"
+        for item in claims.collect(context)
+    )
+
+
+def test_protected_source_not_loaded(context):
+    context["evidence"][3]["id"] = "E30"
+
+    assert not any(
+        item.evidence_id in {"E20", "E30"}
+        for item in claims.collect(context)
+    )
+
+
+def test_shared_topics_are_not_proof(context):
+    groups = engine.group_claims(claims.collect(context))
+
+    reply = engine.compare(groups, {"E01", "E20"})
+
+    assert reply["evidenceIds"] == ["E01", "E20"]
+    assert "거래" in reply["answer"]
+    assert "20시대" in reply["answer"]
+    assert "아직 확인되지 않았습니다" in reply["answer"]
+
+
+@pytest.mark.parametrize("pair", [
+    {"E11", "E20"},
+    {"E11", "E01"},
+])
+def test_no_false_relation(context, pair):
+    groups = engine.group_claims(claims.collect(context))
+
+    reply = engine.compare(groups, pair)
+
+    assert reply["evidenceIds"] == sorted(pair)
+    assert "직접 일치하는 조사 주제" in reply["answer"]
+    assert "모순된다는 근거도 부족합니다" in reply["answer"]
+
+
+def test_hypothesis_with_new_evidence(context):
+    groups = engine.group_claims(claims.collect(context))
+
+    reply = engine.assess_hypothesis(
+        context,
+        groups,
+        "신고와 장부가 관련되어 있다.",
+    )
+
+    assert reply["evidenceIds"] == ["E01", "E20"]
+    assert "간접 관련 기록" in reply["answer"]
+    assert "2016" in reply["answer"]
+    assert "정확히 기억하지 못합니다" in reply["answer"]
+    assert "미검증 유지" in reply["answer"]
+
+
+def test_dynamic_overview(context):
+    groups = engine.group_claims(claims.collect(context))
+    reply = engine.overview(context, groups)
+
+    assert reply["evidenceIds"] == [
+        "E01", "E11", "E19", "E20"
+    ]
+
+    assert "거래 코드" in reply["answer"]
+    assert "삭제된 이름" in reply["answer"]
+    assert "발송 경로" in reply["answer"]
+
+
+def test_new_evidence_not_visible_before_acquisition(context):
+    before = deepcopy(context)
+
+    before["evidence"] = [
+        item for item in before["evidence"]
+        if item["id"] in {"E01", "E19"}
+    ]
+
+    assert engine.try_reply(
+        before, "현재 수사 방향을 검토해 줘.", []
+    ) is None
+
+
+@pytest.mark.parametrize("question", [
+    "새롭게 확보한 자료까지 고려하면 기존 수사 방향을 바꿔야 할까?",
+    "E11와 E20를 비교해서 같은 사건을 설명하는 기록인지 판단해 줘.",
+    "E11와 E01 사이에 연결되는 부분이 있는지 근거를 들어 설명해 줘.",
+    "새로운 증거를 반영해서 가설 1의 지지 근거와 반박 근거를 다시 검토해 줘.",
+    "네가 지금 가장 의심스럽게 보는 부분은 뭐야? 내가 놓친 가능성도 알려줘.",
+    "이미 확인한 질문은 제외하고 지금 해야 할 조사를 추천해 줘.",
+])
+def test_progression_pipeline_without_model(
+    monkeypatch, context, question
+):
+    monkeypatch.setenv(
+        "CRIMESCENE_DETECTIVE_OLLAMA_ENABLED", "1"
+    )
+
+    monkeypatch.setenv(
+        "CRIMESCENE_DETECTIVE_REASONING_V2", "1"
+    )
+
+    monkeypatch.setenv(
+        "CRIMESCENE_DETECTIVE_PUBLIC_GRAPH", "1"
+    )
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unexpected model request")
+
+    monkeypatch.setattr(
+        service.httpx, "Client", forbidden
+    )
+
+    result = service.generate_reply(
+        context,
+        question,
+        history=[{
+            "question": (
+                "플레이어 가설 1(미검증): "
+                "신고와 장부가 관련되어 있다."
+            )
+        }],
+    )
+
+    assert result["evidenceIds"]
+    assert set(result["evidenceIds"]).issubset(
+        {"E01", "E11", "E19", "E20"}
+    )
+
+
+def test_protected_transcripts_not_rendered(context):
+    context["transcriptsExcluded"] = True
+
+    groups = engine.group_claims(claims.collect(context))
+
+    reply = engine.overview(context, groups)
+
+    assert "정확히 기억하지 못합니다" not in reply["answer"]
+
+
+def test_protected_evidence_request_blocked(monkeypatch, context):
+    monkeypatch.setenv(
+        "CRIMESCENE_DETECTIVE_OLLAMA_ENABLED", "1"
+    )
+
+    monkeypatch.setenv(
+        "CRIMESCENE_DETECTIVE_PUBLIC_GRAPH", "1"
+    )
+
+    reply = service.generate_reply(
+        context, "E30을 분석해 줘."
+    )
+
+    assert reply["evidenceIds"] == []

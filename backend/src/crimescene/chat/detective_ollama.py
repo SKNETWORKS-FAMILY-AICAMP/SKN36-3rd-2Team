@@ -144,6 +144,19 @@ def generate_reply(
         "CRIMESCENE_DETECTIVE_PUBLIC_GRAPH", "0"
     ) == "1":
         from crimescene.chat import detective_observation_graph
+        from crimescene.chat import detective_cross_evidence
+
+        cross_reply = detective_cross_evidence.try_reply(
+            context,
+            question,
+            previous,
+        )
+
+        if cross_reply is not None:
+            return {
+                **cross_reply,
+                "model": MODEL,
+            }
 
         graph_reply = detective_observation_graph.try_reply(
             context,

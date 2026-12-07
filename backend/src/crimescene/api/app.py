@@ -3431,10 +3431,31 @@ def create_app(
                     ]
 
                 if messages:
-                    testimonies.append({
+                    testimony = {
                         "characterId": npc,
                         "messages": messages,
-                    })
+                    }
+
+                    if internal_partner:
+                        resources = getattr(
+                            app.state,
+                            "dialogue_resources",
+                            dialogue_resources,
+                        )
+
+                        if (
+                            isinstance(resources, NPCRAGResources)
+                            and resources.content_version
+                            == state.content_version
+                        ):
+                            persona = resources.personas.get(npc)
+
+                            if persona is not None:
+                                testimony["characterName"] = (
+                                    persona.name
+                                )
+
+                    testimonies.append(testimony)
 
         if repository.load_state(session_id) != state:
             raise HTTPException(409, "Game state changed")

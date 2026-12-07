@@ -159,6 +159,20 @@ def generate_reply(
                 "model": MODEL,
             }
 
+        from crimescene.chat import detective_investigation
+
+        investigation_reply = detective_investigation.try_reply(
+            context,
+            question,
+            previous,
+        )
+
+        if investigation_reply is not None:
+            return {
+                **investigation_reply,
+                "model": MODEL,
+            }
+
         cross_reply = detective_cross_evidence.try_reply(
             context,
             question,

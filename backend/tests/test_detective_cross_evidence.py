@@ -503,3 +503,259 @@ def test_direct_verdict_pipeline(monkeypatch, context):
 
     assert reply["evidenceIds"] == ["E19"]
     assert "반박 근거" in reply["answer"]
+
+
+
+def test_investigation_multiple_leads(context):
+    from crimescene.chat import detective_investigation as inv
+
+    leads = inv.build_leads(context)
+
+    assert len(leads) >= 2
+    assert len({lead.id for lead in leads}) == len(leads)
+    assert any(lead.topic == "거래" for lead in leads)
+
+    assert all(
+        set(lead.evidence_ids)
+        <= {"E01", "E11", "E19", "E20"}
+        for lead in leads
+    )
+
+
+def test_investigation_stable_lead_ids(context):
+    from crimescene.chat import detective_investigation as inv
+
+    before = {
+        lead.id for lead in inv.build_leads(context)
+    }
+
+    context["evidence"].reverse()
+
+    after = {
+        lead.id for lead in inv.build_leads(context)
+    }
+
+    assert before == after
+
+
+def test_investigation_recompute_after_acquisition(context):
+    from crimescene.chat import detective_investigation as inv
+
+    before = deepcopy(context)
+    before["evidence"] = [
+        e for e in before["evidence"]
+        if e["id"] != "E20"
+    ]
+
+    assert not any(
+        "E20" in lead.evidence_ids
+        for lead in inv.build_leads(before)
+    )
+
+    assert any(
+        "E20" in lead.evidence_ids
+        for lead in inv.build_leads(context)
+    )
+
+
+def test_investigation_does_not_repeat_interview(context):
+    from crimescene.chat import detective_investigation as inv
+
+    actions = inv.build_actions(context)
+
+    action = next(
+        a for a in actions
+        if "20:10 윤태식" in a.subject
+    )
+
+    assert action.status == "UNRESOLVED"
+    assert "동일한 질문을 반복하지 말고" in action.instruction
+    assert "독립적인 기록" in action.instruction
+
+
+def test_investigation_uncertainty_is_not_conflict(context):
+    from crimescene.chat import detective_investigation as inv
+
+    reply = inv.render_conflicts(context)
+
+    assert "상충: 0건" in reply["answer"]
+    assert "모순이나 거짓말은 아닙니다" in reply["answer"]
+
+
+def test_investigation_explicit_conflict(context):
+    from crimescene.chat import detective_investigation as inv
+
+    # Counterfactual unit test of the real schedule topic.
+    # These are not production NPC records.
+    original = context["testimonies"][0]["messages"][0]
+
+    context["testimonies"][0]["messages"] = [
+        {
+            **original,
+            "revision": 1,
+            "answer": "20:10에 신고 전 상의를 했습니다.",
+        },
+        {
+            **original,
+            "revision": 2,
+            "answer": "20:10에 신고 전 상의를 하지 않았습니다.",
+        },
+    ]
+
+    reviews = inv.event_reviews(context)
+
+    target = next(
+        item for item in reviews
+        if item["event"].time == "20:10"
+    )
+
+    assert target["status"] == "CONFLICTING_TESTIMONY"
+
+    reply = inv.render_conflicts(context)
+
+    assert "상충: 1건" in reply["answer"]
+
+
+def test_investigation_wrong_time_not_conflict(context):
+    from crimescene.chat import detective_investigation as inv
+
+    original = context["testimonies"][0]["messages"][0]
+
+    context["testimonies"][0]["messages"] = [
+        {
+            **original,
+            "revision": 1,
+            "answer": "20:10에 신고 전 상의를 했습니다.",
+        },
+        {
+            **original,
+            "revision": 2,
+            "answer": "21:00에 신고 전 상의를 하지 않았습니다.",
+        },
+    ]
+
+    assert "상충: 0건" in inv.render_conflicts(
+        context
+    )["answer"]
+
+
+def test_investigation_saved_hypotheses(context):
+    from crimescene.chat import detective_investigation as inv
+
+    context["playerHypotheses"] = [
+        {
+            "id": 1,
+            "text": "E19에 발송인이 기재되어 있다.",
+            "status": "unverified",
+        },
+        {
+            "id": 2,
+            "text": "신고와 장부가 관련되어 있다.",
+            "status": "unverified",
+        },
+        {
+            "id": 3,
+            "text": "E19에 발송인이 기재되어 있지 않다.",
+            "status": "unverified",
+        },
+    ]
+
+    original = deepcopy(context["playerHypotheses"])
+
+    result = inv.evaluate_saved(context)
+
+    assert [item["status"] for item in result] == [
+        "REFUTED", "UNVERIFIED", "SUPPORTED"
+    ]
+
+    assert context["playerHypotheses"] == original
+
+
+def test_investigation_protected_scope(context):
+    from crimescene.chat import detective_investigation as inv
+
+    context["transcriptsExcluded"] = True
+
+    context["playerHypotheses"] = [{
+        "id": 1,
+        "text": "신고와 장부가 관련되어 있다.",
+        "status": "unverified",
+    }]
+
+    assert inv.evaluate_saved(context) == []
+
+    assert all(
+        item["status"] == "NOT_INTERVIEWED"
+        for item in inv.event_reviews(context)
+    )
+
+
+def test_investigation_protected_evidence(context):
+    from crimescene.chat import detective_investigation as inv
+
+    context["evidence"][3]["id"] = "E30"
+
+    assert all(
+        "E30" not in item.evidence_ids
+        for item in inv.build_leads(context)
+    )
+
+    assert "E30" not in inv.render_plan(
+        context
+    )["evidenceIds"]
+
+
+def test_investigation_public_relation_empty(context):
+    from crimescene.chat import detective_investigation as inv
+
+    assert inv.public_links(context) == ()
+
+    reply = inv.render_relations(context)
+
+    assert "공개 승인된 증거-인물 관계를" in reply["answer"]
+
+
+@pytest.mark.parametrize("question", [
+    "수사 계획",
+    "가설 후보",
+    "가설 목록 재평가",
+    "모순 확인",
+    "공개 관계 분석",
+    "수사 진행 상태",
+    "내가 놓친 가능성은 뭐야?",
+    "다음 조사 행동을 추천해 줘.",
+])
+def test_final_investigation_pipeline(
+    context, monkeypatch, question
+):
+    monkeypatch.setenv(
+        "CRIMESCENE_DETECTIVE_OLLAMA_ENABLED", "1"
+    )
+
+    monkeypatch.setenv(
+        "CRIMESCENE_DETECTIVE_PUBLIC_GRAPH", "1"
+    )
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unexpected model call")
+
+    monkeypatch.setattr(
+        service.httpx, "Client", forbidden
+    )
+
+    reply = service.generate_reply(context, question)
+
+    assert reply["answer"]
+    assert set(reply["evidenceIds"]) <= {
+        "E01", "E11", "E19", "E20"
+    }
+
+
+def test_investigation_specific_evidence_not_intercepted(context):
+    from crimescene.chat import detective_investigation as inv
+
+    assert inv.try_reply(
+        context,
+        "E01을 분석해 줘.",
+        [],
+    ) is None

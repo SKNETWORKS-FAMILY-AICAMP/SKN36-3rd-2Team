@@ -294,6 +294,15 @@ class DetectiveJobStore:
                     str(exc), 422
                 ) from None
 
+            context = {
+                **context,
+                "playerHypotheses": (
+                    []
+                    if context.get("transcriptsExcluded")
+                    else deepcopy(item.memory.hypotheses)
+                ),
+            }
+
             job_id = str(uuid4())
 
             item.job = {

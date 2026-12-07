@@ -12,6 +12,7 @@ from package_frontend import (
     ADDITIONAL_IMAGE_FILES,
     ASSET_POLICY,
     permitted,
+    require_audio_files,
 )
 from verify_release import verify_release
 
@@ -27,6 +28,7 @@ CONTENT_TYPES = {
     ".png": "image/png",
     ".webp": "image/webp",
     ".svg": "image/svg+xml",
+    ".wav": "audio/wav",
 }
 
 
@@ -254,6 +256,8 @@ def main():
         ADDITIONAL_IMAGE_FILES.issubset(public),
         "Required approved frontend images missing",
     )
+    require_audio_files(public)
+
     print("PUBLIC FILES:", len(public))
     print("EXCLUDED FROM PUBLIC:", len(files) - len(public))
 

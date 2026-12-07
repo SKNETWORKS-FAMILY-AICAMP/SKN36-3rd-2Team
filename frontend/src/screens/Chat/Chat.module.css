@@ -38,6 +38,7 @@ li:nth-child(even) .polaroid { transform: rotate(1.4deg); }
 .dots i:nth-child(2) { animation-delay: .2s; }
 .dots i:nth-child(3) { animation-delay: .4s; }
 @keyframes blink { 0%, 80%, 100% { opacity: .25 } 40% { opacity: 1 } }
+.slowNote { display: block; margin-top: 4px; font-size: 12px; color: var(--paper-400); }
 .error { color: var(--blood-400); font-size: 13px; text-align: center; }
 
 .composer { display: flex; align-items: flex-end; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--ink-700); background: var(--ink-950); flex-wrap: wrap; }
@@ -185,14 +186,66 @@ li:nth-child(even) .polaroid { transform: rotate(1.4deg); }
 /* 제시할 증거 칩(최대 2개) */
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; color: var(--brass-400); font-weight: 600; background: rgba(198,164,115,.12); border: 1px solid var(--brass-700); border-radius: 12px; }
 .picked .chip button { margin-left: 0; }
+.picked .chip { flex-wrap: nowrap; }
+.chipNo { display: grid; place-items: center; width: 16px; height: 16px; font-style: normal; font-size: 11px; font-weight: 700; color: var(--ink-900); background: var(--brass-400); border-radius: 50%; }
+.chipThumb { width: 24px; height: 16px; object-fit: cover; border-radius: 2px; border: 1px solid var(--brass-700); }
+.picked .chip .chipName { color: inherit; font: inherit; font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; }
+.picked .chipAdd { margin-left: 0; padding: 2px 8px; font: inherit; font-size: 12px; color: var(--paper-300); background: none; border: 1px dashed var(--paper-400); border-radius: 12px; cursor: pointer; }
+.picked .chipAdd:hover { color: var(--brass-400); border-color: var(--brass-400); }
 .picked > span:last-child { margin-left: 4px; }
 .sendPresent { width: auto; padding: 0 12px; display: flex; gap: 6px; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; }
 /* 증거 고르기 창: 고른 순서 번호, 2개 찬 뒤 나머지는 흐리게 */
 .modal li button[aria-pressed='true'] { border-color: var(--brass-400); background: rgba(198,164,115,.12); }
 .modal li button:disabled { opacity: .45; cursor: default; }
+.modal li button[aria-disabled='true'] { opacity: .45; cursor: default; }
 .pickNo { margin-left: auto; width: 20px; height: 20px; display: grid; place-items: center; font-style: normal; font-size: 12px; color: var(--ink-950); background: var(--brass-400); border-radius: 50%; }
 .modal .none { margin: 0 0 10px; font-size: 13px; }
 .modalFoot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .modalWide { width: min(980px, 100%); max-height: 90vh; overflow-y: auto; }
 /* 면담 중 「관련 자료 확인」 결과 안내 */
 .actionMsg { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: var(--paper-300, #c9bb9c); }
+.findBar { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: var(--line); font-size: var(--fs-cap); color: var(--paper-400); }
+.findInput { flex: 1; min-width: 0; height: var(--btn-h-sm); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-small); color: var(--paper-100); background: var(--ink-800); border: var(--line); border-radius: 6px; }
+.findInput::placeholder { color: var(--paper-400); }
+
+/* 증거 제시 창: 화면 안에서만 보이고 목록만 스크롤 */
+.modal { max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+.modal header, .modal .none, .modalFoot { flex-shrink: 0; }
+.modal ul { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+
+
+.embedded .main.withPartner {
+  grid-template-columns:
+    minmax(150px, 24%)
+    minmax(0, 1fr)
+    clamp(280px, 29%, 380px);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.partnerSlot {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Narrow workspaces: stack the partner below the conversation. */
+@container interview (max-width: 1050px) {
+  .embedded .main.withPartner {
+    grid-template-columns: minmax(150px, 28%) minmax(0, 1fr);
+    grid-template-rows: minmax(360px, 1fr) auto;
+    overflow-y: auto;
+  }
+
+  .withPartner .partnerSlot {
+    grid-column: 1 / -1;
+    height: 420px;
+  }
+}
+
+@container interview (max-width: 640px) {
+  .embedded .main.withPartner {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 160px minmax(360px, 1fr) auto;
+  }
+}

@@ -47,7 +47,7 @@ def runtime(tmp_path):
                 200,
                 json={
                     "scene_id": ("SC-0306" if path == '/api/content/internal/cases/CASE-001/releases/v0.11.0/investigation-scenes/SC-0306/' else path.strip("/").split("/")[-1]),
-                    "chapter": "CH03",
+                    "chapter": settings.get("scene_chapter", "CH03"),
                     "title": "Test scene",
                     "scene_text": "Test investigation",
                 },
@@ -500,7 +500,7 @@ def test_location_layout_contract(runtime):
     }
 
     assert all(item["accessible"] for item in locations.values())
-    assert len(location_actions(payload)) == 14
+    assert len(location_actions(payload)) == 15
 
     assert repository.load_state(sid) == before
 
@@ -664,7 +664,7 @@ def test_location_exact_action_mapping(runtime):
         "corridor": set(),
         "stairs": {"inspect-sensor-record"},
         "records": {"inspect-e13-a", "inspect-e27-a"},
-        "admin": {"inspect-e14-a"},
+        "admin": {"inspect-e14-a", "inspect-e18-a"},
         "office": {"inspect-e20-a", "inspect-e26-a", "inspect-e29-a"},
         "security": {
             "inspect-e21-a",
@@ -699,7 +699,7 @@ def test_location_unmapped_actions_not_exposed(runtime):
 
     exposed = set(location_actions(response.json()))
 
-    assert len(exposed) == 14
+    assert len(exposed) == 15
     assert exposed.issubset(ACTION_CANDIDATES)
 
     hidden = set(ACTION_CANDIDATES) - exposed
@@ -1042,8 +1042,9 @@ def test_issue273_public_actions_are_unique(runtime):
                 for item in subspace["actions"]
             )
 
-    assert len(action_ids) == 14
-    assert len(set(action_ids)) == 14
+    assert len(action_ids) == 15
+    assert len(set(action_ids)) == 15
+    assert action_ids.count("inspect-e18-a") == 1
     assert action_ids.count("inspect-e21-a") == 1
     assert action_ids.count("inspect-emergency-door-record") == 1
 
@@ -1231,3 +1232,92 @@ def test_legacy_availability_duplicate_input_denied(runtime):
 
     assert response.status_code == 422
     assert repository.load_state(sid) == before
+
+
+@pytest.mark.parametrize(
+    "chapter,evidence_ids,presented,completed,allowed",
+    [
+        ("CH01", ["E14", "E16"], True, True, False),
+        ("CH02", ["E14"], True, True, False),
+        ("CH02", ["E16"], False, True, False),
+        ("CH02", ["E14", "E16"], False, True, False),
+        ("CH02", ["E14", "E16"], True, False, False),
+        ("CH02", ["E14", "E16"], True, True, True),
+    ],
+)
+def test_e18_admin_location_requirements(
+    runtime, chapter, evidence_ids, presented, completed, allowed
+):
+    app, _, repository, sid, settings = runtime
+
+    app.state.approved_investigation_actions = frozenset({
+        "inspect-e18-a",
+    })
+    app.state.approved_acquisition_routes = {
+        "E18": proposed_routes("E18", "CH02"),
+    }
+
+    settings["scene_chapter"] = "CH02"
+    settings["django_prerequisites"] = ["E14", "E16"]
+
+    state = repository.load_state(sid)
+    rules = app.state.dialogue_resources.evidence_rules
+
+    flags = set(state.flags) - {"ACT_SC0203_COMPLETED"}
+    if completed:
+        flags.add("ACT_SC0203_COMPLETED")
+
+    updated = GameState.model_validate({
+        **state.model_dump(),
+        "current_chapter": chapter,
+        "unlocked_chapters": sorted({"CH00", "CH01", chapter}),
+        "evidence": {
+            eid: {"stage": "found"} for eid in evidence_ids
+        },
+        "presented": {"C08": ["E14"]} if presented else {},
+        "flags": sorted(flags),
+        "score": sum(rules[eid].score for eid in evidence_ids),
+        "revision": state.revision + 1,
+    })
+
+    repository.commit_state(
+        expected_state=state,
+        updated_state=updated,
+    )
+
+    before = repository.load_state(sid)
+    response = get_locations(runtime)
+
+    assert response.status_code == 200
+
+    records = next(
+        item for item in response.json()["locations"]
+        if item["id"] == "records"
+    )
+    admin = next(
+        item for item in records["subspaces"]
+        if item["id"] == "admin"
+    )
+
+    assert not any(
+        item["actionId"] == "inspect-e18-a"
+        for item in records["actions"]
+    )
+
+    actions = {
+        item["actionId"]: item["available"]
+        for item in admin["actions"]
+    }
+
+    assert actions["inspect-e18-a"] is allowed
+    assert repository.load_state(sid) == before
+
+    result = perform(runtime, "inspect-e18-a")
+
+    if allowed:
+        assert result.status_code == 200
+        assert result.json()["evidenceId"] == "E18"
+        assert "E18" in repository.load_state(sid).evidence
+    else:
+        assert result.status_code == 403
+        assert repository.load_state(sid) == before

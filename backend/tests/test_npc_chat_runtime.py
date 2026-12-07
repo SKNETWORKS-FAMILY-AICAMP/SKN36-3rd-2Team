@@ -2392,3 +2392,98 @@ def test_direct_evidence_empty_quotes_retry(
         assert turn.reply.source_ids == ()
         assert turn.reply.text == FALLBACK_REPLY
 
+
+
+@pytest.mark.parametrize(
+    "npc_id",
+    [f"C{i:02d}" for i in range(1, 11)],
+)
+@pytest.mark.parametrize(
+    "mode",
+    ["first", "repeat", "comparison"],
+)
+def test_issue364_e01_generative_dialogue(
+    generative_environment,
+    npc_id,
+    mode,
+):
+    from crimescene.chat.npc_evidence_dialogue import (
+        EvidenceDialogueContext,
+    )
+
+    (
+        state,
+        store,
+        prepare,
+        generator,
+        validator,
+        answer,
+    ) = generative_environment
+
+    state = GameState.model_validate({
+        **state.model_dump(),
+        "current_chapter": "CH01",
+        "unlocked_chapters": ["CH00", "CH01"],
+        "unlocked_characters": [npc_id],
+        "evidence": {"E01": {"stage": "found"}},
+        "presented": (
+            {} if mode == "comparison"
+            else {npc_id: ["E01"]}
+        ),
+        "revision": 1,
+    })
+
+    store = NPCSessionStore()
+    store.select_npc(state, npc_id)
+
+    plan = make_plan()
+
+    prepare.return_value = NPCChatRAGResult(
+        character_id=npc_id,
+        history=(),
+        reply_plan=plan,
+    )
+
+    context = EvidenceDialogueContext(
+        session_id=state.session_id,
+        character_id=npc_id,
+        evidence_id="E01",
+        revision=state.revision,
+        first_presentation=mode == "first",
+        comparison_only=mode == "comparison",
+    )
+
+    context.validate(state, npc_id)
+
+    before = state.model_dump()
+
+    turn = module.run_npc_chat(
+        "일정표에 적힌 내용을 설명해 주세요.",
+        state=state,
+        session_store=store,
+        resources=None,
+        evidence_just_presented=mode == "first",
+        evidence_dialogue=context,
+    )
+
+    generator.assert_called_once()
+    validator.assert_called_once()
+
+    assert turn.reply.grounded
+    assert turn.character_id == npc_id
+    assert turn.display_text == answer
+
+    assert prepare.call_args.kwargs[
+        "include_authorized_catalog"
+    ] is True
+
+    assert prepare.call_args.kwargs[
+        "evidence_dialogue"
+    ] == context
+
+    # Response generation must not mutate game progress.
+    assert state.model_dump() == before
+
+    assert len(
+        store.get_history(state, npc_id)
+    ) == 1

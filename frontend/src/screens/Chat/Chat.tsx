@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { FileSearch, FolderSearch, Lightbulb, NotebookPen, Send, X } from 'lucide-react'
@@ -21,9 +21,16 @@ import { api } from '../../api/client'
 import { ApiHttpError, SERVER_PRESENT_MAX } from '../../api/httpApi'
 import { inspectLegacyEvidence, investigateWithNpc, listLegacyEvidence, progressErrorText } from '../../api/progressApi'
 import { NPC_ACTIONS } from '../../data/npcActions'
+import { evidencePhoto } from '../../data/evidenceImages'
 
 import type { AvailableEvidence, Message } from '../../api/types'
 import styles from './Chat.module.css'
+/** 제시할 증거 칸의 작은 사진. 못 불러오면 숨긴다 */
+function ChipThumb({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return null
+  return <img className={styles.chipThumb} src={src} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
+}
 
 const EMPTY: never[] = []
 // 타이핑 효과를 이미 보여 준 답변 (다른 인물에게 갔다 돌아와도 다시 재생하지 않음)
@@ -33,7 +40,15 @@ const typed = new WeakSet<Message>()
 const MAX_MESSAGE_LENGTH = 200
 const CONSENT_DECLINED_KEY = 'serin-consent-declined'
 
-export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: EmbedProps & { npcId?: string } = {}) {
+export default function Chat({
+  embedded = false,
+  npcId: npcProp,
+  onNpcSelect,
+  partnerPanel,
+}: EmbedProps & {
+  npcId?: string
+  partnerPanel?: ReactNode
+} = {}) {
   const params = useParams()
   const npcId = npcProp ?? params.npcId
   const navigate = useNavigate()
@@ -61,6 +76,17 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
   const error = useChatStore((s) => s.error)
   const load = useChatStore((s) => s.load)
   const retry = useChatStore((s) => s.retry)
+  // 인물이나 챕터가 바뀌면 이전 면담 오류 문구를 지운다(오류는 인물 구분 없이 하나로 저장됨)
+  const currentChapter = useGameStore((s) => s.session?.currentChapter)
+  useEffect(() => {
+    useChatStore.setState({ error: null, canRetry: false })
+  }, [npcId, currentChapter])
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (typing !== npcId) { setSlow(false); return }
+    const t = setTimeout(() => setSlow(true), 8000)
+    return () => clearTimeout(t)
+  }, [typing, npcId])
   const canRetry = useChatStore((s) => s.canRetry)
   const send = useChatStore((s) => s.send)
   // 진술 저장: 메시지 id는 새로고침하면 바뀌므로 인물+내용으로 구분한다
@@ -83,10 +109,17 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
   const present = useChatStore((s) => s.present)
 
   const [text, setText] = useState('')
+  // 불러온 대화 안에서 찾기(서버 검색 아님). 맞는 말풍선만 남긴다
+  const [findText, setFindText] = useState('')
+  const fq = findText.trim().toLowerCase()
+  const hits = fq ? messages.filter((m) => m.text.toLowerCase().includes(fq)).length : 0
+  useEffect(() => { setFindText('') }, [npcId])
   const [pickOpen, setPickOpen] = useState(false)
   // 고르는 창 안 「나란히 보기」(증거 2개를 좌우로)
   const [sideBySide, setSideBySide] = useState(false)
-  const closePick = () => { setPickOpen(false); setSideBySide(false) }
+  // 이미 2개를 골랐는데 3번째를 누르면 보여 주는 안내
+  const [pickNotice, setPickNotice] = useState('')
+  const closePick = () => { setPickOpen(false); setSideBySide(false); setPickNotice('') }
   // 제시할 증거(칩, 최대 2개): 입력창 위에 표시되고, 다음 전송 때 질문과 함께 보낸다
   const draft = useChatStore((s) => s.draft)
   const { addDraft, removeDraft, clearDraft } = useChatStore.getState()
@@ -136,7 +169,8 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
     if (!session || !legacy || legacyBusy) return
     setLegacyBusy(true); setActionMsg(null)
     try {
-      const r = await inspectLegacyEvidence(session.sessionId, evidenceId, legacy.revision, draft)
+      const fresh = await listLegacyEvidence(session.sessionId, npcId!, draft)
+      const r = await inspectLegacyEvidence(session.sessionId, evidenceId, fresh.revision, draft)
       await useGameStore.getState().handleEvents(r.created ? [{ type: 'evidence_found', id: r.evidenceId }] : [])
       setActionMsg(r.created ? '새 자료를 확보했습니다. 증거함에서 확인하세요.' : '이미 확보한 자료입니다.')
     } catch (e) {
@@ -267,7 +301,7 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
         behavior: 'smooth',
       })
     }
-  }, [messages.length, typing])
+}, [messages.length, typing, error])
 
   // ============================================================
   // 확보 가능한 증거 조회
@@ -487,7 +521,9 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
         })}
       </ul>}
 
-      <main className={styles.main}>
+      <main className={`${styles.main} ${
+        embedded && partnerPanel ? styles.withPartner : ''
+      }`}>
         {/* ==================================================
             NPC 프로필
             ================================================== */}
@@ -549,6 +585,20 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
                 : '첫 대화'}
             </em>}
           </header>
+
+          {messages.length > 0 && (
+            <div className={styles.findBar} role="search">
+              <input
+                type="search"
+                className={styles.findInput}
+                value={findText}
+                onChange={(e) => setFindText(e.target.value)}
+                placeholder="이 대화에서 찾기"
+                aria-label="대화 검색"
+              />
+              {fq && <span role="status">{hits}건</span>}
+            </div>
+          )}
 
           {/* 증거 확보 안내 */}
 
@@ -620,7 +670,9 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
                 </p>
               )}
 
-            {messages.map((message, i) => (
+            {fq && hits === 0 && <p className={styles.hint} role="status">「{findText.trim()}」이(가) 들어간 대화가 없습니다.</p>}
+
+            {messages.map((message, i) => (fq && !message.text.toLowerCase().includes(fq)) ? null : (
               <div
                 key={message.id}
                 className={[
@@ -704,6 +756,7 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
                     <i />
                     <i />
                   </p>
+                  {slow && <span className={styles.slowNote}>답변을 정리하고 있습니다. 조금만 기다려 주세요.</span>}
                 </div>
               </div>
             )}
@@ -749,12 +802,20 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
             {draft.length > 0 && (
               <div className={styles.picked} data-tutorial="interview-picked">
                 <FileSearch size={14} />
-                {draft.map((id) => (
-                  <span key={id} className={styles.chip}>
-                    {label(id)}
-                    <button type="button" onClick={() => removeDraft(id)} aria-label={`${label(id)} 빼기`}><X size={12} /></button>
-                  </span>
-                ))}
+                {draft.map((id, n) => {
+                  const photo = evidencePhoto(session?.sessionId, id, evidence[id]?.hasPrivatePhoto)
+                  return (
+                    <span key={id} className={styles.chip}>
+                      <i className={styles.chipNo}>{n + 1}</i>
+                      {photo && <ChipThumb key={photo.thumb} src={photo.thumb} />}
+                      <button type="button" className={styles.chipName} onClick={() => setPickOpen(true)} title="눌러서 증거 바꾸기">{label(id)}</button>
+                      <button type="button" onClick={() => removeDraft(id)} aria-label={`${label(id)} 빼기`}><X size={12} /></button>
+                    </span>
+                  )
+                })}
+                {draft.length < MAX_DRAFT && (
+                  <button type="button" className={styles.chipAdd} onClick={() => setPickOpen(true)}>＋ {draft.length + 1}번 증거 고르기</button>
+                )}
                 <span>{overServer ? '두 증거 함께 제시는 서버 준비 중입니다. 하나를 빼 주세요.' : '질문을 함께 적거나 그대로 보내세요.'}</span>
               </div>
             )}
@@ -777,7 +838,7 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
             {legacy?.ids.map((id) => (
               <button key={id} type="button" className="btn" onClick={() => void takeLegacy(id)} disabled={busy || legacyBusy}>
                 <FolderSearch size={16} />
-                {legacyBusy ? '확인 중…' : `자료 확보 · ${label(id)}`}
+                {legacyBusy ? '확인 중…' : `자료 확보${evidence[id]?.title ?? session?.evidenceNames?.[id] ? ` · ${label(id)}` : ''}`}
               </button>
             ))}
             {actionMsg && <p className={styles.actionMsg} role="status">{actionMsg}</p>}
@@ -862,6 +923,11 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
             </div>
           </form>
         </section>
+        {embedded && partnerPanel && (
+          <div className={styles.partnerSlot}>
+            {partnerPanel}
+          </div>
+        )}
       </main>
 
       {/* ======================================================
@@ -927,6 +993,7 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
               ) : (
                 <>
                   <p className={styles.none} aria-live="polite">{SERVER_PRESENT_MAX < MAX_DRAFT ? `나란히 보기는 ${MAX_DRAFT}개, 제시는 ${SERVER_PRESENT_MAX}개까지 됩니다` : `한 번에 최대 ${MAX_DRAFT}개까지 고를 수 있습니다`} · {draft.length} / {MAX_DRAFT}</p>
+                  {pickNotice && <p className={styles.none} role="alert">{pickNotice}</p>}
                   <ul>
                     {found.map((id) => {
                       const on = draft.includes(id)
@@ -935,8 +1002,12 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
                           <button
                             type="button"
                             aria-pressed={on}
-                            disabled={!on && draft.length >= MAX_DRAFT}
-                            onClick={() => (on ? removeDraft(id) : addDraft(id))}
+                            aria-disabled={!on && draft.length >= MAX_DRAFT}
+                            onClick={() => {
+                              if (on) removeDraft(id)
+                              else if (!addDraft(id)) { setPickNotice(`최대 ${MAX_DRAFT}개까지 선택할 수 있습니다`); return }
+                              setPickNotice('')
+                            }}
                           >
                             <FileSearch size={16} />
                             <span>{label(id)}</span>

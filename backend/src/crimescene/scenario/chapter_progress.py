@@ -260,17 +260,23 @@ def advance_chapter(
         ):
             raise PermissionError("필수 증거 제시 기록이 없습니다.")
 
+    from crimescene.scenario.expanded_npc_unlock import (
+        apply_staged_npc_unlock,
+        staged_npc_unlock_enabled,
+    )
+
     # NPC access and confidential information access are separate.
     unlocked_characters = list(state.unlocked_characters)
 
     if (
         state.content_version == "case001_1120"
         and next_chapter in {"CH01", "CH02", "CH03", "CH04"}
+        and not staged_npc_unlock_enabled()
     ):
         unlocked_characters = list(EXPANDED_PUBLIC_NPC_IDS)
 
     # 검증된 상태만 생성하고 기존 객체는 변경하지 않습니다.
-    return GameState.model_validate(
+    updated = GameState.model_validate(
         {
             **state.model_dump(mode="python"),
             "current_chapter": next_chapter,
@@ -283,6 +289,8 @@ def advance_chapter(
             "revision": state.revision + 1,
         }
     )
+
+    return apply_staged_npc_unlock(updated)
 
 
 def advance_chapter_atomic(

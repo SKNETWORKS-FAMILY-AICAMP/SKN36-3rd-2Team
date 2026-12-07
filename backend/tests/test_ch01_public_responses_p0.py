@@ -279,32 +279,76 @@ def test_mandatory_lie_survives_generation_failure(
     import crimescene.chat.npc_chat_runtime as runtime
     from crimescene.chat.npc_rag_service import NPCChatRAGResult
 
-    current, store, _, synthesis, verifier, _ = generative_environment
-    # Reuse the existing runtime fixture but select the approved response's NPC.
+    _, store, prepare, generator, verifier, _ = (
+        generative_environment
+    )
+
+    current = state("C02")
+    store.select_npc(current, "C02")
+
     responses = load_approved_responses(*release)
-    response = next(r for r in responses if r.character_id == "C02")
-    response = replace(response, character_id="C01")
+
+    permitted = authorized_responses(
+        responses, current, "C02"
+    )
+
+    response = next(
+        r for r in permitted if r.mandatory
+    )
+
     plan = bind_approved_responses(
         NPCReplyPlan(False, "refusal", (), ()),
-        (response,),
+        permitted,
         question=ALIBI_QUESTION,
         system_prompt="NPC",
     )
-    monkeypatch.setattr(
-        runtime,
-        "prepare_npc_chat_rag",
-        lambda *a, **kw: NPCChatRAGResult("C01", (), plan),
+
+    prepare.return_value = NPCChatRAGResult(
+        "C02", (), plan
     )
+
+    paraphrase = (
+        "저는 행사장에 있었고, "
+        "내내 주청 씨와 함께였어요."
+    )
+
+    generator.return_value = json.dumps({
+        "segments": [{
+            "text": paraphrase,
+            "quotes": [{
+                "source_id": response.source_id,
+                "quote": response.text,
+            }],
+        }],
+    }, ensure_ascii=False)
+
+    verifier.return_value = (
+        '{"segments":["SUPPORTED"],"overall":"PASS"}'
+    )
+
     turn = runtime.run_npc_chat(
         ALIBI_QUESTION,
         state=current,
         session_store=store,
-        resources=SimpleNamespace(approved_responses=(response,)),
+        resources=SimpleNamespace(
+            approved_responses=responses
+        ),
     )
-    assert turn.display_text == response.text
+
     assert turn.reply.grounded
-    synthesis.assert_not_called()
-    verifier.assert_not_called()
+    assert turn.display_text == paraphrase
+    assert turn.display_text != response.text
+
+    generator.assert_called_once()
+    verifier.assert_called_once()
+
+    payload = json.loads(verifier.call_args.args[0])
+
+    assert payload["claim_requirements"] == [{
+        "source_id": response.source_id,
+        "approved_claim": response.text,
+        "mandatory": True,
+    }]
 
 
 @pytest.mark.parametrize("provider_failure", [True, False])
@@ -395,3 +439,638 @@ def test_public_projection_removes_entire_private_card(release):
         )
         is None
     )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "그날 밤 어디에 있었어요?",
+        "사망한 날 뭘 하고 계셨죠?",
+        "그날 밤 무엇을 하셨습니까?",
+        "사망한 날 뭐 했어?",
+    ],
+)
+def test_issue364_approved_response_priority(
+    release,
+    generative_environment,
+    monkeypatch,
+    question,
+):
+    import crimescene.chat.npc_chat_runtime as runtime
+    from crimescene.chat.npc_rag_service import NPCChatRAGResult
+
+    current, store, _, generator, verifier, _ = (
+        generative_environment
+    )
+
+    # Approved public responses are scoped to CH01.
+    current = GameState.model_validate({
+        **current.model_dump(),
+        "current_chapter": "CH01",
+        "unlocked_chapters": ["CH00", "CH01"],
+        "npc_stages": {"C01": 1},
+    })
+
+    store.select_npc(current, "C01")
+
+    responses = load_approved_responses(*release)
+
+    permitted = authorized_responses(
+        responses,
+        current,
+        "C01",
+    )
+
+    alibis = [
+        r for r in permitted
+        if r.intent == "ALIBI"
+    ]
+
+    assert alibis, "CH01 approved alibi must be available"
+
+    response = alibis[0]
+
+    assert response.mandatory is False
+
+    plan = bind_approved_responses(
+        NPCReplyPlan(False, "refusal", (), ()),
+        permitted,
+        question=question,
+        system_prompt="NPC",
+    )
+
+    assert response.source_id in plan.source_ids
+
+    monkeypatch.setattr(
+        runtime,
+        "prepare_npc_chat_rag",
+        lambda *a, **kw: NPCChatRAGResult(
+            "C01", (), plan
+        ),
+    )
+
+
+    paraphrase = '저는 1층 행사장에 있었어요.'
+
+    generator.return_value = json.dumps({
+        "segments": [{
+            "text": paraphrase,
+            "quotes": [{
+                "source_id": response.source_id,
+                "quote": response.text,
+            }],
+        }],
+    }, ensure_ascii=False)
+
+    verifier.return_value = (
+        '{"segments":["SUPPORTED"],"overall":"PASS"}'
+    )
+
+    turn = runtime.run_npc_chat(
+        question,
+        state=current,
+        session_store=store,
+        resources=SimpleNamespace(
+            approved_responses=responses,
+        ),
+    )
+
+    assert turn.display_text == paraphrase
+    assert turn.display_text != response.text
+    assert turn.reply.grounded
+    assert response.source_id in turn.reply.source_ids
+    assert "PRIVATE_SENTINEL" not in turn.display_text
+
+    generator.assert_called_once()
+    verifier.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "사망한 날 뭘 하고 계셨죠?",
+        "그날 밤 무엇을 하셨습니까?",
+    ],
+)
+def test_issue364_approved_alibi_policy(
+    release,
+    question,
+):
+    responses = load_approved_responses(*release)
+
+    current = state("C02")
+
+    permitted = authorized_responses(
+        responses,
+        current,
+        "C02",
+    )
+
+    plan = bind_approved_responses(
+        NPCReplyPlan(False, "refusal", (), ()),
+        permitted,
+        question=question,
+        system_prompt="NPC",
+    )
+
+    verified = approved_response_fallback(
+        plan,
+        permitted,
+        question,
+    )
+
+    assert verified is not None
+    assert verified.display_text == (
+        "행사장에 있었습니다. "
+        "계속 주청 씨 곁에 있었고요."
+    )
+
+    # Stage 2 must not reuse the initial stage contract.
+    advanced = current.model_copy(
+        update={"npc_stages": {"C02": 2}}
+    )
+
+    denied = authorized_responses(
+        responses,
+        advanced,
+        "C02",
+    )
+
+    assert denied == ()
+
+    denied_plan = bind_approved_responses(
+        NPCReplyPlan(False, "refusal", (), ()),
+        denied,
+        question=question,
+        system_prompt="NPC",
+    )
+
+    assert approved_response_fallback(
+        denied_plan,
+        responses,
+        question,
+    ) is None
+
+
+@pytest.fixture
+def issue364_schedule_release(release):
+    from crimescene.trigger.expanded_dialogue import (
+        compile_dialogue_index,
+    )
+
+    manifest, dataset_root = release
+
+    row = {
+        "npc_id": "C01",
+        "stage": "2",
+        "trigger_type": "evidence",
+        "evidence_ids": "E01",
+        "response_text": "면담이 있었던 것은 맞습니다.",
+        "tag": "CLAIM",
+        "next_stage": "2",
+        "condition_key": "always",
+        "output_order": "1",
+        "output_mode": "fixed",
+    }
+
+    rows = [dict(row) for _ in range(166)]
+
+    source = (
+        dataset_root.parent
+        / "case001_1120_source"
+        / "09_NPC_DIALOGUE_TRIGGERS.csv"
+    )
+
+    with source.open(
+        "w", encoding="utf-8", newline=""
+    ) as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=list(row)
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+    digest = compile_dialogue_index(rows)[13][
+        "source_sha256"
+    ]
+
+    manifest["dialogue_source_sha256"] = (
+        hashlib.sha256(source.read_bytes()).hexdigest()
+    )
+
+    for field in (
+        "approved_presentation_stage_rules",
+        "approved_npc_fixed_responses",
+    ):
+        manifest[field] = {
+            "TRG-1120-014": digest,
+        }
+
+    return manifest, dataset_root
+
+
+@pytest.mark.parametrize(
+    "change,allowed",
+    [
+        ({}, True),
+        ({"npc_stages": {"C01": 1}}, False),
+        ({"npc_stages": {"C01": 3}}, False),
+        ({"presented": {}}, False),
+        ({"evidence": {}}, False),
+        ({"current_chapter": "CH02"}, False),
+        ({"unlocked_characters": []}, False),
+    ],
+)
+def test_issue364_schedule_policy(
+    issue364_schedule_release,
+    change,
+    allowed,
+):
+    responses = load_approved_responses(
+        *issue364_schedule_release
+    )
+
+    current = GameState.model_validate({
+        **state("C01").model_dump(),
+        "evidence": {"E01": {"stage": "found"}},
+        "presented": {"C01": ["E01"]},
+        "npc_stages": {"C01": 2},
+    })
+
+    current = current.model_copy(update=change)
+
+    permitted = authorized_responses(
+        responses, current, "C01"
+    )
+
+    assert any(
+        r.intent == "E01_ACK" for r in permitted
+    ) is allowed
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "approved_npc_fixed_responses",
+        "approved_presentation_stage_rules",
+        "dialogue_source_sha256",
+    ],
+)
+def test_issue364_schedule_tamper_rejected(
+    issue364_schedule_release,
+    field,
+):
+    manifest, root = issue364_schedule_release
+
+    manifest[field] = (
+        "tampered"
+        if field == "dialogue_source_sha256"
+        else {"TRG-1120-014": "tampered"}
+    )
+
+    with pytest.raises(PermissionError):
+        load_approved_responses(manifest, root)
+
+
+def test_issue364_schedule_requires_approval(
+    issue364_schedule_release,
+):
+    manifest, root = issue364_schedule_release
+    manifest.pop("approved_npc_fixed_responses")
+
+    assert not any(
+        r.intent == "E01_ACK"
+        for r in load_approved_responses(
+            manifest, root
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "comparison_only",
+    [False, True],
+)
+def test_issue364_schedule_context_boundary(
+    issue364_schedule_release,
+    comparison_only,
+):
+    from crimescene.chat.npc_evidence_dialogue import (
+        EvidenceDialogueContext,
+    )
+
+    current = GameState.model_validate({
+        **state("C01").model_dump(),
+        "evidence": {"E01": {"stage": "found"}},
+        "presented": {"C01": ["E01"]},
+        "npc_stages": {"C01": 2},
+    })
+
+    context = EvidenceDialogueContext(
+        session_id=current.session_id,
+        character_id="C01",
+        evidence_id="E01",
+        revision=current.revision,
+        first_presentation=False,
+        comparison_only=comparison_only,
+    )
+
+    context.validate(current, "C01")
+
+    responses = load_approved_responses(
+        *issue364_schedule_release
+    )
+
+    permitted = authorized_responses(
+        responses, current, "C01"
+    )
+
+    question = "일정표에 대해 설명해 주세요."
+
+    plan = bind_approved_responses(
+        NPCReplyPlan(False, "refusal", (), ()),
+        permitted,
+        question=question,
+        system_prompt="NPC",
+        evidence_dialogue=context,
+    )
+
+    verified = approved_response_fallback(
+        plan, permitted, question,
+        evidence_dialogue=context,
+    )
+
+    if comparison_only:
+        assert verified is None
+    else:
+        assert verified is not None
+        assert verified.display_text == (
+            "면담이 있었던 것은 맞습니다."
+        )
+        assert verified.canonical_reply.source_ids == (
+            "PUBLIC-TRG-1120-014-E01",
+        )
+        assert "K-C01-04" not in plan.source_ids
+
+
+def test_issue364_schedule_fixed_runtime(
+    issue364_schedule_release,
+    generative_environment,
+    monkeypatch,
+):
+    import crimescene.chat.npc_chat_runtime as runtime
+
+    from crimescene.chat.npc_evidence_dialogue import (
+        EvidenceDialogueContext,
+    )
+    from crimescene.chat.npc_rag_service import NPCChatRAGResult
+
+    current, store, prepare, generator, verifier, _ = (
+        generative_environment
+    )
+
+    current = GameState.model_validate({
+        **current.model_dump(),
+        "current_chapter": "CH01",
+        "unlocked_chapters": ["CH00", "CH01"],
+        "evidence": {"E01": {"stage": "found"}},
+        "presented": {"C01": ["E01"]},
+        "npc_stages": {"C01": 2},
+    })
+
+    store.select_npc(current, "C01")
+
+    context = EvidenceDialogueContext(
+        session_id=current.session_id,
+        character_id="C01",
+        evidence_id="E01",
+        revision=current.revision,
+        first_presentation=True,
+    )
+
+    responses = load_approved_responses(
+        *issue364_schedule_release
+    )
+
+    permitted = authorized_responses(
+        responses, current, "C01"
+    )
+
+    question = "일정표에 대해 설명해 주세요."
+
+    plan = bind_approved_responses(
+        NPCReplyPlan(False, "refusal", (), ()),
+        permitted,
+        question=question,
+        system_prompt="NPC",
+        evidence_dialogue=context,
+    )
+
+    prepare.return_value = NPCChatRAGResult(
+        "C01", (), plan
+    )
+
+
+    response = next(
+        r for r in permitted
+        if r.intent == "E01_ACK"
+    )
+
+    paraphrase = '네, 면담은 했습니다.'
+
+    generator.return_value = json.dumps({
+        "segments": [{
+            "text": paraphrase,
+            "quotes": [{
+                "source_id": response.source_id,
+                "quote": response.text,
+            }],
+        }],
+    }, ensure_ascii=False)
+
+    verifier.return_value = (
+        '{"segments":["SUPPORTED"],"overall":"PASS"}'
+    )
+
+    turn = runtime.run_npc_chat(
+        question,
+        state=current,
+        session_store=store,
+        resources=SimpleNamespace(
+            approved_responses=responses
+        ),
+        evidence_just_presented=True,
+        evidence_dialogue=context,
+    )
+
+    assert turn.reply.grounded
+    assert turn.display_text == paraphrase
+    assert turn.display_text != response.text
+
+    generator.assert_called_once()
+    verifier.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "retry_passes",
+    [True, False],
+)
+def test_issue364_claim_retry_and_fallback(
+    release,
+    generative_environment,
+    retry_passes,
+):
+    import crimescene.chat.npc_chat_runtime as runtime
+    from crimescene.chat.npc_rag_service import NPCChatRAGResult
+
+    _, store, prepare, generator, verifier, _ = (
+        generative_environment
+    )
+
+    current = state("C02")
+    store.select_npc(current, "C02")
+
+    responses = load_approved_responses(*release)
+
+    permitted = authorized_responses(
+        responses, current, "C02"
+    )
+
+    response = next(
+        r for r in permitted if r.mandatory
+    )
+
+    plan = bind_approved_responses(
+        NPCReplyPlan(False, "refusal", (), ()),
+        permitted,
+        question=ALIBI_QUESTION,
+        system_prompt="NPC",
+    )
+
+    prepare.return_value = NPCChatRAGResult(
+        "C02", (), plan
+    )
+
+    incomplete = "저는 행사장에 있었어요."
+    complete = (
+        "행사장에 있었어요. "
+        "계속 주청 씨와 함께 있었고요."
+    )
+
+    def proposal(text):
+        return json.dumps({
+            "segments": [{
+                "text": text,
+                "quotes": [{
+                    "source_id": response.source_id,
+                    "quote": response.text,
+                }],
+            }],
+        }, ensure_ascii=False)
+
+    generator.side_effect = [
+        proposal(incomplete),
+        proposal(
+            complete if retry_passes else incomplete
+        ),
+    ]
+
+    rejected = (
+        '{"segments":["REJECTED"],"overall":"REJECT"}'
+    )
+
+    accepted = (
+        '{"segments":["SUPPORTED"],"overall":"PASS"}'
+    )
+
+    verifier.side_effect = [
+        rejected,
+        accepted if retry_passes else rejected,
+    ]
+
+    turn = runtime.run_npc_chat(
+        ALIBI_QUESTION,
+        state=current,
+        session_store=store,
+        resources=SimpleNamespace(
+            approved_responses=responses
+        ),
+    )
+
+    assert turn.reply.grounded
+
+    assert turn.display_text == (
+        complete if retry_passes else response.text
+    )
+
+    assert generator.call_count == 2
+    assert verifier.call_count == 2
+
+    retry_prompt = generator.call_args_list[1].kwargs[
+        "system_prompt"
+    ]
+
+    assert "[STORY CLAIM RETRY]" in retry_prompt
+
+    assert (
+        "피해자와의 승인된 관계를 먼저 설명하세요."
+        not in retry_prompt
+    )
+
+    assert turn.display_text != incomplete
+
+
+def test_issue364_unrelated_claim_source_rejected(release):
+    from unittest.mock import Mock
+
+    from crimescene.chat.npc_generative_synthesis import (
+        parse_synthesis_candidate,
+    )
+    from crimescene.chat.npc_generative_validator import (
+        verify_synthesis,
+    )
+
+    responses = load_approved_responses(*release)
+
+    response = next(
+        r for r in responses if r.character_id == "C02"
+    )
+
+    # Include another authorized but irrelevant source.
+    plan = bind_approved_responses(
+        runtime_fixtures.make_plan(),
+        (response,),
+        question=ALIBI_QUESTION,
+        system_prompt="NPC",
+    )
+
+    unrelated = json.dumps({
+        "segments": [{
+            "text": runtime_fixtures.QUOTE,
+            "quotes": [{
+                "source_id": runtime_fixtures.SOURCE_ID,
+                "quote": runtime_fixtures.QUOTE,
+            }],
+        }],
+    }, ensure_ascii=False)
+
+    candidate = parse_synthesis_candidate(
+        unrelated, plan
+    )
+
+    assert candidate is not None
+
+    validator = Mock()
+
+    result = verify_synthesis(
+        plan,
+        candidate,
+        generate=validator,
+        claim_requirements=((
+            response.source_id,
+            response.text,
+            True,
+        ),),
+    )
+
+    assert result is None
+    validator.assert_not_called()

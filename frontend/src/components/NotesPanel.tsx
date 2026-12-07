@@ -2,7 +2,7 @@ import { useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
-import { NOTE_DEFAULT_W, NOTE_MIN_W, clampDockedWidth, useNoteStore } from '../store/noteStore'
+import { NOTE_DEFAULT_W, NOTE_DOCKED_DEFAULT_W, NOTE_MIN_W, clampDockedWidth, useNoteStore } from '../store/noteStore'
 import Notebook from './Notebook'
 import styles from './NotesPanel.module.css'
 
@@ -45,17 +45,17 @@ export default function NotesPanel({ docked = false }: { docked?: boolean } = {}
             onPointerMove={(e) => { if (drag.current) resizeWidth(drag.current.w + (drag.current.x - e.clientX)) }}
             onPointerUp={() => { drag.current = null }}
             onPointerCancel={() => { drag.current = null }}
-            onDoubleClick={() => resizeWidth(NOTE_DEFAULT_W)}
+            onDoubleClick={() => resizeWidth(docked ? NOTE_DOCKED_DEFAULT_W : NOTE_DEFAULT_W)}
             onKeyDown={(e) => {
               if (e.key === 'ArrowLeft') { e.preventDefault(); resizeWidth(actualWidth(e.currentTarget) + 40) }
               else if (e.key === 'ArrowRight') { e.preventDefault(); resizeWidth(actualWidth(e.currentTarget) - 40) }
             }}
           />
           <header>
-            <h2 className="serif">수사관의 추리 노트</h2>
+            <h2 className="serif">{docked ? '노트' : '수사관의 추리 노트'}</h2>
             <button type="button" onClick={() => setPanel(false)} aria-label="노트 닫기"><X size={18} /></button>
           </header>
-          <Notebook compact />
+          <Notebook compact mode={docked ? 'notes' : 'all'} />
         </motion.aside>
       )}
     </AnimatePresence>

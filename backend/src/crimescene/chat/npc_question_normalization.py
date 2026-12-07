@@ -7,9 +7,76 @@ from crimescene.chat.npc_input_security import history_question_allowed
 _RELATION = re.compile(
     r"(?:신기범(?:\s*씨)?|기범|피해자)\s*(?:과|와|이랑|랑|하고)\s*"
     r"(?:무슨|어떤)\s*(?:사이|관계)"
-    r"(?:야|였어|예요|인가요|였나요|였어요|입니까)?[?!.~]*"
+    r"(?:야|였어|예요|인가요|였나요|였어요|입니까|였습니까|이죠|였죠|세요)?[?!.~]*"
 )
 RELATION_QUESTION = "신기범과 어떤 관계였나요?"
+
+
+_OCCUPATION_QUESTION = re.compile(
+    r"(?:(?:당신|선생님)(?:은|의)?\s*)?"
+    r"(?:직업|직책|직무|담당\s*업무|담당하는\s*일|"
+    r"하시는\s*일|맡은\s*일|맡으신\s*일)"
+    r"(?:이|가|은|는)?\s*"
+    r"(?:뭐(?:예요|에요|야|죠)?|무엇(?:인가요|입니까|이죠)?|"
+    r"뭔가요|뭡니까|뭔데요)[.!?~]*"
+)
+
+_EXPLICIT_RELATION_ALIAS = re.compile(
+    r"신기범(?:\s*(?:씨|님))?\s*"
+    r"(?:"
+    r"(?:과|와|하고|이랑|랑)\s*"
+    r"(?:무슨|어떤)\s*(?:사이|관계)"
+    r"(?:인가요|였나요|예요|에요|세요|였어요|입니까|"
+    r"였습니까|야|죠|인가|였어)?"
+    r"|"
+    r"(?:을|를|과|와)\s*어떻게\s*"
+    r"(?:알게\s*되셨나요|알게\s*됐나요|"
+    r"알고\s*계셨나요|알고\s*있었나요|알았나요)"
+    r")[.!?~]*"
+)
+
+
+def _bounded_profile_question(question: str) -> str:
+    if not isinstance(question, str):
+        return ""
+
+    if len(question) > 120 or any(
+        char in question for char in ("\r", "\n", "\x00")
+    ):
+        return ""
+
+    return " ".join(question.split())
+
+
+_OCCUPATION_ACTION = re.compile(
+    r"(?:(?:당신|선생님)(?:은|의)?\s*)?"
+    r"(?:"
+    r"(?:평소(?:에)?|현재|지금|예전에|과거에)\s*"
+    r"(?:어떤|무슨)\s*(?:업무|일)"
+    r"|(?:어떤|무슨)\s*업무"
+    r")(?:를|을)?\s*"
+    r"(?:담당하셨나요|담당하시나요|담당하세요|"
+    r"하셨나요|하시나요|하세요|하셨어요|하십니까)"
+    r"[.!?~]*"
+)
+
+
+def is_occupation_question(question: str) -> bool:
+    value = _bounded_profile_question(question)
+
+    return bool(
+        _OCCUPATION_QUESTION.fullmatch(value)
+        or _OCCUPATION_ACTION.fullmatch(value)
+    )
+
+
+def _is_explicit_relation_alias(question: str) -> bool:
+    return bool(
+        _EXPLICIT_RELATION_ALIAS.fullmatch(
+            _bounded_profile_question(question)
+        )
+    )
+
 
 _WHO_MEETING = re.compile(
     r"(?P<day>어제|그제|오늘|사건 당일|사건 전날)\s*"
@@ -28,18 +95,85 @@ _TEMPORAL = re.compile(
 )
 
 _ALIBI = re.compile(
-    r"(?:그날(?:\s*밤)?|사건\s*당일(?:\s*밤)?|당시)\s*"
-    r"어디(?:에)?\s*(?:있었어|있었어요|있었나요|있었습니까|계셨나요|계셨어요)?"
+    r"(?:그날(?:\s*밤)?|사건\s*당일(?:\s*밤)?|사망한\s*날(?:\s*밤)?|당시)\s*"
+    r"어디(?:에)?\s*(?:있었어|있었어요|있었나요|있었습니까|계셨나요|계셨어요|계셨죠|계셨습니까|있었죠)?"
     r"[?!.~]*"
 )
 ALIBI_QUESTION = "그날 어디에 있었나요?"
 
+# 행동을 묻는 질문은 장소 질문으로 바꾸지 않는다.
+_ALIBI_ACTIVITY = re.compile(
+    r"(?:그날(?:\s*밤)?|사건\s*당일(?:\s*밤)?|"
+    r"사망한\s*날(?:\s*밤)?|당시)\s*"
+    r"(?:뭐|뭘|무엇을)\s*"
+    r"(?:했어|했어요|했나요|했죠|했습니까|"
+    r"하셨나요|하셨죠|하셨어요|하셨습니까|"
+    r"하고\s*(?:있었어|있었어요|있었나요|있었죠|"
+    r"계셨나요|계셨죠|계셨어요|계셨습니까))"
+    r"[?!.~]*"
+)
+ALIBI_ACTIVITY_QUESTION = "그날 무엇을 했나요?"
+
+
+# Issue #406: narrowly scoped investigation intents.
+MEETING_QUESTION = "사건 당일 신기범을 만났나요?"
+CCTV_FAILURE_QUESTION = "CCTV가 중단된 이유는 무엇인가요?"
+
+_MEETING_CLAIM = re.compile(
+    r"(?:(?:어제|그날(?:\s*밤)?|사건\s*당일(?:\s*밤)?)\s*)?"
+    r"(?:신기범(?:\s*씨)?|기범|피해자)"
+    r"(?:을|를|과|와|이랑|랑|하고)?\s*"
+    r"(?:직접\s*)?"
+    r"(?:만났어|만났어요|만났나요|만났습니까|"
+    r"만나셨나요|만나셨어요|만나셨습니까|"
+    r"면담했어|면담했나요|면담하셨나요|"
+    r"면담한\s*적\s*있나요)"
+    r"[?!.~]*"
+)
+
+_CCTV_FAILURE = re.compile(
+    r"(?:그날\s*|당시\s*)?"
+    r"(?:CCTV|씨씨티비|보안\s*카메라|감시\s*카메라)"
+    r"(?:가|는|를|을)?\s*"
+    r"(?:"
+    r"왜\s*(?:꺼졌어|꺼졌어요|꺼졌나요|"
+    r"멈췄어|멈췄어요|멈췄나요|"
+    r"중단됐나요|중단되었나요|중단됐어요)"
+    r"|(?:중단|정지|장애)의?\s*(?:원인|이유)"
+    r"(?:이|가|은|는)?\s*"
+    r"(?:뭐야|뭐예요|뭔가요|무엇인가요|무엇입니까)"
+    r"|고장\s*(?:났나요|났어요|났어)"
+    r")"
+    r"[?!.~]*",
+    re.IGNORECASE,
+)
+
+
+def initial_claim_intent(question: str) -> str | None:
+    if not history_question_allowed(question):
+        return None
+
+    value = _bounded_profile_question(question)
+
+    if _MEETING_CLAIM.fullmatch(value):
+        return "MEETING"
+
+    if _CCTV_FAILURE.fullmatch(value):
+        return "CCTV_FAILURE"
+
+    return None
+
 
 def normalize_npc_question(question: str) -> str:
     """전체 일치한 질문만 변환한다. 복합 요청·보호 입력은 그대로 둔다."""
+    if _is_explicit_relation_alias(question):
+        return RELATION_QUESTION
+
     if not history_question_allowed(question):
         return question
     text = " ".join(question.split())
+    if _ALIBI_ACTIVITY.fullmatch(text):
+        return ALIBI_ACTIVITY_QUESTION
     if _ALIBI.fullmatch(text):
         return ALIBI_QUESTION
     if _RELATION.fullmatch(text):
@@ -71,3 +205,57 @@ def normalize_npc_question(question: str) -> str:
             return question
         predicate = "무엇을 했나요?"
     return f"{day} {person}{predicate}"
+
+
+def profile_search_suffix(question: str) -> str:
+    """Expand retrieval only; never expand disclosure rights."""
+
+    if not isinstance(question, str):
+        return ""
+
+    if not history_question_allowed(question):
+        return ""
+
+    if is_occupation_question(question):
+        return "직업 직책 소속 담당 업무 직무 과거 직업 현재 역할"
+
+    if normalize_npc_question(question) == RELATION_QUESTION:
+        return "피해자 관계 인연 접점 교류 업무상 관계"
+
+    return ""
+
+
+_SELF_PROFILE = re.compile(
+    r"저는|제가|제\s*(?:직업|직책|업무)"
+)
+
+_PROFILE_TERMS = re.compile(
+    r"직업|직책|이사장|교사|교수|학생|의사|"
+    r"직원|대표|담당자|근무|재단|회사"
+)
+
+_RELATION_CLUES = re.compile(
+    r"신기범|피해자|그분|그 사람|"
+    r"제자|스승|은사|동료|친구|선후배|"
+    r"동창(?!회)|관계|인연|함께|같이|"
+    r"알고\s*지냈|가르쳤|배웠|만났|교류"
+)
+
+
+def is_profile_only_relationship_reply(
+    question: str,
+    answer: str,
+) -> bool:
+    """Reject clear self-introductions, not legitimate relationships."""
+
+    if not isinstance(question, str) or not isinstance(answer, str):
+        return False
+
+    if normalize_npc_question(question) != RELATION_QUESTION:
+        return False
+
+    return bool(
+        _SELF_PROFILE.search(answer)
+        and _PROFILE_TERMS.search(answer)
+        and not _RELATION_CLUES.search(answer)
+    )

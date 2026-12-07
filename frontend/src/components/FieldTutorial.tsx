@@ -22,11 +22,11 @@ const INTERVIEW_STEPS = [
   { id: 'chat', selector: 'interview-chat', title: '대화 기록', text: '질문과 인물의 답변을 읽고 중요한 내용을 확인하세요.' },
   { id: 'input', selector: 'interview-input', title: '질문하기', text: '질문을 입력하고 Enter로 전송하세요. Shift+Enter는 줄바꿈입니다.' },
   { id: 'collect', selector: 'interview-collect', title: '증거 확보', text: '새로운 단서를 확보할 수 있을 때 나타나는 확보 버튼을 누르세요. 확보한 증거는 증거함에서 확인할 수 있습니다.' },
-  { id: 'save', selector: 'interview-save-statement', title: '진술 저장', text: '인물의 답변 아래 「진술 저장」 버튼을 눌러 진술을 저장하세요. 저장한 질문과 답변은 수사 기록에서 확인할 수 있습니다. 다시 누르면 저장을 취소합니다.' },
+  { id: 'save', selector: 'interview-save-statement', title: '진술 저장', text: '인물의 답변 아래 「진술 저장」 버튼을 눌러 진술을 저장하세요. 저장한 질문과 답변은 오른쪽 진술 탭에서 확인할 수 있습니다. 다시 누르면 저장을 취소합니다.' },
   { id: 'present', selector: 'interview-present', title: '증거 제시', text: '증거 제시 버튼을 눌러 확보한 증거를 선택하세요. 선택 가능한 증거와 제시 조건은 현재 면담 화면의 안내를 확인하세요.' },
   { id: 'picked', selector: 'interview-picked', title: '선택한 증거 확인', text: '입력창 위에 붙은 증거를 확인하세요. 질문을 함께 작성하거나 그대로 제시할 수 있습니다.' },
-  { id: 'notes', selector: 'interview-notes', title: '수사 기록', text: '수사 기록에서 저장한 질문과 답변을 확인하고 나만의 추리를 적으세요. 진술 대조를 누르고 진술 2개를 선택한 뒤 대조 버튼을 누르면 팝업에서 비교할 수 있습니다.' },
-  { id: 'hint', selector: 'interview-hint', title: '목표 · 힌트', text: '상단 목표 · 힌트를 열어 현재 목표를 확인하고 수사 진행이 어렵다면 힌트 확인 버튼을 누르세요. 힌트는 같은 창에서 확인할 수 있습니다.' },
+  { id: 'notes', selector: 'interview-statements', title: '진술 · 노트', text: '오른쪽 진술 탭에서 저장한 질문과 답변을 확인하세요. 진술 대조로 2개를 비교할 수 있습니다. 노트 탭에서는 나만의 추리를 작성하며, 진술과 노트를 함께 열 수도 있습니다.' },
+  { id: 'hint', selector: 'interview-hint', title: '목표 · 힌트', text: '상단 목표에서 현재 목표와 다음 행동을 확인하세요. 수사 진행이 어렵다면 힌트 탭을 열고 힌트 확인 버튼을 누르세요.' },
 ] as const
 
 type InterviewStep = (typeof INTERVIEW_STEPS)[number]['id']
@@ -159,7 +159,7 @@ export default function FieldTutorial({ step, onSkip, onNext, onPrevious }: {
       }
       const candidates = Array.from(document.querySelectorAll(selector)).filter((el) => el.getClientRects().length > 0)
       const next = (step === 'save' ? candidates[candidates.length - 1]
-        : step === 'notes' ? document.querySelector('[data-tutorial="interview-notes-panel"]') ?? candidates[0]
+        : step === 'notes' ? document.querySelector('[data-tutorial="interview-statements-panel"]') ?? candidates[0]
         : candidates[0]) ?? null
       const focus = step === 'input' ? next?.parentElement ?? next
         : step === 'chat' ? next?.querySelector(`.${chatStyles.list}`) ?? next : next
@@ -194,7 +194,7 @@ export default function FieldTutorial({ step, onSkip, onNext, onPrevious }: {
         ...Array.from(page?.querySelectorAll('[data-tutorial="interview-present"], [data-tutorial="interview-notes-panel"] textarea') ?? [])]
         .filter((el): el is Element => Boolean(el))
       const softElements = Array.from(page?.querySelectorAll(
-        '[data-tutorial="field-place-list"] button, [data-tutorial="field-scene"] button, :scope > div > nav button, [data-tutorial="interview-chat"] button, [data-tutorial="interview-profile"], [data-tutorial="interview-notes-panel"]',
+        '[data-tutorial="field-place-list"] button, [data-tutorial="field-scene"] button, :scope > div > nav button, [data-tutorial="interview-chat"] button, [data-tutorial="interview-profile"], [data-tutorial="interview-notes-panel"], [data-tutorial="interview-statements-panel"]',
       ) ?? [])
       const blocked = controls.map(visibleRect).filter((item): item is Rect => item !== null)
       const soft = softElements.map(visibleRect).filter((item): item is Rect => item !== null)
@@ -220,7 +220,7 @@ export default function FieldTutorial({ step, onSkip, onNext, onPrevious }: {
     if (guideRef.current) resize.observe(guideRef.current)
     resize.observe(document.documentElement)
     const page = guideRef.current?.parentElement
-    page?.querySelectorAll(':scope > div > main, :scope > div > aside, :scope > div > nav, [data-tutorial="interview-notes-panel"]').forEach((element) => resize.observe(element))
+    page?.querySelectorAll(':scope > div > main, :scope > div > aside, :scope > div > nav, [data-tutorial="interview-notes-panel"], [data-tutorial="interview-statements-panel"]').forEach((element) => resize.observe(element))
     window.addEventListener('resize', schedule)
     window.addEventListener('scroll', schedule, true)
     document.addEventListener('click', handleClick)

@@ -6,6 +6,11 @@ import { useGameStore } from '../store/gameStore'
 import styles from './ChapterAdvance.module.css'
 
 const BRANCH = ['CH02', 'CH03']
+const DESC: Record<string, string> = {
+  CH02: '2016년 기록 조사',
+  CH03: '2026년 사건 밤 조사',
+  CH04: '최종 추리',
+}
 
 /** 서버 next_chapter_choices와 같은 규칙으로 버튼 후보만 만든다. 이동 가능 여부는 서버가 최종 판단한다 */
 function chapterOptions(current = '', unlocked: string[]): { code: string; revisit?: boolean }[] {
@@ -84,7 +89,8 @@ export default function ChapterAdvance() {
         <div className={styles.menu} role="dialog" aria-label="챕터 이동">
           {options.map(({ code, revisit }) => (
             <button key={code} type="button" disabled={busy} onClick={() => void go(code)}>
-              {titles[code] ? `${code} · ${titles[code]}` : code}
+              {titles[code] && titles[code] !== code ? `${code} · ${titles[code]}` : code}
+              {DESC[code] && <small>{DESC[code]}{code === 'CH02' && !revisit ? ' · 먼저 진행 권장' : ''}</small>}
               {revisit && <small>다시 조사</small>}
             </button>
           ))}

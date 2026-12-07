@@ -1,9 +1,13 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import type { EvidenceDetail } from '../../api/types'
 import { evidencePhoto } from '../../data/evidenceImages'
 import { npcName } from '../../data/characters'
 import { evidenceName, useGameStore } from '../../store/gameStore'
 import styles from './Evidence.module.css'
+
+
+// 확대 뷰어는 사진을 눌렀을 때만 불러온다
+const ImageViewer = lazy(() => import('../../components/ImageViewer'))
 
 // 증거 상세·나란히 보기 공용 부품 (증거 화면, 면담 화면 증거 고르기 창에서 함께 쓴다)
 
@@ -33,12 +37,16 @@ export function EvidencePhotoFigure({ sessionId, id }: { sessionId?: string; id:
   )
   const ph = evidencePhoto(sessionId, id, hasPrivatePhoto)
   const [failedSrc, setFailedSrc] = useState<string>()
+  const [zoom, setZoom] = useState(false)
   if (!ph) return null
   if (failedSrc === ph.src) return <p className={styles.empty}>사진을 불러올 수 없습니다. 아래 증거 기록을 확인해 주세요.</p>
   return (
     <figure className={styles.prop}>
-      <img src={ph.src} alt="" draggable={false} onError={() => setFailedSrc(ph.src)} />
-      <figcaption>{ph.caption}</figcaption>
+      <button type="button" className={styles.zoomable} onClick={() => setZoom(true)} aria-label="사진 크게 보기">
+        <img src={ph.src} alt="" draggable={false} onError={() => setFailedSrc(ph.src)} />
+      </button>
+      <figcaption>{ph.caption} · 누르면 크게 봅니다</figcaption>
+      {zoom && <Suspense fallback={null}><ImageViewer src={ph.src} onClose={() => setZoom(false)} /></Suspense>}
     </figure>
   )
 }

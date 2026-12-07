@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileText, Lock } from 'lucide-react'
 import TopNav from '../../components/TopNav'
@@ -22,6 +22,13 @@ function EvidenceThumb({ src }: { src: string }) {
   if (failed) return <FileText size={28} />
   return <img className={styles.thumb} src={src} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
 }
+type RouteFilter = 'all' | 'initial' | 'question' | 'present'
+const ROUTE_FILTERS: { key: RouteFilter; label: string }[] = [
+  { key: 'all', label: '전체' },
+  { key: 'initial', label: '현장' },
+  { key: 'question', label: '질문' },
+  { key: 'present', label: '제시' },
+]
 
 // onClose: 통합 화면 팝업을 닫는 함수(「이 증거로 질문」 뒤에 부른다)
 export default function Evidence({ embedded = false, onNpcSelect, onClose }: EmbedProps & { onClose?: () => void } = {}) {
@@ -35,11 +42,38 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
   // 「이 증거로 질문」: 면담 입력창 위 칩(최대 2개)에 붙인다
   const draft = useChatStore((s) => s.draft)
   const addDraft = useChatStore((s) => s.addDraft)
+  const clearDraft = useChatStore((s) => s.clearDraft)
+  const askWho = session?.activeCharacterId ? npcName(session.activeCharacterId) : null
+  const goAsk = () => { if (embedded) onClose?.(); else navigate('/chat') }
+  const askWithPicks = () => { clearDraft(); picks.forEach((id) => addDraft(id)); goAsk() }
   const [docIdx, setDocIdx] = useState(0)
   // 증거 비교: 켜면 증거를 최대 2개까지 골라 나란히 본다. 3번째를 고르면 먼저 고른 것이 빠진다.
   const [compareMode, setCompareMode] = useState(false)
   const [picks, setPicks] = useState<string[]>([])
-  // 처음 들어올 때의 '새 증거' 목록을 기억해 NEW 표시를 하고, 내비게이션 점은 지운다
+  // 좁은 패널에서는 상세·비교 영역이 목록 아래에 있어서, 고르면 그쪽으로 스크롤한다(이미 보이면 그대로)
+  const viewerRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (compareMode ? picks.length < 2 : !selected) return
+    viewerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [selected, picks.length, compareMode])
+  // 목록 거르기: 이름·번호 검색과 획득 경로. 거르는 중에는 확보한 증거만 보인다
+  const [query, setQuery] = useState('')
+  const [route, setRoute] = useState<RouteFilter>('all')
+  // 안 열어 본 증거에 「새로」 표시. 열어 본 증거는 브라우저에 세션별로 기억한다
+  const seenKey = `serin-evidence-seen:${session?.sessionId ?? ''}`
+  const [seen, setSeen] = useState<string[]>([])
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(seenKey) ?? '[]')
+      setSeen(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [])
+    } catch { setSeen([]) }
+  }, [seenKey])
+  const markSeen = (id: string) => setSeen((cur) => {
+    if (cur.includes(id)) return cur
+    const next = [...cur, id]
+    try { localStorage.setItem(seenKey, JSON.stringify(next)) } catch { /* 저장소 사용 불가 */ }
+    return next
+  })
 
   useEffect(() => { void ensure() }, [ensure])
 
@@ -61,9 +95,20 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
   }
 
   const pickItem = (id: string) => {
+    markSeen(id)
     if (!compareMode) { setSelected(id); setDocIdx(0); return }
     setPicks((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id].slice(-2)))
   }
+  const q = query.trim().toLowerCase()
+  const filtering = q !== '' || route !== 'all'
+  const visible = slots
+    .map((id, i) => ({ id, i }))
+    .filter(({ id }) => {
+      if (!filtering) return true
+      if (!found.includes(id)) return false
+      if (route !== 'all' && cache[id]?.acquiredBy !== route) return false
+      return !q || id.toLowerCase().includes(q) || evidenceName(id, cache, session).toLowerCase().includes(q)
+    })
   const coll = session?.collection
   const pct = coll && coll.total > 0 ? Math.round((coll.score / coll.total) * 100) : 0
 
@@ -81,7 +126,8 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
               <div className={styles.meter} aria-label={`수집률 ${pct}퍼센트`}>
                 <span className={styles.pct}>{pct}<small>%</small></span>
                 <span className={styles.bar}><i style={{ width: `${pct}%` }} /></span>
-                <span className={styles.lbl}>수집률 · 확보 {found.length} / {slots.length}</span>
+                <span className={styles.lbl}>수집률 · 점수 {coll.score} / {coll.total}</span>
+                <span className={styles.lbl}>확보한 증거 {found.length} / {slots.length}</span>
               </div>
             ) : (
               <div className={styles.meter} aria-label={`확보 ${found.length}개`}>
@@ -107,8 +153,24 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
             </div>
           </header>
 
+          <div className={styles.filterBar} role="search">
+            <input
+              type="search"
+              className={styles.filterInput}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="증거 이름·번호 검색"
+              aria-label="증거 검색"
+            />
+            <span className={styles.filterGroup} role="group" aria-label="획득 경로">
+              {ROUTE_FILTERS.map((f) => (
+                <button key={f.key} type="button" className={styles.filterBtn} aria-pressed={route === f.key} onClick={() => setRoute(f.key)}>{f.label}</button>
+              ))}
+            </span>
+          </div>
+
           <ul className={styles.grid}>
-            {slots.map((id, i) => {
+            {visible.map(({ id, i }) => {
               const has = found.includes(id)
               const d = cache[id]
               const photo = has && d
@@ -122,10 +184,11 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                     className={`${styles.item} ${has ? styles.have : styles.lost} ${(compareMode ? picks.includes(id) : selected === id) ? styles.sel : ''}`}
                     onClick={() => pickItem(id)}
                     aria-pressed={compareMode ? picks.includes(id) : undefined}
-                    aria-label={has ? evidenceName(id, cache, session) : '아직 확보하지 못한 증거'}
+                    aria-label={has ? `${evidenceName(id, cache, session)}${seen.includes(id) ? '' : ' · 새로'}` : '아직 확보하지 못한 증거'}
                   >
                     <span className={styles.no}>{id}</span>
                     {compareMode && picks.includes(id) && <i className={styles.pickNo}>{picks.indexOf(id) + 1}</i>}
+                    {has && !seen.includes(id) && <i className={styles.newTag} aria-hidden="true">새로</i>}
                     {photo ? (
                       <EvidenceThumb key={photo.thumb} src={photo.thumb} />
                     ) : has ? <FileText size={28} /> : <Lock size={24} />}
@@ -135,9 +198,10 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
               )
             })}
           </ul>
+          {filtering && visible.length === 0 && <p className={styles.empty}>조건에 맞는 증거가 없습니다.</p>}
         </section>
 
-        <aside className={styles.viewer} aria-label={compareMode ? '증거 비교' : '증거 상세'}>
+        <aside ref={viewerRef} className={styles.viewer} aria-label={compareMode ? '증거 비교' : '증거 상세'}>
           {compareMode ? (
             picks.length === 0 ? (
               <p className={styles.empty}>왼쪽에서 비교할 증거를 2개까지 고르세요.</p>
@@ -148,6 +212,11 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                 <FundGapEntry picks={picks} enabled={picks.length === 2 && session?.currentChapter === 'CH02' && session.phase === 'INVESTIGATION'} />
                 {/* 수사 중에 증거 2개를 고르면 보인다. 맞는 조합인지는 서버가 정한다 */}
                 <InferenceEntry picks={picks} />
+                {picks.length === 2 && (
+                  <button type="button" className={`btn btn--sm ${styles.askBtn}`} onClick={askWithPicks}>
+                    {askWho ? `${askWho}에게 두 증거로 질문` : '두 증거로 질문'}
+                  </button>
+                )}
               </div>
             )
           ) : !detail ? (
@@ -197,9 +266,9 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                       type="button"
                       className={`btn btn--sm ${styles.askBtn}`}
                       disabled={draft.includes(detail.id) || draft.length >= MAX_DRAFT}
-                      onClick={() => { if (!addDraft(detail.id)) return; if (embedded) onClose?.(); else navigate('/chat') }}
+                      onClick={() => { if (addDraft(detail.id)) goAsk() }}
                     >
-                      {draft.includes(detail.id) ? '질문 칸에 붙음 ✓' : draft.length >= MAX_DRAFT ? `최대 ${MAX_DRAFT}개까지 붙일 수 있음` : '이 증거로 질문'}
+                      {draft.includes(detail.id) ? '질문 칸에 붙음 ✓' : draft.length >= MAX_DRAFT ? `최대 ${MAX_DRAFT}개까지 붙일 수 있음` : askWho ? `${askWho}에게 이 증거로 질문` : '이 증거로 질문'}
                     </button>
                   </>
                 )

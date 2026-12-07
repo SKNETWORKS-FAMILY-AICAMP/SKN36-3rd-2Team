@@ -19,6 +19,37 @@ interface DeferredEvents {
   eventKeys: string[]
 }
 
+// 서버가 제공한 단일 본문을 읽기용 페이지로 나눕니다.
+// 장면, 사건 시각 또는 대사를 새로 생성하지 않습니다.
+function splitStoryText(text: string, limit = 650): string[] {
+  const chars = Array.from(text)
+  const pages: string[] = []
+  let start = 0
+
+  while (start < chars.length) {
+    let end = Math.min(start + limit, chars.length)
+    if (end < chars.length) {
+      // 문단/공백 경계를 우선하고, 찾지 못하면 길이 기준으로 나눕니다.
+      for (let i = end; i > start + Math.floor(limit / 2); i -= 1) {
+        if (/\s/u.test(chars[i - 1])) {
+          end = i
+          break
+        }
+      }
+    }
+    pages.push(chars.slice(start, end).join(''))
+    start = end
+  }
+
+  return pages.length ? pages : ['']
+}
+
+interface ReadingPosition {
+  sessionId: string
+  eventKey: string
+  index: number
+}
+
 export default function StoryEventOverlay() {
   const { pathname } = useLocation()
 
@@ -32,12 +63,14 @@ export default function StoryEventOverlay() {
     eventKeys: [],
   })
 
+  const [reading, setReading] = useState<ReadingPosition | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
 
   const busyRef = useRef(false)
   const dialogRef = useRef<HTMLDivElement>(null)
+  const textRef = useRef<HTMLDivElement>(null)
 
   // 조사 단계에서만 스토리 이벤트를 표시합니다.
   const enabled =
@@ -119,6 +152,28 @@ export default function StoryEventOverlay() {
     ? items.find((item) => !deferredKeys.includes(item.eventKey))
     : undefined
 
+  // 미확인 목록만 재열람할 수 있으며 서버가 더 이상 반환하지 않는
+  // 이벤트는 표시하지 않습니다. 본문을 브라우저 저장소에 저장하지 않습니다.
+  const deferredCount = items.filter((item) => deferredKeys.includes(item.eventKey)).length
+  const pages = current ? splitStoryText(current.text) : ['']
+  const pageIndex = reading && reading.sessionId === sessionId && reading.eventKey === current?.eventKey
+    ? Math.min(reading.index, pages.length - 1)
+    : 0
+  const lastPage = pageIndex === pages.length - 1
+
+  const movePage = (index: number) => {
+    if (!sessionId || !current || busyRef.current) return
+    setReading({
+      sessionId,
+      eventKey: current.eventKey,
+      index: Math.max(0, Math.min(index, pages.length - 1)),
+    })
+  }
+
+  useEffect(() => {
+    if (textRef.current) textRef.current.scrollTop = 0
+  }, [sessionId, current?.eventKey, pageIndex])
+
   // 모달이 열리면 포커스를 이동하고 배경 스크롤을 차단합니다.
   useEffect(() => {
     if (!current) return
@@ -162,12 +217,21 @@ export default function StoryEventOverlay() {
       }
     })
 
+    setReading(null)
+    setError(null)
+  }
+
+  const reopenDeferred = () => {
+    if (!sessionId || busyRef.current || deferredCount === 0) return
+    // 서버 응답에 아직 포함된 미확인 기록만 다시 순서대로 표시합니다.
+    setReading(null)
+    setDeferred({ sessionId, eventKeys: [] })
     setError(null)
   }
 
   // 현재 이벤트 확인 및 서버 상태 동기화
   const acknowledge = async () => {
-    if (!sessionId || !current || busyRef.current) return
+    if (!sessionId || !current || !lastPage || busyRef.current) return
 
     const activeSession = sessionId
     const activeRevision = revision
@@ -203,6 +267,7 @@ export default function StoryEventOverlay() {
       }
 
       // ACK 이후 기존 이벤트 목록은 무효화합니다.
+      setReading(null)
       setQueue(null)
 
       try {
@@ -274,19 +339,25 @@ export default function StoryEventOverlay() {
   if (!enabled) return null
 
   if (!current) {
-    if (!error) return null
+    if (!error && deferredCount === 0) return null
 
     return (
-      <div className={styles.notice} role="status">
-        <span>{error}</span>
-
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void retryPending()}
-        >
-          {busy ? '확인 중…' : '다시 확인'}
-        </button>
+      <div className={styles.notice}>
+        {error ? (
+          <>
+            <span role="status">{error}</span>
+            <button type="button" disabled={busy} onClick={() => void retryPending()}>
+              {busy ? '확인 중…' : '다시 확인'}
+            </button>
+          </>
+        ) : (
+          <>
+            <span role="status">미확인 사건 기록 {deferredCount}개</span>
+            <button type="button" disabled={busy} onClick={reopenDeferred}>
+              기록 다시 보기
+            </button>
+          </>
+        )}
       </div>
     )
   }
@@ -301,16 +372,19 @@ export default function StoryEventOverlay() {
         aria-labelledby="story-event-title"
         aria-describedby="story-event-text"
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && !busy) {
+          if (event.key === 'Escape') {
             event.preventDefault()
-            defer()
+            event.stopPropagation()
+            if (!busy) defer()
+            return
           }
 
           if (event.key !== 'Tab') return
+          event.stopPropagation()
 
           const buttons = Array.from(
-            dialogRef.current?.querySelectorAll<HTMLButtonElement>(
-              'button:not(:disabled)',
+            dialogRef.current?.querySelectorAll<HTMLElement>(
+              '[tabindex="0"], button:not(:disabled)',
             ) ?? [],
           )
 
@@ -348,7 +422,8 @@ export default function StoryEventOverlay() {
         </div>
 
         <p className={styles.kicker}>
-          새로운 사건 기록
+          사건 기록
+          {items.length > 1 && <span className={styles.pendingCount}>미확인 {items.length}개</span>}
         </p>
 
         <h2
@@ -362,10 +437,19 @@ export default function StoryEventOverlay() {
 
         <div
           id="story-event-text"
+          ref={textRef}
           className={styles.storyText}
+          tabIndex={0}
+          key={`${sessionId}:${current.eventKey}:${pageIndex}`}
         >
-          {current.text}
+          {pages[pageIndex]}
         </div>
+
+        {pages.length > 1 && (
+          <p className={styles.pageNumber} aria-live="polite">
+            본문 {pageIndex + 1} / {pages.length}
+          </p>
+        )}
 
         {error && (
           <p
@@ -377,6 +461,19 @@ export default function StoryEventOverlay() {
         )}
 
         <div className={styles.actions}>
+          {pages.length > 1 && (
+            <button
+              type="button"
+              className={styles.secondary}
+              disabled={busy || pageIndex === 0}
+              onClick={() => {
+                movePage(pageIndex - 1)
+                if (pageIndex === 1) dialogRef.current?.querySelector<HTMLButtonElement>('[data-primary]')?.focus()
+              }}
+            >
+              이전 페이지
+            </button>
+          )}
           <button
             type="button"
             className={styles.secondary}
@@ -390,15 +487,15 @@ export default function StoryEventOverlay() {
             type="button"
             data-primary
             className={styles.primary}
-            onClick={() => void acknowledge()}
+            onClick={() => lastPage ? void acknowledge() : movePage(pageIndex + 1)}
             disabled={busy}
           >
-            {busy ? '기록 중…' : '확인하고 계속'}
+            {busy ? '기록 중…' : lastPage ? '확인하고 계속' : '다음 페이지'}
           </button>
         </div>
 
         <p className={styles.hint}>
-          나중에 보기를 선택하면 확인 처리되지 않습니다.
+          나중에 보기를 선택하면 확인 처리되지 않습니다. 현재 챕터에서 미확인 기록을 다시 열 수 있습니다.
         </p>
       </div>
     </div>

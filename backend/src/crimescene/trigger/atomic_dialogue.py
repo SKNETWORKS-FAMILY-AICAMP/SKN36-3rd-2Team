@@ -1,7 +1,7 @@
 """CASE-001: NPC 대화와 GameState를 하나의 SQLite 트랜잭션으로 저장한다."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -14,6 +14,10 @@ from crimescene.chat.npc_session import (
     NPCSessionStore,
 )
 from crimescene.chat.npc_session_repository import SQLiteNPCSessionRepository
+from crimescene.chat.npc_evidence_memory import (
+    build_last_evidence_reply,
+    is_last_evidence_question,
+)
 from crimescene.chat.npc_memory_recall import (
     build_memory_recall_reply,
     is_first_memory_recall_question,
@@ -33,6 +37,7 @@ from crimescene.chat.npc_semantic_memory import (
 )
 from crimescene.retriever.npc_output_guard import NPCGroundedReply
 from crimescene.retriever.npc_response_gate import FALLBACK_REPLY
+from crimescene.scenario.acquisition_policy import AcquisitionPolicy
 from crimescene.scenario.loaders.unlock_graph_loader import Case001UnlockRules
 from crimescene.scenario.schemas.access_policy import AccessPolicy
 from crimescene.scenario.schemas.game_state import GamePhase, GameState
@@ -255,10 +260,12 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
         db_path: Path,
         *,
         max_exchanges_per_npc: int = 50,
+        retain_all_exchanges: bool = False,
     ) -> None:
         super().__init__(
             db_path,
             max_exchanges_per_npc=max_exchanges_per_npc,
+            retain_all_exchanges=retain_all_exchanges,
         )
 
         with self._connect() as db:
@@ -439,6 +446,8 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
         expected_state: GameState,
         updated_state: GameState,
         turn: NPCChatTurn,
+        explicit_evidence_ids: tuple[str, ...] = (),
+        evidence_rules=None,
     ) -> GameState:
         """낙관적 버전 검사 후 GameState와 검증된 대화를 함께 커밋한다."""
 
@@ -538,6 +547,7 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
             ):
                 raise ValueError("검증되지 않은 화면 응답입니다.")
 
+        evidence_recall = False
         memory_recall = False
         memory_kind = None
 
@@ -547,6 +557,15 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                 exchange.user_message,
                 reply.text,
             )
+
+            evidence_recall = (
+                not reply.source_ids
+                and reply.text != FALLBACK_REPLY
+                and is_last_evidence_question(exchange.user_message)
+            )
+
+            if evidence_recall and turn.display_text != reply.text:
+                raise ValueError("Evidence memory display mismatch")
 
             memory_recall = (
                 not reply.source_ids
@@ -602,6 +621,7 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                 and not is_safe_semantic
                 and memory_kind is None
                 and not memory_recall
+                and not evidence_recall
                 and not is_safe_pressure
             ):
                 raise ValueError("검증되지 않은 NPC 응답은 저장할 수 없습니다.")
@@ -711,6 +731,25 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                         "검증되지 않은 의미 기반 기억 응답"
                     )
 
+            if evidence_recall:
+                ids, names = self._read_last_presentation_record(
+                    db,
+                    expected_state.session_id,
+                    turn.character_id,
+                    expected_state.revision,
+                )
+
+                expected = build_last_evidence_reply(
+                    expected_state,
+                    turn.character_id,
+                    exchange.user_message,
+                    ids,
+                    names,
+                )
+
+                if expected is None or reply.text != expected:
+                    raise ValueError("검증되지 않은 증거 기억 응답")
+
             # 동일 트랜잭션에서 저장된 기억을 재검증한다.
             if memory_recall:
                 order = (
@@ -805,29 +844,74 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                 ),
             )
 
+            # Record only evidence explicitly submitted by the player.
+            if explicit_evidence_ids:
+                from crimescene.chat.npc_evidence_memory import (
+                    authorized_presentation_ids,
+                    presentation_names,
+                )
+
+                remembered_ids = authorized_presentation_ids(
+                    committed_state,
+                    turn.character_id,
+                    explicit_evidence_ids,
+                )
+
+                if remembered_ids:
+                    db.execute(
+                        """
+                        INSERT INTO npc_last_presentations (
+                            session_id,
+                            character_id,
+                            evidence_ids_json,
+                            evidence_names_json,
+                            state_revision
+                        )
+                        VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(session_id, character_id)
+                        DO UPDATE SET
+                            evidence_ids_json = excluded.evidence_ids_json,
+                            evidence_names_json = excluded.evidence_names_json,
+                            state_revision = excluded.state_revision
+                        """,
+                        (
+                            expected_state.session_id,
+                            turn.character_id,
+                            json.dumps(remembered_ids),
+                            json.dumps(
+                                presentation_names(
+                                    remembered_ids, evidence_rules
+                                ),
+                                ensure_ascii=False,
+                            ),
+                            committed_state.revision,
+                        ),
+                    )
+
             # 3. NPC별 대화 기록 개수 제한
-            db.execute(
-                """
-                DELETE FROM npc_exchanges
-                WHERE session_id = ?
-                  AND character_id = ?
-                  AND id NOT IN (
-                    SELECT id
-                    FROM npc_exchanges
+            if not self._retain_all_exchanges:
+                db.execute(
+                    """
+                    DELETE FROM npc_exchanges
                     WHERE session_id = ?
                       AND character_id = ?
-                    ORDER BY id DESC
-                    LIMIT ?
-                  )
-                """,
-                (
-                    expected_state.session_id,
-                    turn.character_id,
-                    expected_state.session_id,
-                    turn.character_id,
-                    self._limit,
-                ),
-            )
+                      AND id NOT IN (
+                        SELECT id
+                        FROM npc_exchanges
+                        WHERE session_id = ?
+                          AND character_id = ?
+                        ORDER BY id DESC
+                        LIMIT ?
+                      )
+                    """,
+                    (
+                        expected_state.session_id,
+                        turn.character_id,
+                        expected_state.session_id,
+                        turn.character_id,
+                        self._limit,
+                    ),
+                )
 
             # 4. NPC 세션 revision 동기화
             db.execute(
@@ -890,9 +974,68 @@ class _StagedSessionRepository:
         session_id: str,
         character_id: str,
     ) -> tuple[NPCExchange, ...]:
+        if self._source.retains_all_exchanges:
+            selection = self._source.load_selection(session_id)
+
+            if selection is None:
+                return ()
+
+            return self._source.load_memory_history(
+                session_id,
+                character_id,
+                question="",
+                current_revision=selection[1],
+            )
+
         return self._source.load_history(
             session_id,
             character_id,
+        )
+
+    def load_memory_history(
+        self,
+        session_id: str,
+        character_id: str,
+        *,
+        question: str,
+        current_revision: int,
+    ) -> tuple[NPCExchange, ...]:
+        return self._source.load_memory_history(
+            session_id,
+            character_id,
+            question=question,
+            current_revision=current_revision,
+        )
+
+    def load_presentation_anchor(self, session_id, character_id, *, current_revision):
+        return self._source.load_presentation_anchor(
+            session_id, character_id, current_revision=current_revision,
+        )
+
+    def load_last_presentation_record(
+        self,
+        session_id: str,
+        character_id: str,
+        *,
+        current_revision: int,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        return self._source.load_last_presentation_record(
+            session_id,
+            character_id,
+            current_revision=current_revision,
+        )
+
+    def load_last_presentation(
+        self,
+        session_id: str,
+        character_id: str,
+        *,
+        current_revision: int,
+    ) -> tuple[str, ...]:
+        return self._source.load_last_presentation(
+            session_id,
+            character_id,
+            current_revision=current_revision,
         )
 
     def delete_session(
@@ -914,6 +1057,7 @@ def run_case001_npc_dialogue_atomic(
     presented_evidence_id: str | None = None,
     presented_evidence_ids: tuple[str, ...] = (),
     comparison_evidence_ids: tuple[str, ...] = (),
+    player_question: str | None = None,
     expected_revision: int | None = None,
     expected_character_id: str | None = None,
     contact_route_approved: bool = False,
@@ -922,6 +1066,7 @@ def run_case001_npc_dialogue_atomic(
     npc_acquisition: Callable[..., GameState] | None = None,
     reviewed_dialogue_bindings: tuple[ReviewedDialogueBinding, ...] = (),
     presentation_stage_rules: tuple[PresentationStageRule, ...] = (),
+    approved_acquisition_routes: Mapping[str, AcquisitionPolicy] | None = None,
 ) -> Case001DialogueResult:
     """DB에서 신뢰 상태를 읽고 NPC 대화와 GameState를 원자적으로 저장한다."""
 
@@ -963,6 +1108,9 @@ def run_case001_npc_dialogue_atomic(
             presentation_stage_rules
         )
 
+    if approved_acquisition_routes is not None:
+        flag_options["approved_acquisition_routes"] = approved_acquisition_routes
+
     if presented_evidence_ids:
         flag_options.update({
             "presented_evidence_ids": presented_evidence_ids,
@@ -977,6 +1125,9 @@ def run_case001_npc_dialogue_atomic(
             "comparison_evidence_ids": comparison_evidence_ids,
             "expected_character_id": expected_character_id,
         })
+
+    if player_question is not None:
+        flag_options["player_question"] = player_question
 
     result = run_case001_npc_dialogue(
         question,
@@ -1004,6 +1155,13 @@ def run_case001_npc_dialogue_atomic(
             expected_state=state,
             updated_state=state,
             turn=result.turn,
+            **({
+                "evidence_rules": getattr(resources, "evidence_rules", None),
+                "explicit_evidence_ids": (
+                    tuple(presented_evidence_ids)
+                    or (presented_evidence_id,)
+                )
+            } if presented_evidence_ids or presented_evidence_id else {}),
         )
 
         return replace(result, state=committed)
@@ -1057,6 +1215,15 @@ def run_case001_npc_dialogue_atomic(
             presented_evidence_ids=presented_evidence_ids,
         )
 
+    # Apply NPC unlocks only to an actual progression update.
+    # Read-only comparisons return before reaching this block.
+    if updated.revision > state.revision:
+        from crimescene.scenario.expanded_npc_unlock import (
+            apply_staged_npc_unlock,
+        )
+
+        updated = apply_staged_npc_unlock(updated)
+
     if stage_events is not None:
         updated = stage_events(updated)
 
@@ -1065,6 +1232,13 @@ def run_case001_npc_dialogue_atomic(
         expected_state=state,
         updated_state=updated,
         turn=result.turn,
+        **({
+            "evidence_rules": getattr(resources, "evidence_rules", None),
+            "explicit_evidence_ids": (
+                tuple(presented_evidence_ids)
+                or (presented_evidence_id,)
+            )
+        } if presented_evidence_ids or presented_evidence_id else {}),
     )
 
     return replace(

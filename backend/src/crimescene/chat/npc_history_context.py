@@ -42,6 +42,8 @@ HISTORY_RULES = """
 def _revalidate_previous_reply(
     exchange: NPCExchange,
     context: AuthorizedMultisourceContext,
+    *,
+    history_binding: tuple[str, str] | None = None,
 ) -> str | None:
     """과거 NPC 답변의 인용문을 현재 승인 원문으로 재검증한다."""
 
@@ -76,6 +78,27 @@ def _revalidate_previous_reply(
         ):
             return None
 
+    if history_binding is not None:
+        from crimescene.chat.npc_generative_storage import (
+            is_signed_display,
+            read_signed_display,
+        )
+
+        if is_signed_display(exchange.display_text):
+            session_id, character_id = history_binding
+
+            return read_signed_display(
+                exchange.npc_message,
+                exchange.source_ids,
+                character_id,
+                exchange.display_text,
+                binding=(
+                    session_id,
+                    exchange.state_revision,
+                    exchange.user_message.strip(),
+                ),
+            )
+
     return exchange.npc_message
 
 
@@ -85,6 +108,7 @@ def build_contextual_npc_reply_plan(
     *,
     current_revision: int,
     generative_history: bool = False,
+    history_binding: tuple[str, str] | None = None,
 ) -> NPCReplyPlan:
     """현재 NPC의 검증 가능한 대화 기록을 LLM 입력에 추가한다.
 
@@ -149,6 +173,20 @@ def build_contextual_npc_reply_plan(
             else history
         )
 
+    if generative_history:
+        from crimescene.chat.npc_long_term_memory import (
+            long_term_memory_enabled,
+            select_prompt_history,
+        )
+
+        if long_term_memory_enabled():
+            selected_history = select_prompt_history(
+                payload["player_question"],
+                history,
+                current_revision=current_revision,
+                history_binding=history_binding,
+            )
+
     for exchange in selected_history:
         if not isinstance(exchange, NPCExchange):
             raise TypeError("NPCExchange 객체가 필요합니다.")
@@ -175,6 +213,10 @@ def build_contextual_npc_reply_plan(
         previous_reply = _revalidate_previous_reply(
             exchange,
             context,
+            history_binding=(
+                history_binding
+                if generative_history else None
+            ),
         )
 
         if previous_reply is not None:

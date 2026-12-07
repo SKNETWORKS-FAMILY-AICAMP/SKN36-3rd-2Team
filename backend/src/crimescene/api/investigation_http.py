@@ -264,7 +264,7 @@ LOCATION_LAYOUT = (
     )),
     ("stairs", ("inspect-sensor-record",), ()),
     ("records", ("inspect-e13-a", "inspect-e27-a"), (
-        ("admin", ("inspect-e14-a",)),
+        ("admin", ("inspect-e14-a", "inspect-e18-a")),
     )),
     ("office", ("inspect-e20-a", "inspect-e26-a", "inspect-e29-a"), ()),
     ("security", ("inspect-e21-a", "inspect-emergency-door-record", "inspect-e25-b"), (
@@ -748,7 +748,12 @@ def create_investigation_router(
                 acquired_by="initial",
             )
 
-            updated = stage_events(result.state)
+            from crimescene.scenario.expanded_npc_unlock import (
+                apply_staged_npc_unlock,
+            )
+
+            unlocked_state = apply_staged_npc_unlock(result.state)
+            updated = stage_events(unlocked_state)
 
             committed = repository.commit_state(
                 expected_state=state,
@@ -1204,7 +1209,12 @@ def create_investigation_router(
                 approved_routes={evidence_id: policy},
             )
 
-            updated = stage_events(result.state)
+            from crimescene.scenario.expanded_npc_unlock import (
+                apply_staged_npc_unlock,
+            )
+
+            unlocked_state = apply_staged_npc_unlock(result.state)
+            updated = stage_events(unlocked_state)
 
             committed = repository.commit_state(
                 expected_state=state,

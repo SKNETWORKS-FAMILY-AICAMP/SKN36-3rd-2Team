@@ -1,4 +1,4 @@
-﻿"""Issue #165 - evidence-driven NPC stage entry."""
+"""Issue #165 - evidence-driven NPC stage entry."""
 
 import re
 from collections.abc import Mapping
@@ -59,10 +59,28 @@ def compile_stage_candidates(
         }:
             continue
 
-        # Conditional acknowledgement and consent require
-        # separate server-side contracts.
+        # These two reviewed branches share the same stage.
+        # Speech selection remains separately conditional.
         if row["condition_key"] != "always":
-            continue
+            e20_conditions = {
+                "TRG-1120-015": "E01_not_acknowledged",
+                "TRG-1120-016": "E01_acknowledged",
+            }
+
+            if not (
+                row["source_id"] in e20_conditions
+                and row["condition_key"] == e20_conditions[
+                    row["source_id"]
+                ]
+                and row["character_id"] == "C01"
+                and row["stage"] == 2
+                and row["next_stage"] == 2
+                and row["trigger_type"] == "evidence"
+                and row["source_evidence_ids"] == "E20"
+                and row["output_mode"] == "fixed"
+                and row["output_order"] == "1"
+            ):
+                continue
 
         raw_ids = row["source_evidence_ids"].strip()
 

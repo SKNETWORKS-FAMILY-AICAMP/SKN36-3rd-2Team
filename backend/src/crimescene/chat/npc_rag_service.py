@@ -91,6 +91,7 @@ class NPCRAGResources:
     collection_name: str | None = None
     ch01_reference_date: str | None = None
     approved_responses: tuple = ()
+    release_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,13 +311,34 @@ def prepare_npc_chat_rag(
     search_question = question
     vector_query = None
 
+    from crimescene.chat.npc_long_term_memory import (
+        long_term_memory_enabled,
+    )
+
+    memory_history = None
+
+    if (
+        long_term_memory_enabled()
+        and state.content_version == "case001_1120"
+        and not smalltalk_only
+    ):
+        memory_history = session_store.get_memory_history(
+            state,
+            character_id,
+            question=question,
+        )
+
     if (
         use_memory_context
         and state.content_version == "case001_1120"
     ):
-        current_history = session_store.get_history(
-            state,
-            character_id,
+        current_history = (
+            memory_history
+            if memory_history is not None
+            else session_store.get_history(
+                state,
+                character_id,
+            )
         )
 
         expanded_question = build_memory_search_query(
@@ -359,6 +381,23 @@ def prepare_npc_chat_rag(
 
         if len(candidate) <= 4000:
             vector_query = candidate
+
+    if (
+        state.content_version == "case001_1120"
+        and evidence_dialogue is None
+        and not smalltalk_only
+    ):
+        from crimescene.chat.npc_question_normalization import (
+            profile_search_suffix,
+        )
+
+        profile_suffix = profile_search_suffix(question)
+
+        if profile_suffix:
+            candidate_query = f"{question} {profile_suffix}"
+
+            if len(candidate_query) <= 4000:
+                vector_query = candidate_query
 
     if evidence_dialogue is not None:
         expanded = build_evidence_search_query(
@@ -536,7 +575,10 @@ def prepare_npc_chat_rag(
             resources.approved_responses, state, character_id, topics,
         )
         reply_plan = bind_approved_responses(
-            reply_plan, responses, question=question, system_prompt=system_prompt,
+            reply_plan, responses,
+            question=question,
+            system_prompt=system_prompt,
+            evidence_dialogue=evidence_dialogue,
         )
 
     # --------------------------------------------------------
@@ -550,9 +592,13 @@ def prepare_npc_chat_rag(
     # 10. 대화 이력 조회
     # --------------------------------------------------------
 
-    history = session_store.get_history(
-        state,
-        character_id,
+    history = (
+        memory_history
+        if memory_history is not None
+        else session_store.get_history(
+            state,
+            character_id,
+        )
     )
 
     if state.content_version == "case001_1120" and state.current_chapter == "CH01":

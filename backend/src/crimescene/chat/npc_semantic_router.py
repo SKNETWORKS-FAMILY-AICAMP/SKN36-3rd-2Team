@@ -491,8 +491,20 @@ def classify_semantic_route(
             return SemanticRoute.PERSONAL
 
     normalized = normalize_npc_question(question)
-    from crimescene.chat.npc_question_normalization import ALIBI_QUESTION
-    if normalized == ALIBI_QUESTION:
+    from crimescene.chat.npc_question_normalization import (
+        ALIBI_ACTIVITY_QUESTION,
+        ALIBI_QUESTION,
+    )
+    if fast_path_enabled() and history_question_allowed(question):
+        from crimescene.chat.npc_question_normalization import (
+            is_occupation_question,
+        )
+
+        if is_occupation_question(question):
+            logger.info("NPC_PROFILE_FAST_PATH=OCCUPATION")
+            return SemanticRoute.IDENTITY
+
+    if normalized in {ALIBI_QUESTION, ALIBI_ACTIVITY_QUESTION}:
         return SemanticRoute.INVESTIGATION
     if normalized == "신기범과 어떤 관계였나요?":
         return SemanticRoute.RELATIONSHIP
@@ -583,8 +595,13 @@ def classify_semantic_route(
 
     except (LLMProviderError, ValueError, AttributeError) as exc:
         logger.warning(
-            "NPC_SEMANTIC_FAILURE kind=%s",
+            "NPC_SEMANTIC_FAILURE kind=%s code=%s",
             type(exc).__name__,
+            (
+                exc.code
+                if isinstance(exc, LLMProviderError)
+                else "INVALID_SEMANTIC_RESPONSE"
+            ),
         )
         # 분류 실패를 사건 정보 공개의 근거로 사용하지 않는다.
         return SemanticRoute.BLOCKED
@@ -712,6 +729,8 @@ GENERIC_ELABORATION_PATTERN = re.compile(
     r"|방금\s*말씀하신\s*내용을\s*"
     r"(?:조금|좀)?\s*더\s*자세히\s*설명해\s*주세요"
     r"|좀\s*더\s*자세히\s*설명해\s*주세요"
+    r"|(?:좀|조금)\s*더\s*자세히\s*"
+    r"(?:이야기해|말해|얘기해)\s*주세요"
     r"|조금\s*더\s*설명해\s*주세요)"
     r"[.!?~]*"
 )

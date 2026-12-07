@@ -810,3 +810,169 @@ def test_day9_investigation_approval_failure(runtime):
 
     assert response.status_code in (404, 503)
     assert get_state(runtime) == before
+
+
+@pytest.mark.parametrize("branch", ["CH02", "CH03"])
+def test_staged_http_progression(runtime, monkeypatch, branch):
+    """Verify staged access through actual HTTP and SQLite."""
+
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_STAGED_NPC_UNLOCK", "true"
+    )
+
+    _, client, repository, sid, _ = runtime
+
+    start_ch01(runtime)
+
+    assert get_game(runtime)["unlockedCharacters"] == ["C01"]
+
+    before = repository.load_state(sid)
+
+    denied = client.post(
+        f"/api/games/{sid}/characters/C05/select"
+    )
+
+    assert denied.status_code in {403, 409}
+    assert repository.load_state(sid) == before
+
+    # First investigation unlocks four additional NPCs.
+    collect_action(runtime, "inspect-e11-a", "E11")
+
+    expected = {"C01", "C02", "C04", "C05", "C07"}
+
+    assert set(
+        get_game(runtime)["unlockedCharacters"]
+    ) == expected
+
+    assert set(
+        repository.load_state(sid).unlocked_characters
+    ) == expected
+
+    selected = client.post(
+        f"/api/games/{sid}/characters/C05/select"
+    )
+
+    assert selected.status_code == 200, selected.text
+
+    before = repository.load_state(sid)
+
+    # Unlocking NPC access does not grant confidential evidence.
+    denied = client.post(
+        f"/api/games/{sid}/chat",
+        json={
+            "question": "이 증거를 설명해 주세요.",
+            "presentedEvidenceId": "E28",
+        },
+    )
+
+    assert denied.status_code == 403
+    assert repository.load_state(sid) == before
+
+    selected = client.post(
+        f"/api/games/{sid}/characters/C01/select"
+    )
+
+    assert selected.status_code == 200
+
+    # Reception evidence unlocks C08 and C10.
+    collect_action(runtime, "inspect-e19-a", "E19")
+
+    expected.update({"C08", "C10"})
+
+    assert set(
+        get_game(runtime)["unlockedCharacters"]
+    ) == expected
+
+    collect_action(runtime, "inspect-e20-a", "E20")
+
+    assert set(
+        get_game(runtime)["unlockedCharacters"]
+    ) == expected
+
+    before_branch = repository.load_state(sid)
+
+    response = advance(runtime, branch)
+
+    assert response.status_code == 200, response.text
+
+    payload = response.json()
+
+    all_npcs = {
+        f"C{i:02d}" for i in range(1, 11)
+    }
+
+    assert set(payload["unlockedCharacters"]) == all_npcs
+
+    events = [
+        item["characterId"]
+        for item in payload["events"]
+        if item["type"] == "NPC_UNLOCKED"
+    ]
+
+    assert len(events) == len(set(events))
+    assert set(events) == all_npcs - expected
+
+    saved = repository.load_state(sid)
+
+    assert set(saved.unlocked_characters) == all_npcs
+    assert saved.evidence == before_branch.evidence
+    assert saved.score == before_branch.score
+    assert saved.document_grants == before_branch.document_grants
+    assert saved.disclosed_cards == before_branch.disclosed_cards
+
+    assert_game_consistency(runtime)
+
+    # Branch revisits must not duplicate unlock events.
+    other = "CH03" if branch == "CH02" else "CH02"
+
+    for chapter in (other, branch):
+        response = advance(runtime, chapter)
+
+        assert response.status_code == 200, response.text
+
+        assert not any(
+            item["type"] == "NPC_UNLOCKED"
+            for item in response.json()["events"]
+        )
+
+
+def test_staged_existing_session_preserves_access(runtime, monkeypatch):
+    """Enabling the new policy never relocks an existing NPC."""
+
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_STAGED_NPC_UNLOCK", "false"
+    )
+
+    start_ch01(runtime)
+
+    expected = set(
+        get_game(runtime)["unlockedCharacters"]
+    )
+
+    assert len(expected) == 10
+
+    monkeypatch.setenv(
+        "CRIMESCENE_ENABLE_STAGED_NPC_UNLOCK", "true"
+    )
+
+    collect_action(runtime, "inspect-e11-a", "E11")
+
+    assert set(
+        get_game(runtime)["unlockedCharacters"]
+    ) == expected
+
+    collect_action(runtime, "inspect-e19-a", "E19")
+    collect_action(runtime, "inspect-e20-a", "E20")
+
+    response = advance(runtime, "CH02")
+
+    assert response.status_code == 200
+
+    assert set(
+        response.json()["unlockedCharacters"]
+    ) == expected
+
+    assert not any(
+        item["type"] == "NPC_UNLOCKED"
+        for item in response.json()["events"]
+    )

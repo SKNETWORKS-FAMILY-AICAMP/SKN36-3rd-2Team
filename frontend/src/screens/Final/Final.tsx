@@ -7,7 +7,7 @@ import {
 } from 'framer-motion'
 
 import { defaultScene } from '../../data/endingScenes'
-import { endingKeyOf, recordEnding, saveEndingScene } from '../../data/endings'
+import { ENDINGS, endingKeyOf, recordEnding, saveEndingScene } from '../../data/endings'
 import { evidenceSlots } from '../../data/publicData'
 import CharacterPortrait from '../../components/CharacterPortrait'
 import VisualNovelDialogue from '../../components/VisualNovelDialogue'
@@ -22,7 +22,7 @@ import {
 } from '../../store/noteStore'
 import { api } from '../../api/client'
 import { endingImageUrl } from '../../api/httpApi'
-import type { EvidenceDetail } from '../../api/types'
+import { isExpandedSession, type EvidenceDetail, type SessionState } from '../../api/types'
 import styles from './Final.module.css'
 
 // ============================================================
@@ -34,8 +34,8 @@ const ENDING_PROGRESS_KEY = 'serin-ending-progress-v1'
 const RESULT_LABEL = {
   FULL: '사건 해결',
   ESTIMATED: '추정 성립',
-  WRONG: '지목 실패',
-  NOT_ENOUGH_EVIDENCE: '단서 부족',
+  WRONG: '수사 실패',
+  NOT_ENOUGH_EVIDENCE: '증거 부족',
 } as const
 
 interface EndingScene {
@@ -108,6 +108,14 @@ function buildEndingScenes(
   evidence: Record<string, EvidenceDetail>,
 ): EndingScene[] {
   const { response, suspectId, evidenceIds } = final
+  const serverDialogue = response.scene?.filter((line) => line.text.trim())
+  if (serverDialogue?.length) {
+    return [{
+      chapter: 'FINAL · 사건 종료',
+      title: response.ending?.title ?? ENDINGS.find((item) => item.key === endingKeyOf(response))?.label ?? '최종 기록',
+      lines: serverDialogue.map((line) => line.speaker === 'narration' ? line.text : `${npcName(line.speaker)}: ${line.text}`),
+    }]
+  }
 
   const suspectName = suspectId
     ? npcName(suspectId)
@@ -288,12 +296,31 @@ function buildEndingScenes(
     )
   }
 
-  const dialogue = response.scene?.length ? response.scene : defaultScene(endingKeyOf(response), suspectId || '관계자').filter(line => !line.card)
+  const dialogue = defaultScene(endingKeyOf(response), suspectId || '관계자').filter(line => !line.card)
   if (dialogue?.length) {
     scenes.push({ chapter: 'EPILOGUE', title: '마지막 증언', lines: dialogue.map(line =>
       line.speaker === 'narration' ? line.text : (npcName(line.speaker) || line.speaker) + ': ' + line.text) })
   }
   return scenes
+}
+
+// 서버 초기 지목 기회(3회)와 종료 응답의 남은 기회를 사용합니다.
+// 알 수 없는 값은 추정하지 않습니다.
+function usedAttempts(left: number): number | null {
+  return Number.isInteger(left) && left >= 0 && left <= 3 ? 3 - left : null
+}
+
+function getReportStats(state: SessionState | null, remainingAttempts: number) {
+  const foundIds = state ? [...new Set(state.foundEvidence)] : null
+  const total = state?.evidenceTotal
+  const knownTotal = typeof total === 'number' && Number.isInteger(total) && total > 0 && total <= 99 ? total : null
+  const collection = state?.collection
+  const percent = collection && Number.isFinite(collection.score) && Number.isFinite(collection.total) && collection.total > 0
+    ? Math.round(collection.score / collection.total * 100) : null
+  const missedIds = foundIds && knownTotal ? evidenceSlots(knownTotal).filter((id) => !foundIds.includes(id)) : null
+  const attempts = usedAttempts(state?.attemptsLeft ?? remainingAttempts)
+
+  return { foundIds, knownTotal, collection, percent, missedIds, attempts }
 }
 
 // ============================================================
@@ -309,6 +336,7 @@ export default function Final() {
   const starting = useGameStore((s) => s.starting)
   const ensure = useGameStore((s) => s.ensureSession)
   const recoverEnding = useGameStore((s) => s.recoverEnding)
+  const refresh = useGameStore((s) => s.refresh)
   const endingError = useGameStore((s) => s.endingError)
   const evidence = useGameStore((s) => s.evidence)
   const reset = useGameStore((s) => s.resetGame)
@@ -316,11 +344,15 @@ export default function Final() {
   const notes = useNoteStore((s) => s.notes)
 
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [reportRefreshing, setReportRefreshing] = useState(false)
+  const [reportError, setReportError] = useState(false)
   const [step, setStep] = useState(0)
   const [restoredSession, setRestoredSession] = useState<string | null>(null)
-  // 서버 엔딩 이미지(심화·수사 실패만 있음). 못 받으면 빈 배열로 두고 기존 화면만 보여 준다
-  const [endingImages, setEndingImages] = useState<string[]>([])
+  // 서버에서 제공하는 엔딩 이미지와 개별 로딩 상태를 관리합니다.
+  const [gallery, setGallery] = useState<{ sessionId: string; urls: string[]; status: 'loading' | 'ready' | 'error' } | null>(null)
   const [imageIdx, setImageIdx] = useState(0)
+  const [imageRetry, setImageRetry] = useState(0)
+  const [failedImages, setFailedImages] = useState<string[]>([])
   const [failedCardUrl, setFailedCardUrl] = useState<string | null>(null)
 
   useEffect(() => {
@@ -341,9 +373,11 @@ export default function Final() {
   const sessionId =
     final?.sessionId ?? session?.sessionId ?? ''
 
-  const cardUrl = sessionId
-    ? endingImageUrl(sessionId, 'card')
-    : ''
+  const finishedSession = session && session.sessionId === sessionId && session.phase === 'FINISHED' ? session : null
+  const protectedMedia = Boolean(finishedSession && isExpandedSession(finishedSession))
+  const cardUrl = protectedMedia ? endingImageUrl(sessionId, 'card') : ''
+  const sceneUrl = protectedMedia && final && endingKeyOf(final.response) === 'NO_EVIDENCE'
+    ? endingImageUrl(sessionId, 'scene') : ''
 
   // 같은 세션은 엔딩 진행 위치를 복원합니다.
   useEffect(() => {
@@ -353,23 +387,35 @@ export default function Final() {
     setRestoredSession(sessionId)
   }, [final?.sessionId, sessionId, scenes.length])
 
-  // 결과 화면에 들어오면 세션당 한 번만 받는다 (엔딩 기록이 다시 저장돼도 보던 이미지가 처음으로 돌아가지 않게)
-  const onResult = !!final && restoredSession === sessionId && step >= scenes.length
+  // 보호된 이미지 URL은 종료된 세션에서만 요청합니다.
+  const onResult = !!final && (!finishedSession || !!final.response.ending) && restoredSession === sessionId && step >= scenes.length
+  const canLoadGallery = onResult && protectedMedia
   useEffect(() => {
-    if (!onResult) return
+    if (!canLoadGallery) return
     let alive = true
+    setGallery({ sessionId, urls: [], status: 'loading' })
     setImageIdx(0)
-    api.getEndingImages(sessionId).then((urls) => { if (alive) setEndingImages(urls) }, () => { if (alive) setEndingImages([]) })
+    setFailedImages([])
+    api.getEndingImages(sessionId).then(
+      (urls) => { if (alive) setGallery({ sessionId, urls, status: 'ready' }) },
+      () => { if (alive) setGallery({ sessionId, urls: [], status: 'error' }) },
+    )
     return () => { alive = false }
-  }, [onResult, sessionId])
+  }, [canLoadGallery, sessionId, imageRetry])
+
+  const endingImages = gallery?.sessionId === sessionId ? gallery.urls : []
+  const currentImage = endingImages[imageIdx]
 
   useEffect(() => {
-    if (!final || restoredSession !== sessionId || step < scenes.length) return
+    if (!final || (finishedSession && !final.response.ending) || restoredSession !== sessionId || step < scenes.length) return
     const key = endingKeyOf(final.response)
-    const scene = defaultScene(key, final.suspectId || '관계자', sessionId)
-    saveEndingScene(key, [...(final.response.scene ?? []), ...scene])
+    const fallback = defaultScene(key, final.suspectId || '관계자', protectedMedia ? sessionId : undefined)
+    const dialogue = final.response.scene?.filter((line) => line.text.trim())
+    saveEndingScene(key, dialogue?.length
+      ? [...dialogue.map(({ speaker, text }) => ({ speaker, text })), ...fallback.filter((line) => line.card)]
+      : fallback)
     recordEnding(key)
-  }, [final, restoredSession, sessionId, step, scenes])
+  }, [final, restoredSession, sessionId, step, scenes, protectedMedia, finishedSession])
 
   const updateStep = (value: number) => {
     const next = Math.max(
@@ -382,12 +428,18 @@ export default function Final() {
   }
 
   const replayStory = () => {
+    try {
+      scenes.forEach((_, index) => localStorage.removeItem(`serin-novel-ending-${sessionId}-${index}`))
+    } catch {
+      // 저장소를 사용할 수 없어도 재생합니다.
+    }
     updateStep(0)
   }
 
   const goHome = () => {
     try {
       localStorage.removeItem(ENDING_PROGRESS_KEY)
+      scenes.forEach((_, index) => localStorage.removeItem(`serin-novel-ending-${sessionId}-${index}`))
     } catch {
       // 초기화는 계속 진행합니다.
     }
@@ -400,7 +452,7 @@ export default function Final() {
   // 서버 엔딩 복구
   // ==========================================================
 
-  if (!final) {
+  if (!final || (finishedSession && !final.response.ending)) {
     if (session?.phase === 'FINISHED') {
       return (
         <div className={styles.page}>
@@ -476,17 +528,14 @@ export default function Final() {
 
   const { response, suspectId, evidenceIds } = final
   const finishedStory = step >= scenes.length
+  const key = endingKeyOf(response)
+  const endingLabel = ENDINGS.find((item) => item.key === key)?.label ?? RESULT_LABEL[response.result]
+  const { foundIds, knownTotal, collection, percent, missedIds, attempts } =
+    getReportStats(finishedSession, response.attemptsLeft)
 
   const ending = response.ending ?? {
-    title:
-      response.result === 'FULL'
-        ? '사건 종결'
-        : '진실은 어둠 속에 남았다',
-    text:
-      response.result === 'FULL' ||
-      response.result === 'ESTIMATED'
-        ? '수사가 마무리되었습니다.'
-        : '모든 지목 기회를 사용했습니다. 이번 수사에서는 사건의 진실에 닿지 못했습니다.',
+    title: endingLabel,
+    text: ENDINGS.find((item) => item.key === key)?.summary ?? '수사가 마무리되었습니다.',
   }
 
   // ==========================================================
@@ -499,6 +548,9 @@ export default function Final() {
     return (
       <div className={`${styles.page} ${styles.cinematicPage}`}>
         <div className={styles.cinematicBackdrop} aria-hidden="true" />
+        {sceneUrl && !failedImages.includes(sceneUrl) && (
+          <img className={styles.cinematicImage} src={sceneUrl} alt="" onError={() => setFailedImages((old) => [...old, sceneUrl])} />
+        )}
 
         <main className={styles.cinematicMain}>
           <VisualNovelDialogue
@@ -543,35 +595,68 @@ export default function Final() {
           CASE 001 · 마지막 기록: 졸업하지 못한 밤
         </p>
 
-        {endingImages[imageIdx] && (
+        <header className={styles.resultHeader}>
+          <p className={styles.verdict}>판정 · {endingLabel}</p>
+          <h1 className="serif">{ending.title}</h1>
+          <p className={styles.ending}>{ending.text}</p>
+        </header>
+
+        {cardUrl && failedCardUrl !== cardUrl && (
+          <img key={cardUrl} className={styles.resultCard} src={cardUrl} alt={`${endingLabel} 결과 카드`}
+            onError={() => setFailedCardUrl(cardUrl)} />
+        )}
+        {cardUrl && failedCardUrl === cardUrl && (
+          <p className={styles.mediaNotice}>결과 카드를 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setFailedCardUrl(null)}>다시 불러오기</button></p>
+        )}
+
+        {gallery?.sessionId === sessionId && gallery.status === 'loading' && <p role="status" className={styles.mediaNotice}>엔딩 이미지를 불러오는 중입니다.</p>}
+        {gallery?.sessionId === sessionId && gallery.status === 'error' && (
+          <p role="status" className={styles.mediaNotice}>엔딩 이미지 목록을 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setImageRetry((n) => n + 1)}>다시 불러오기</button></p>
+        )}
+        {currentImage && (
           <figure className={styles.endingArt}>
-            <img key={endingImages[imageIdx]} src={endingImages[imageIdx]} alt="" onError={() => setEndingImages([])} />
-            {imageIdx < endingImages.length - 1 && (
-              <button type="button" className="btn" onClick={() => setImageIdx((i) => i + 1)}>다음 장면</button>
+            {failedImages.includes(currentImage) ? (
+              <p role="status" className={styles.mediaNotice}>이 장면을 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setFailedImages((old) => old.filter((url) => url !== currentImage))}>다시 불러오기</button></p>
+            ) : (
+              <img key={currentImage} src={currentImage} alt={`엔딩 장면 ${imageIdx + 1}`}
+                onError={() => setFailedImages((old) => [...old, currentImage])} />
             )}
+            <figcaption className={styles.galleryControls}>
+              <button type="button" className="btn" disabled={imageIdx === 0} onClick={() => setImageIdx((i) => i - 1)}>이전 장면</button>
+              <span>{imageIdx + 1} / {endingImages.length}</span>
+              <button type="button" className="btn" disabled={imageIdx >= endingImages.length - 1} onClick={() => setImageIdx((i) => i + 1)}>다음 장면</button>
+            </figcaption>
           </figure>
         )}
-        {cardUrl && failedCardUrl !== cardUrl && (
-          <img
-            key={cardUrl}
-            style={{ width: '100%', maxHeight: '42vh', objectFit: 'contain' }}
-            src={cardUrl}
-            alt={ending.title}
-            onError={() => setFailedCardUrl(cardUrl)}
-          />
-        )}
-        <h1 className="serif">{ending.title}</h1>
-        <section><h2>놓친 단서</h2><p>{evidenceSlots(session?.evidenceTotal).filter(id => !session?.foundEvidence.includes(id)).join(' · ') || '모든 단서를 확보했습니다.'}</p></section>
 
-        <p className={styles.verdict}>
-          판정 · {RESULT_LABEL[response.result]}
-
-          {response.endingKind === 'DEEP' && (
-            <span className={styles.deep}>심화 엔딩</span>
-          )}
-        </p>
-
-        <p className={styles.ending}>{ending.text}</p>
+        <section className={styles.caseReport} aria-label="최종 사건 보고서">
+          <header>
+            <p className={styles.reportKicker}>CASE 001 · FINAL REPORT</p>
+            <h2 className="serif">최종 사건 보고서</h2>
+            <p>종료된 수사의 결과와 실제 확보한 자료를 정리합니다.</p>
+          </header>
+          <dl className={styles.reportStats}>
+            <div><dt>수사 결과</dt><dd>{endingLabel}</dd></div>
+            <div><dt>증거 확보 개수</dt><dd>{foundIds ? `${foundIds.length}개${knownTotal ? ` / ${knownTotal}개` : ''}` : '확인할 수 없음'}</dd></div>
+            <div><dt>점수 기반 수집률</dt><dd>{percent !== null && collection ? `${percent}% (${collection.score}/${collection.total}점)` : '확인할 수 없음'}</dd></div>
+            <div><dt>지목 횟수</dt><dd>{attempts !== null ? `${attempts}회` : '확인할 수 없음'}</dd></div>
+          </dl>
+          {!finishedSession && <div className={styles.reportNote}>
+            <p>{reportError ? '수사 기록을 다시 확인하지 못했습니다.' : '종료된 서버 수사 기록을 아직 확인하지 못했습니다.'}</p>
+            <button type="button" className="btn" disabled={reportRefreshing} onClick={async () => {
+              setReportRefreshing(true); setReportError(false)
+              try { await refresh() } catch { setReportError(true) } finally { setReportRefreshing(false) }
+            }}>{reportRefreshing ? '확인 중…' : '수사 기록 다시 확인'}</button>
+          </div>}
+          <div className={styles.reportEvidence}>
+            <h3>확보한 증거</h3>
+            {foundIds === null ? <p>확보 목록을 확인할 수 없습니다.</p>
+              : foundIds.length ? <ul>{foundIds.map((id) => <li key={id}><span>{id}</span> {finishedSession?.evidenceNames?.[id] ?? evidence[id]?.title ?? final.evidenceTitles?.[id] ?? '제목 미확인'}</li>)}</ul>
+                : <p>확보한 증거가 없습니다.</p>}
+            <h3>놓친 단서</h3>
+            <p>{missedIds === null ? '전체 증거 목록을 확인할 수 없습니다.' : missedIds.length ? `${missedIds.length}개 · ${missedIds.join(' · ')}` : '모든 단서를 확보했습니다.'}</p>
+          </div>
+        </section>
 
         {endingError && session?.phase === 'FINISHED' && (
           <div role="alert">
@@ -625,7 +710,7 @@ export default function Final() {
           <div className={styles.accused}>
             <h2>나의 지목</h2>
 
-            {suspectId && (
+            {suspectId && key !== 'NO_EVIDENCE' && (
               <CharacterPortrait
                 id={suspectId}
                 alt=""
@@ -634,12 +719,12 @@ export default function Final() {
             )}
 
             <b className="serif">
-              {suspectId
-                ? npcName(suspectId)
-                : '지목 기록을 복구하지 못했습니다.'}
+              {key === 'NO_EVIDENCE'
+                ? '수사 포기로 종료되었습니다.'
+                : suspectId ? npcName(suspectId) : '지목 기록을 복구하지 못했습니다.'}
             </b>
 
-            <ul>
+            {evidenceIds.length > 0 && key !== 'NO_EVIDENCE' && <ul aria-label="지목 시 기록한 증거">
               {evidenceIds.map((id) => (
                 <li key={id}>
                   <span>{id}</span>{' '}
@@ -648,7 +733,7 @@ export default function Final() {
                     ''}
                 </li>
               ))}
-            </ul>
+            </ul>}
           </div>
 
           <div className={styles.record}>
@@ -688,7 +773,7 @@ export default function Final() {
             className="btn"
             onClick={goHome}
           >
-            처음으로
+            처음으로 · 다시 플레이
           </button>
         </div>
       </motion.main>

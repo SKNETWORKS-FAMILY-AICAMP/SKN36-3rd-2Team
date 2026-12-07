@@ -170,3 +170,33 @@
     backdrop-filter: none;
   }
 }
+
+/* FE-A-03: 승인된 사건 기록의 읽기 진행 및 미확인 개수 표시 */
+.pendingCount {
+  margin-left: 12px;
+  color: var(--paper-400);
+  letter-spacing: normal;
+}
+
+.pageNumber {
+  margin: 12px 0 0;
+  color: var(--paper-400);
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.storyText:focus-visible {
+  outline: 2px solid var(--brass-400);
+  outline-offset: 4px;
+}
+
+@media (max-width: 520px) {
+  .actions > button {
+    flex: 1 1 100%;
+  }
+  .hint {
+    text-align: left;
+    line-height: 1.6;
+  }
+}

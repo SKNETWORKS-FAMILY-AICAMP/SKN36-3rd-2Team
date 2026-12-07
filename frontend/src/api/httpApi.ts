@@ -348,6 +348,57 @@ async function ensureNpcSelected(
 // Game API
 // ============================================================
 
+
+export interface DetectiveContext {
+  prompt: string
+  evidenceCount: number
+  testimonyCount: number
+  transcriptsExcluded: boolean
+}
+
+export function getDetectiveContext(
+  sessionId: string,
+): Promise<DetectiveContext> {
+  return request<DetectiveContext>(
+    `${gamePath(sessionId)}/detective/context`,
+    { cache: 'no-store' },
+  )
+}
+
+
+export interface DetectivePairing {
+  pairingCode: string
+  expiresIn: number
+  mcpUrl: string
+}
+
+export function getDetectiveRemoteStatus(
+  sessionId: string,
+): Promise<{ enabled: boolean }> {
+  return request(
+    `${gamePath(sessionId)}/detective/remote-status`,
+    { cache: 'no-store' },
+  )
+}
+
+export function createDetectivePairing(
+  sessionId: string,
+): Promise<DetectivePairing> {
+  return request(
+    `${gamePath(sessionId)}/detective/pair`,
+    post({ consent: true }),
+  )
+}
+
+export function revokeDetectivePairing(
+  sessionId: string,
+): Promise<{ revoked: boolean }> {
+  return request(
+    `${gamePath(sessionId)}/detective/revoke`,
+    post({}),
+  )
+}
+
 export const httpApi: GameApi = {
   // 다음 챕터로 전환. 진행 조건은 서버가 판단한다
   advanceChapter: async (sessionId, expectedRevision, targetChapter): Promise<GameEvent[]> => {
@@ -683,4 +734,53 @@ export const httpApi: GameApi = {
       return (await ask()).text
     }
   },
+}
+
+
+// Detective partner: asynchronous Ollama inference.
+export interface DetectiveTurn {
+  question: string
+  answer: string
+  evidenceIds: string[]
+  model: string
+}
+
+export interface DetectiveJob {
+  id: string
+  question: string
+  status: 'running' | 'succeeded' | 'failed'
+  error?: string
+}
+
+export interface DetectiveHypothesis {
+  id: number
+  text: string
+  status: 'unverified'
+}
+
+export interface DetectiveConversation {
+  enabled: boolean
+  turns: DetectiveTurn[]
+  hypotheses: DetectiveHypothesis[]
+  job: DetectiveJob | null
+}
+
+export function getDetectiveConversation(sessionId: string) {
+  return request<DetectiveConversation>(
+    `${gamePath(sessionId)}/detective/conversation`,
+    {
+      method: 'GET',
+      cache: 'no-store',
+    },
+  )
+}
+
+export function startDetectiveJob(
+  sessionId: string,
+  question: string,
+) {
+  return request<DetectiveJob>(
+    `${gamePath(sessionId)}/detective/jobs`,
+    post({ question }),
+  )
 }

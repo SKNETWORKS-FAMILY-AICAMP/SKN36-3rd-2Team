@@ -18,6 +18,8 @@ MANIFEST_SHA256 = (
 # Keep each release bound to its exact manifest checksum.
 RELEASE_MANIFEST_CHECKSUMS = MappingProxyType({
     RELEASE: MANIFEST_SHA256,
+    "v0.20.0": "000557b8afaf1e2bc77d1713a444d00beb1faa773d198383aa4b0f2848e64ff1",
+    "v0.21.0": "f93e2da4518cfc428a1ca89ab135dcec9c2f4fea0553684eb83ca8dc40df8573",
     "v0.19.0": (
         "d21ce2b47e98d4fcaeff5579ca8461f"
         "ccec5500b427e667cff5c83533fbed94e"
@@ -131,3 +133,32 @@ def configure_expanded_chapters(
         sorted(app.state.chapter_unlock_rules),
     )
     print("INVESTIGATION BRANCH REVISITS: ENABLED")
+
+
+def resolve_component_release_version(manifest, release_version):
+    """Inherit unchanged approved components for the exact v0.21.0 release."""
+    if release_version != "v0.21.0":
+        return release_version
+
+    digest = hashlib.sha256(
+        json.dumps(
+            manifest,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+
+    if digest != RELEASE_MANIFEST_CHECKSUMS["v0.21.0"]:
+        raise PermissionError("Unapproved inherited component manifest")
+
+    for key in ("approved_fund_gap_puzzle", "approved_truth"):
+        approval = manifest.get(key)
+
+        if (
+            not isinstance(approval, dict)
+            or approval.get("release_version") != "v0.20.0"
+        ):
+            raise PermissionError("Invalid inherited component approval")
+
+    return "v0.20.0"

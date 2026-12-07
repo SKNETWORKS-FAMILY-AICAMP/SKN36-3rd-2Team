@@ -7,16 +7,24 @@ from time import monotonic
 from uuid import uuid4
 
 from crimescene.chat import detective_ollama
+from crimescene.chat.detective_memory import (
+    HypothesisError,
+    InvestigationMemory,
+)
 
 
 MAX_SESSIONS = 128
 MAX_TURNS = 12
-TTL_SECONDS = 1800
+TTL_SECONDS = 21600
 
 
 @dataclass
 class Conversation:
     scope: tuple
+    memory_scope: tuple
+    memory: InvestigationMemory = field(
+        default_factory=InvestigationMemory
+    )
     turns: list[dict] = field(default_factory=list)
     job: dict | None = None
     touched: float = field(default_factory=monotonic)
@@ -40,16 +48,67 @@ class DetectiveJobStore:
             if not running and now - item.touched > TTL_SECONDS:
                 del self._sessions[sid]
 
-    def read(self, session_id: str, scope: tuple) -> dict:
+    def _current(
+        self,
+        session_id: str,
+        scope: tuple,
+        memory_scope: tuple,
+        *,
+        create: bool,
+    ) -> Conversation | None:
+        item = self._sessions.get(session_id)
+
+        if item is None and not create:
+            return None
+
+        if item is not None:
+            if (
+                item.scope == scope
+                and item.memory_scope == memory_scope
+            ):
+                return item
+
+        memory = InvestigationMemory()
+
+        if (
+            item is not None
+            and item.memory_scope == memory_scope
+        ):
+            # Preserve player-authored memory only.
+            memory = deepcopy(item.memory)
+
+        item = Conversation(
+            scope=scope,
+            memory_scope=memory_scope,
+            memory=memory,
+        )
+
+        self._sessions[session_id] = item
+
+        return item
+
+    def read(
+        self,
+        session_id: str,
+        scope: tuple,
+        *,
+        memory_scope: tuple | None = None,
+    ) -> dict:
         with self._lock:
             self._purge()
 
-            item = self._sessions.get(session_id)
+            item = self._current(
+                session_id,
+                scope,
+                memory_scope if memory_scope is not None else scope,
+                create=False,
+            )
 
-            if item is None or item.scope != scope:
+            if item is None:
                 return {
                     "turns": [],
                     "job": None,
+                    "hypotheses": [],
                 }
 
             item.touched = monotonic()
@@ -57,6 +116,7 @@ class DetectiveJobStore:
             return deepcopy({
                 "turns": item.turns,
                 "job": item.job,
+                "hypotheses": item.memory.hypotheses,
             })
 
     def start(
@@ -67,6 +127,7 @@ class DetectiveJobStore:
         question: str,
         context: dict,
         validate,
+        memory_scope: tuple | None = None,
     ) -> dict:
         with self._lock:
             self._purge()
@@ -85,11 +146,50 @@ class DetectiveJobStore:
                     )
                     del self._sessions[oldest]
 
-            item = self._sessions.get(session_id)
+            item = self._current(
+                session_id,
+                scope,
+                memory_scope if memory_scope is not None else scope,
+                create=True,
+            )
 
-            if item is None or item.scope != scope:
-                item = Conversation(scope=scope)
-                self._sessions[session_id] = item
+            assert item is not None
+
+            try:
+                command_reply = item.memory.apply_command(
+                    question,
+                    context,
+                )
+            except HypothesisError as exc:
+                raise detective_ollama.DetectiveChatError(
+                    str(exc), 422
+                ) from None
+
+            if command_reply is not None:
+                item.job = {
+                    "id": str(uuid4()),
+                    "question": question,
+                    "status": "succeeded",
+                }
+
+                item.turns.append({
+                    "question": question,
+                    "answer": command_reply,
+                    "evidenceIds": [],
+                    "model": detective_ollama.MODEL,
+                })
+
+                item.turns = item.turns[-MAX_TURNS:]
+                item.touched = monotonic()
+
+                return deepcopy(item.job)
+
+            try:
+                history = item.memory.build_history(question)
+            except HypothesisError as exc:
+                raise detective_ollama.DetectiveChatError(
+                    str(exc), 422
+                ) from None
 
             job_id = str(uuid4())
 
@@ -102,7 +202,7 @@ class DetectiveJobStore:
             item.touched = monotonic()
             self._running = True
 
-            history = deepcopy(item.turns[-3:])
+            item.memory.remember_question(question)
 
             initial = deepcopy(item.job)
 

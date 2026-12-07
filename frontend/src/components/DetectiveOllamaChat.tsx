@@ -24,7 +24,7 @@ const MAX_QUESTION = 300
 
 const QUICK_QUESTIONS = [
   {
-    label: '증거 분석',
+    label: '증거 검토',
     question: '현재 확보한 증거 중 중요한 내용을 분석해 주세요.',
   },
   {
@@ -32,8 +32,8 @@ const QUICK_QUESTIONS = [
     question: '현재까지 확보한 진술에서 모순이나 의심스러운 부분을 찾아주세요.',
   },
   {
-    label: '다음 수사',
-    question: '현재 확보한 증거를 바탕으로 다음 수사를 추천해 주세요.',
+    label: '가설 검토',
+    question: '현재 기록으로 어떤 가설을 검토할 수 있을까요?',
   },
 ]
 
@@ -62,6 +62,7 @@ export default function DetectiveOllamaChat({
   const messageList = useRef<HTMLDivElement>(null)
 
   const turns = snapshot?.turns ?? []
+  const hypotheses = snapshot?.hypotheses ?? []
   const job = snapshot?.job
   const running = job?.status === 'running'
   const failed = job?.status === 'failed'
@@ -175,6 +176,7 @@ export default function DetectiveOllamaChat({
       setSnapshot(previous => ({
         enabled: true,
         turns: previous?.turns ?? [],
+        hypotheses: previous?.hypotheses ?? [],
         job: nextJob,
       }))
 
@@ -236,8 +238,8 @@ export default function DetectiveOllamaChat({
           </strong>
 
           <p>
-            수사관님, 확보하신 증거와 진술을 함께
-            분석하겠습니다. 무엇이 궁금하신가요?
+            수사관님, 저도 아직 이 사건에 대해 아는 것이 없습니다.
+            증거와 진술을 하나씩 살펴보면서 함께 추리해 보시죠.
           </p>
         </div>
 
@@ -331,6 +333,86 @@ export default function DetectiveOllamaChat({
         </p>
       )}
 
+      <details className={styles.hypothesisPanel}>
+        <summary>
+          공동 수사 가설 ({hypotheses.length}/8)
+        </summary>
+
+        <p className={styles.hypothesisNotice}>
+          가설은 확인된 사실이 아닙니다.
+          새로운 증거가 확보되면 다시 검토해 주세요.
+        </p>
+
+        {hypotheses.length === 0 && (
+          <p className={styles.hypothesisNotice}>
+            아직 함께 검토 중인 가설이 없습니다.
+          </p>
+        )}
+
+        {hypotheses.map(item => (
+          <article
+            key={item.id}
+            className={styles.hypothesisCard}
+          >
+            <header>
+              <strong>가설 {item.id}</strong>
+              <small>미검증</small>
+            </header>
+
+            <p>{item.text}</p>
+
+            <div className={styles.hypothesisActions}>
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={busy || !available || Boolean(readError)}
+                onClick={() => setDraft(
+                  `가설 ${item.id}을 현재 증거로 검토해 주세요.`
+                )}
+              >
+                검토
+              </button>
+
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={busy || !available || Boolean(readError)}
+                onClick={() => setDraft(
+                  `가설 수정 ${item.id}: ${item.text}`
+                )}
+              >
+                수정
+              </button>
+
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={busy || !available || Boolean(readError)}
+                onClick={() => setDraft(
+                  `가설 철회 ${item.id}`
+                )}
+              >
+                철회
+              </button>
+            </div>
+          </article>
+        ))}
+
+        <button
+          type="button"
+          className="btn btn--sm"
+          disabled={
+            busy ||
+            !available ||
+            Boolean(readError) ||
+            hypotheses.length >= 8
+          }
+          onClick={() => setDraft('가설: ')}
+        >
+          + 새로운 가설
+        </button>
+      </details>
+
       <div className={styles.quickQuestions}>
         {QUICK_QUESTIONS.map(item => (
           <button
@@ -395,7 +477,7 @@ export default function DetectiveOllamaChat({
       </form>
 
       <small className={styles.disclaimer}>
-        AI 추론은 실제 사건 정답과 다를 수 있습니다.
+        동료 형사는 사건의 정답을 제공받지 않으며, 가설은 추가 검증이 필요합니다.
       </small>
     </section>
   )

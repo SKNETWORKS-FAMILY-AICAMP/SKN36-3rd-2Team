@@ -186,3 +186,68 @@
     animation: none;
   }
 }
+
+
+.hypothesisPanel {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #59452f;
+  border-radius: 8px;
+  background: #201c18;
+}
+
+.hypothesisPanel > summary {
+  color: #c6a473;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hypothesisNotice {
+  margin: 9px 0;
+  color: #a99e8d;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.hypothesisCard {
+  margin: 9px 0;
+  padding: 9px;
+  background: #2a241d;
+  border: 1px solid #493827;
+  border-radius: 6px;
+  min-width: 0;
+}
+
+.hypothesisCard header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.hypothesisCard strong,
+.hypothesisCard small {
+  color: #c6a473;
+  font-size: 11px;
+}
+
+.hypothesisCard p {
+  color: #e5ded0;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+
+.hypothesisActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.hypothesisActions button {
+  font-size: 11px;
+  padding: 4px 7px;
+}

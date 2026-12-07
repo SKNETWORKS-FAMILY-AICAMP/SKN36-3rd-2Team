@@ -51,6 +51,8 @@ def test_valid_provider_response(monkeypatch, context):
         assert payload["options"]["num_thread"] == 1
         assert payload["options"]["num_predict"] == 192
         assert payload["stream"] is False
+        assert payload["format"]["type"] == "object"
+        assert payload["options"]["temperature"] == 0.0
 
         messages = payload["messages"]
         data = json.loads(messages[-1]["content"])
@@ -62,7 +64,10 @@ def test_valid_provider_response(monkeypatch, context):
             "done": True,
             "done_reason": "stop",
             "message": {
-                "content": "E01을 보면 면담이 예정되어 있었습니다."
+                "content": json.dumps({
+                    "mode": "review",
+                    "refs": ["R1"],
+                })
             },
         })
 

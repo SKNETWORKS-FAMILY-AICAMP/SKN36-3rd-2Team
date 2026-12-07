@@ -3327,6 +3327,7 @@ def create_app(
         case001_owner: str | None = None,
         *,
         include_testimonies: bool = True,
+        internal_partner: bool = False,
     ):
         """Build authenticated player-visible context."""
 
@@ -3362,13 +3363,23 @@ def create_app(
             evidence.append({
                 "id": detail.id,
                 "title": detail.title,
-                "body": (detail.body or "")[:6000],
+                "body": (
+                    detail.body or ""
+                    if internal_partner
+                    else (detail.body or "")[:6000]
+                ),
                 "documents": [
                     {
                         "title": doc.title,
-                        "body": doc.body[:6000],
+                        "body": (
+                            doc.body if internal_partner
+                            else doc.body[:6000]
+                        ),
                     }
-                    for doc in detail.documents[:3]
+                    for doc in (
+                        detail.documents if internal_partner
+                        else detail.documents[:3]
+                    )
                 ],
                 "relations": detail.confirmedRelations,
             })
@@ -3386,10 +3397,18 @@ def create_app(
 
                 messages = [
                     {
-                        "question": msg.userMessage[:1500],
-                        "answer": msg.displayText[:1500],
+                        "question": (
+                            msg.userMessage if internal_partner
+                            else msg.userMessage[:1500]
+                        ),
+                        "answer": (
+                            msg.displayText if internal_partner
+                            else msg.displayText[:1500]
+                        ),
                     }
-                    for msg in history.messages[-8:]
+                    for msg in history.messages[
+                        -(64 if internal_partner else 8):
+                    ]
                 ]
 
                 if messages:
@@ -3471,7 +3490,8 @@ def create_app(
             raise HTTPException(503, "Detective unavailable")
 
         context = build_detective_context(
-            session_id, request, response, case001_owner
+            session_id, request, response, case001_owner,
+            internal_partner=True,
         )
 
         try:
@@ -3502,6 +3522,11 @@ def create_app(
 
         return state.current_chapter, protected
 
+    def detective_memory_scope(state):
+        _, protected = detective_scope(state)
+
+        return state.content_version, protected
+
     @app.get("/api/games/{session_id}/detective/conversation")
     def get_detective_conversation(
         session_id: str,
@@ -3523,6 +3548,7 @@ def create_app(
             **detective_jobs.read(
                 session_id,
                 detective_scope(state),
+                memory_scope=detective_memory_scope(state),
             ),
         }
 
@@ -3551,6 +3577,7 @@ def create_app(
             request,
             response,
             case001_owner,
+            internal_partner=True,
         )
 
         def validate():
@@ -3566,6 +3593,7 @@ def create_app(
             return detective_jobs.start(
                 session_id=session_id,
                 scope=detective_scope(before),
+                memory_scope=detective_memory_scope(before),
                 question=body.question,
                 context=context,
                 validate=validate,

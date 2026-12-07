@@ -752,9 +752,16 @@ export interface DetectiveJob {
   error?: string
 }
 
+export interface DetectiveHypothesis {
+  id: number
+  text: string
+  status: 'unverified'
+}
+
 export interface DetectiveConversation {
   enabled: boolean
   turns: DetectiveTurn[]
+  hypotheses: DetectiveHypothesis[]
   job: DetectiveJob | null
 }
 

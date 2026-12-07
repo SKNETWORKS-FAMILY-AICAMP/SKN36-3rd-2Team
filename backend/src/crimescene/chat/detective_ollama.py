@@ -145,6 +145,19 @@ def generate_reply(
     ) == "1":
         from crimescene.chat import detective_observation_graph
         from crimescene.chat import detective_cross_evidence
+        from crimescene.chat import detective_claim_verdict
+
+        verdict_reply = detective_claim_verdict.try_reply(
+            context,
+            question,
+            previous,
+        )
+
+        if verdict_reply is not None:
+            return {
+                **verdict_reply,
+                "model": MODEL,
+            }
 
         cross_reply = detective_cross_evidence.try_reply(
             context,

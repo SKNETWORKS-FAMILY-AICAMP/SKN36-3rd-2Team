@@ -350,3 +350,156 @@ def test_generic_evidence_comparison(context, monkeypatch):
     assert reply["evidenceIds"] == ["E11", "E20"]
     assert "2016/2026" in reply["answer"]
     assert "지워진 이름" in reply["answer"]
+
+
+
+@pytest.mark.parametrize("statement, expected", [
+    (
+        "E19에 발송인이 기재되어 있지 않다.",
+        "SUPPORTED",
+    ),
+    (
+        "E19에 발송인이 기재되어 있다.",
+        "REFUTED",
+    ),
+    (
+        "E01만으로 H의 실명을 확인할 수 있다.",
+        "REFUTED",
+    ),
+    (
+        "E20에 이사장 면담 일정이 기록되어 있다.",
+        "SUPPORTED",
+    ),
+    (
+        "E20에 이사장 면담 일정이 없다.",
+        "REFUTED",
+    ),
+    (
+        "20시대에 이사장 면담이 실제로 이루어졌다.",
+        "UNVERIFIED",
+    ),
+    (
+        "신고와 장부가 관련되어 있다.",
+        "UNVERIFIED",
+    ),
+])
+def test_actual_claim_verdict(context, statement, expected):
+    from crimescene.chat import detective_claim_verdict as v
+
+    result = v.assess(context, statement)
+
+    assert result.verdict.value == expected
+
+    for finding in result.findings:
+        assert finding.evidence_id in {
+            "E01", "E19", "E20"
+        }
+
+
+def test_verdict_no_uncollected_source(context):
+    from crimescene.chat import detective_claim_verdict as v
+
+    context["evidence"] = [
+        item for item in context["evidence"]
+        if item["id"] != "E19"
+    ]
+
+    result = v.assess(
+        context,
+        "E19에 발송인이 기재되어 있다.",
+    )
+
+    assert result.verdict == v.Verdict.UNVERIFIED
+    assert not result.findings
+
+
+def test_verdict_rejects_changed_source(context):
+    from crimescene.chat import detective_claim_verdict as v
+
+    item = next(
+        item for item in context["evidence"]
+        if item["id"] == "E19"
+    )
+
+    item["body"] += " 변경된 기록"
+    item["documents"] = []
+
+    result = v.assess(
+        context,
+        "E19에 발송인이 기재되어 있다.",
+    )
+
+    assert result.verdict == v.Verdict.UNVERIFIED
+
+
+def test_verdict_does_not_use_player_claim_as_fact(context):
+    from crimescene.chat import detective_claim_verdict as v
+
+    result = v.try_reply(
+        context,
+        "가설 1을 검토해 줘.",
+        [{
+            "question": (
+                "플레이어 가설 1(미검증): "
+                "E19에 발송인이 기재되어 있다."
+            )
+        }],
+    )
+
+    assert result["evidenceIds"] == ["E19"]
+    assert "반박 근거" in result["answer"]
+
+
+def test_verdict_wrong_hypothesis_id(context):
+    from crimescene.chat import detective_claim_verdict as v
+
+    result = v.try_reply(
+        context,
+        "가설 2를 검토해 줘.",
+        [{
+            "question": (
+                "플레이어 가설 1(미검증): "
+                "E19에 발송인이 기재되어 있다."
+            )
+        }],
+    )
+
+    assert result is None
+
+
+def test_conflicting_verdict_aggregation():
+    from crimescene.chat import detective_claim_verdict as v
+    from types import SimpleNamespace
+
+    # Unit-level truth table, not synthetic case content.
+    findings = [
+        SimpleNamespace(verdict=v.Verdict.SUPPORTED),
+        SimpleNamespace(verdict=v.Verdict.REFUTED),
+    ]
+
+    assert v.aggregate(findings) == v.Verdict.CONFLICTING
+
+
+def test_direct_verdict_pipeline(monkeypatch, context):
+    monkeypatch.setenv(
+        "CRIMESCENE_DETECTIVE_OLLAMA_ENABLED", "1"
+    )
+
+    monkeypatch.setenv(
+        "CRIMESCENE_DETECTIVE_PUBLIC_GRAPH", "1"
+    )
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unexpected model call")
+
+    monkeypatch.setattr(
+        service.httpx, "Client", forbidden
+    )
+
+    reply = service.generate_reply(
+        context,
+        "E19에 발송인이 기재되어 있다.",
+    )
+
+    assert reply["evidenceIds"] == ["E19"]
+    assert "반박 근거" in reply["answer"]

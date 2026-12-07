@@ -141,6 +141,22 @@ def generate_reply(
             }
 
     if os.getenv(
+        "CRIMESCENE_DETECTIVE_PUBLIC_GRAPH", "0"
+    ) == "1":
+        from crimescene.chat import detective_observation_graph
+
+        graph_reply = detective_observation_graph.try_reply(
+            context,
+            question,
+        )
+
+        if graph_reply is not None:
+            return {
+                **graph_reply,
+                "model": MODEL,
+            }
+
+    if os.getenv(
         "CRIMESCENE_DETECTIVE_REASONING_V2", "0"
     ) == "1":
         from crimescene.chat import detective_collaboration

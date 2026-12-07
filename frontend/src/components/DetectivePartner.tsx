@@ -6,6 +6,7 @@ import {
 } from '../api/httpApi'
 import styles from './DetectivePartner.module.css'
 import RemoteDetectiveConnection from './RemoteDetectiveConnection'
+import DetectiveOllamaChat from './DetectiveOllamaChat'
 
 interface Props {
   sessionId: string
@@ -108,6 +109,17 @@ export default function DetectivePartner({
           </button>
         </header>
 
+        {(inline || dialogOpen) && (
+          <DetectiveOllamaChat
+            key={sessionId}
+            sessionId={sessionId}
+          />
+        )}
+
+        <details className={styles.externalOptions}>
+          <summary>외부 AI 연동 및 수사 기록</summary>
+
+          <div className={styles.externalContent}>
         <p className={styles.description}>
           확보한 증거를 바탕으로 자신의 ChatGPT와
           함께 사건을 추리해 보세요.
@@ -205,9 +217,10 @@ export default function DetectivePartner({
         )}
 
         <small className={styles.footer}>
-          개인 ChatGPT 계정을 사용하는 선택 기능입니다.
-          AI의 추론은 실제 사건 정답과 다를 수 있습니다.
+          외부 AI 연결은 선택 기능입니다.
         </small>
+          </div>
+        </details>
     </>
   )
 

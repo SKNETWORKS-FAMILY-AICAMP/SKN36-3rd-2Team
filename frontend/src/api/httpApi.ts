@@ -735,3 +735,45 @@ export const httpApi: GameApi = {
     }
   },
 }
+
+
+// Detective partner: asynchronous Ollama inference.
+export interface DetectiveTurn {
+  question: string
+  answer: string
+  evidenceIds: string[]
+  model: string
+}
+
+export interface DetectiveJob {
+  id: string
+  question: string
+  status: 'running' | 'succeeded' | 'failed'
+  error?: string
+}
+
+export interface DetectiveConversation {
+  enabled: boolean
+  turns: DetectiveTurn[]
+  job: DetectiveJob | null
+}
+
+export function getDetectiveConversation(sessionId: string) {
+  return request<DetectiveConversation>(
+    `${gamePath(sessionId)}/detective/conversation`,
+    {
+      method: 'GET',
+      cache: 'no-store',
+    },
+  )
+}
+
+export function startDetectiveJob(
+  sessionId: string,
+  question: string,
+) {
+  return request<DetectiveJob>(
+    `${gamePath(sessionId)}/detective/jobs`,
+    post({ question }),
+  )
+}

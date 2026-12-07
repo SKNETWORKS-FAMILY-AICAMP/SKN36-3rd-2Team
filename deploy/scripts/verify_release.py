@@ -136,6 +136,7 @@ def verify_release(
             manifest["api_base_url"] == "/api"
             and manifest["asset_policy"] in {
                 package_frontend.LEGACY_ASSET_POLICY,
+                package_frontend.PREVIOUS_ASSET_POLICY,
                 package_frontend.ASSET_POLICY,
             },
             "Frontend policy mismatch",
@@ -149,7 +150,10 @@ def verify_release(
             "assets/dither-KUMMWT3Y.png",
         }
 
-        if manifest["asset_policy"] == package_frontend.ASSET_POLICY:
+        if manifest["asset_policy"] in {
+            package_frontend.PREVIOUS_ASSET_POLICY,
+            package_frontend.ASSET_POLICY,
+        }:
             required.update(package_frontend.ADDITIONAL_IMAGE_FILES)
 
         max_total = 100 * 1024**2

@@ -11,7 +11,14 @@ import zipfile
 from pathlib import Path
 
 LEGACY_ASSET_POLICY = "restricted-staging-v1"
-ASSET_POLICY = "restricted-staging-v2"
+PREVIOUS_ASSET_POLICY = "restricted-staging-v2"
+ASSET_POLICY = "restricted-staging-v3"
+
+SUPPORTED_ASSET_POLICIES = frozenset({
+    LEGACY_ASSET_POLICY,
+    PREVIOUS_ASSET_POLICY,
+    ASSET_POLICY,
+})
 
 ADDITIONAL_IMAGE_FILES = frozenset({
     "assets/evidence/d01.webp",
@@ -65,6 +72,18 @@ BUNDLE_PATTERN = re.compile(
     r"assets/[A-Za-z0-9_-]+\.(js|css|woff|woff2)"
 )
 
+APPROVED_AUDIO_NAMES = frozenset({
+    "archive-ambience",
+    "evidence-found",
+    "chapter-turn",
+})
+
+AUDIO_PATTERN = re.compile(
+    r"assets/(?P<stem>"
+    r"archive-ambience|evidence-found|chapter-turn"
+    r")-[A-Za-z0-9_-]+\.wav"
+)
+
 PATH_PATTERN = re.compile(r"[A-Za-z0-9_./-]+")
 
 MAX_FILE_SIZE = 10 * 1024**2
@@ -87,10 +106,22 @@ def permitted(
     name: str,
     policy: str = ASSET_POLICY,
 ) -> bool:
-    if policy not in {LEGACY_ASSET_POLICY, ASSET_POLICY}:
+    if policy not in SUPPORTED_ASSET_POLICIES:
         return False
 
-    if policy == ASSET_POLICY and name in ADDITIONAL_IMAGE_FILES:
+    if chr(92) in name or any(
+        part in ("", ".", "..")
+        for part in name.split("/")
+    ):
+        return False
+
+    if (
+        policy in {PREVIOUS_ASSET_POLICY, ASSET_POLICY}
+        and name in ADDITIONAL_IMAGE_FILES
+    ):
+        return True
+
+    if policy == ASSET_POLICY and AUDIO_PATTERN.fullmatch(name):
         return True
 
     if name == "index.html":
@@ -110,6 +141,35 @@ def permitted(
         and parts[1] in IMAGE_DIRS
         and Path(name).suffix.lower() in IMAGE_EXTENSIONS
     )
+
+
+def require_audio_files(names) -> None:
+    counts = {
+        stem: 0
+        for stem in APPROVED_AUDIO_NAMES
+    }
+
+    for name in names:
+        match = AUDIO_PATTERN.fullmatch(name)
+
+        if match:
+            counts[match.group("stem")] += 1
+
+    missing = sorted(
+        stem for stem, count in counts.items()
+        if count == 0
+    )
+
+    duplicated = sorted(
+        stem for stem, count in counts.items()
+        if count > 1
+    )
+
+    if missing or duplicated:
+        raise RuntimeError(
+            "Invalid required audio inventory: "
+            f"missing={missing}, duplicated={duplicated}"
+        )
 
 
 def package(repo: Path, output: Path) -> None:
@@ -185,6 +245,8 @@ def package(repo: Path, output: Path) -> None:
         included.append((name, path))
 
     names = {name for name, _ in included}
+
+    require_audio_files(names)
 
     required = {
         "index.html",

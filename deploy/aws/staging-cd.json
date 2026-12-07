@@ -229,6 +229,15 @@
                       "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/*.woff2"
                     },
                     {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/archive-ambience-*.wav"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/evidence-found-*.wav"
+                    },
+                    {
+                      "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/chapter-turn-*.wav"
+                    },
+                    {
                       "Fn::Sub": "arn:aws:s3:::case001-public-frontend-${AWS::AccountId}/assets/dither-KUMMWT3Y.png"
                     },
                     {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileText, Lock } from 'lucide-react'
 import TopNav from '../../components/TopNav'
@@ -50,6 +50,12 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
   // 증거 비교: 켜면 증거를 최대 2개까지 골라 나란히 본다. 3번째를 고르면 먼저 고른 것이 빠진다.
   const [compareMode, setCompareMode] = useState(false)
   const [picks, setPicks] = useState<string[]>([])
+  // 좁은 패널에서는 상세·비교 영역이 목록 아래에 있어서, 고르면 그쪽으로 스크롤한다(이미 보이면 그대로)
+  const viewerRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (compareMode ? picks.length < 2 : !selected) return
+    viewerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [selected, picks.length, compareMode])
   // 목록 거르기: 이름·번호 검색과 획득 경로. 거르는 중에는 확보한 증거만 보인다
   const [query, setQuery] = useState('')
   const [route, setRoute] = useState<RouteFilter>('all')
@@ -195,7 +201,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
           {filtering && visible.length === 0 && <p className={styles.empty}>조건에 맞는 증거가 없습니다.</p>}
         </section>
 
-        <aside className={styles.viewer} aria-label={compareMode ? '증거 비교' : '증거 상세'}>
+        <aside ref={viewerRef} className={styles.viewer} aria-label={compareMode ? '증거 비교' : '증거 상세'}>
           {compareMode ? (
             picks.length === 0 ? (
               <p className={styles.empty}>왼쪽에서 비교할 증거를 2개까지 고르세요.</p>

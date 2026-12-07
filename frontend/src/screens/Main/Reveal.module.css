@@ -132,3 +132,5 @@
 
 .endBtn { pointer-events: auto; position: absolute; top: 18px; right: 22px; z-index: 6; padding: 8px 14px; font-size: 14px; letter-spacing: .06em; background: rgba(8,7,6,.6); border: 1px solid var(--brass-700); color: var(--brass-400); cursor: pointer; }
 .endBtn:hover, .endBtn:focus-visible { color: var(--paper-100); border-color: var(--brass-400); }
+
+.settings { position: absolute; top: 20px; right: 24px; pointer-events: auto; background: #161412; }

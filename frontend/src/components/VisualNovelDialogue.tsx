@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 
 import CharacterPortrait from './CharacterPortrait'
 import { NPC_PUBLIC } from '../data/characters'
+import { TEXT_SPEED_DELAY, useGameSettings } from '../store/gameSettings'
 import styles from './VisualNovelDialogue.module.css'
 
 interface Props {
@@ -39,6 +40,7 @@ export default function VisualNovelDialogue({
   onSkip,
 }: Props) {
   const reducedMotion = useReducedMotion()
+  const speed = useGameSettings((s) => s.textSpeed)
 
   const [index, setIndex] = useState(
     () => readPosition(storageKey, lines.length),
@@ -60,26 +62,20 @@ export default function VisualNovelDialogue({
     ? raw.slice(speaker.name.length + 1).trim()
     : raw
 
+  // 새 대사에서만 초기화하고 설정 변경은 현재 읽은 위치를 유지합니다.
+  useEffect(() => { setVisible(0) }, [index, message])
+  const complete = visible >= message.length
   useEffect(() => {
-    if (reducedMotion) {
+    if (reducedMotion || speed === 'instant') {
       setVisible(message.length)
       return
     }
-
-    setVisible(0)
-    let position = 0
-
-    const timer = window.setInterval(() => {
-      position = Math.min(position + 2, message.length)
-      setVisible((current) => Math.max(current, position))
-
-      if (position >= message.length) {
-        window.clearInterval(timer)
-      }
-    }, 28)
-
-    return () => window.clearInterval(timer)
-  }, [index, message, reducedMotion])
+    if (complete) return
+    const timer = window.setTimeout(() => {
+      setVisible((current) => Math.min(current + 2, message.length))
+    }, TEXT_SPEED_DELAY[speed])
+    return () => window.clearTimeout(timer)
+  }, [index, message, visible, complete, reducedMotion, speed])
 
   const advance = () => {
     if (visible < message.length) {

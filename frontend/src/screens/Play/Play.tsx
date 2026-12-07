@@ -5,6 +5,8 @@ import DetectivePartner from '../../components/DetectivePartner'
 import FieldTutorial, { isInterviewTutorial, nextInterviewTutorial, previousInterviewTutorial, type FieldTutorialStep } from '../../components/FieldTutorial'
 import Toasts from '../../components/Toasts'
 import NotesPanel from '../../components/NotesPanel'
+import GameSettingsButton from '../../components/GameSettingsButton'
+import LoadingStatus from '../../components/LoadingStatus'
 import Notebook from '../../components/Notebook'
 import { api } from '../../api/client'
 import { ApiHttpError, request } from '../../api/httpApi'
@@ -1172,9 +1174,7 @@ export default function Play() {
               </button>
             </div>
           ) : (
-            <div className={styles.notice} role="status" aria-live="polite">
-              수사 화면을 불러오는 중입니다.
-            </div>
+            <LoadingStatus message="수사 화면을 불러오는 중입니다." />
           )}
         </main>
       </div>
@@ -1218,6 +1218,7 @@ export default function Play() {
             )
           )}
           <ChapterAdvance />
+          <GameSettingsButton iconOnly />
           <button type="button" onClick={() => setHelpOpen(true)}>도움말</button>
           <button
             type="button"

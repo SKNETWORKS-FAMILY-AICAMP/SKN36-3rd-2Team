@@ -6,6 +6,7 @@ import TopNav from '../../components/TopNav'
 import PosterScene from '../../components/PosterScene'
 import PlaceScene from '../../components/PlaceScene'
 import VisualNovelDialogue from '../../components/VisualNovelDialogue'
+import LoadingStatus from '../../components/LoadingStatus'
 import { api } from '../../api/client'
 import { useGameStore } from '../../store/gameStore'
 import styles from './Story.module.css'
@@ -285,8 +286,8 @@ export default function Story() {
       <div className={styles.page}>
         <TopNav />
         <main className={styles.main}>
-          <section className={styles.box} role={sessionError ? 'alert' : 'status'}>
-            <p className={styles.line}>{sessionError ?? '사건 기록을 불러오는 중입니다.'}</p>
+          <section className={styles.box} role={sessionError ? 'alert' : undefined}>
+            {sessionError ? <p className={styles.line}>{sessionError}</p> : <LoadingStatus message="사건 기록을 불러오는 중입니다." />}
             {sessionError && (
               <button type="button" className={styles.go} onClick={() => navigate('/')}>
                 메인 화면으로
@@ -386,7 +387,7 @@ export default function Story() {
                 현장 조사 시작
               </button>
             )}
-            {completing && <p className={styles.line} role="status">조사 단계로 전환하는 중입니다.</p>}
+            {completing && <LoadingStatus message="조사 단계로 전환하는 중입니다." />}
             {completeError && (
               <div role="alert">
                 <p className={styles.line}>{completeError}</p>

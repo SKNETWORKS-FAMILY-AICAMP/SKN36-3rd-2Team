@@ -3,6 +3,7 @@ import { useReducedMotion } from 'framer-motion'
 import { GROUP_PHOTO } from '../../data/characters'
 import { GAME_TITLE } from '../../data/publicData'
 import styles from './Reveal.module.css'
+import GameSettingsButton from '../../components/GameSettingsButton'
 
 const GRID_W = 36
 const GRID_H = 20
@@ -148,6 +149,7 @@ export default function Reveal({ onStart, onResume, seen, onGallery }: { seen: n
       <img className={styles.photo} src={GROUP_PHOTO} alt="" draggable={false} />
       <canvas ref={canvasRef} className={styles.mask} aria-hidden="true" />
       <div className={styles.content}>
+        <GameSettingsButton className={styles.settings} />
         <h1 className={styles.logoBox}>
           <img
             className={styles.logo}

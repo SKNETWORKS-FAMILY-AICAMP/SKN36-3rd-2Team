@@ -200,3 +200,9 @@
     line-height: 1.6;
   }
 }
+
+.dialog { animation: storyReveal .24s ease-out; }
+.storyText { animation: storyPageReveal .20s ease-out; }
+@keyframes storyReveal { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes storyPageReveal { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dialog, .storyText { animation: none; } }

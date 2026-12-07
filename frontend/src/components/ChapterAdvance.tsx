@@ -29,7 +29,7 @@ function errorText(error: unknown): string {
   if (!(error instanceof ApiHttpError)) return error instanceof Error ? error.message : '챕터를 옮기지 못했습니다.'
   if (error.status === 503) return '챕터 진행 기능을 준비 중입니다. 잠시 후 다시 시도해 주세요.'
   const text = /[가-힣]/.test(error.message) ? error.message : '지금은 이 챕터로 이동할 수 없습니다.'
-  return error.status === 409 ? `${text} 「목표 · 힌트」를 확인해 보세요.` : text
+  return error.status === 409 ? `${text} 「목표」 또는 「힌트」를 확인해 보세요.` : text
 }
 
 /** 수사 화면 상단 「다음 챕터」 버튼. 선택지를 보여 주고 서버에 전환을 요청한다 */
@@ -84,9 +84,9 @@ export default function ChapterAdvance() {
 
   return (
     <div ref={wrapRef} className={styles.wrap}>
-      <button type="button" aria-expanded={open} onClick={() => { setMessage(null); setOpen((o) => !o) }}>다음 챕터</button>
+      <button type="button" aria-expanded={open} onClick={() => { setMessage(null); setOpen((o) => !o) }}>{busy ? '챕터 이동 중…' : '다음 챕터'}</button>
       {open && (
-        <div className={styles.menu} role="dialog" aria-label="챕터 이동">
+        <div className={styles.menu} role="dialog" aria-label="챕터 이동" aria-busy={busy}>
           {options.map(({ code, revisit }) => (
             <button key={code} type="button" disabled={busy} onClick={() => void go(code)}>
               {titles[code] && titles[code] !== code ? `${code} · ${titles[code]}` : code}
@@ -94,6 +94,7 @@ export default function ChapterAdvance() {
               {revisit && <small>다시 조사</small>}
             </button>
           ))}
+          {busy && <p role="status">서버에서 다음 조사 단계를 확인하고 있습니다.</p>}
           {message && <p role="status">{message}</p>}
         </div>
       )}

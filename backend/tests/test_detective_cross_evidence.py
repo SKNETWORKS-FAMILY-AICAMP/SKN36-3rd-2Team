@@ -244,3 +244,109 @@ def test_protected_evidence_request_blocked(monkeypatch, context):
     )
 
     assert reply["evidenceIds"] == []
+
+
+
+def test_extended_catalog_covers_actual_evidence(context, monkeypatch):
+    # Disable all hand-authored metadata. Use the same real
+    # CASE-001 documents as uncatalogued runtime records.
+    monkeypatch.setattr(claims, "CATALOG", ())
+
+    records = claims.collect_extended(context)
+
+    assert {item.evidence_id for item in records} == {
+        "E01", "E11", "E19", "E20"
+    }
+
+    assert all(
+        item.status == "RAW_RECORD"
+        for item in records
+    )
+
+
+def test_extended_catalog_preserves_actual_source(context):
+    records = claims.collect_extended(context)
+
+    assert any(
+        "17:30 민석 - 본관 CCTV, 후문" in item.quote
+        for item in records
+        if item.evidence_id == "E01"
+    )
+
+
+def test_extended_catalog_no_uncollected_data(context):
+    context["evidence"] = context["evidence"][:1]
+
+    assert {
+        item.evidence_id
+        for item in claims.collect_extended(context)
+    } == {"E01"}
+
+
+def test_extended_catalog_protected_data(context):
+    context["evidence"][3]["id"] = "E30"
+
+    assert not any(
+        item.evidence_id in {"E20", "E30"}
+        for item in claims.collect_extended(context)
+    )
+
+
+def test_new_hypothesis_is_not_a_fact(context):
+    groups = engine.group_claims(
+        claims.collect(context)
+    )
+
+    reply = engine.propose(groups)
+
+    assert reply is not None
+    assert "새로운 조사 가설(미검증)" in reply["answer"]
+    assert "대안 가설" in reply["answer"]
+    assert set(reply["evidenceIds"]) == {"E01", "E20"}
+
+
+def test_prioritized_investigation(context):
+    groups = engine.group_claims(
+        claims.collect(context)
+    )
+
+    reply = engine.prioritize(context, groups)
+
+    assert reply is not None
+    assert "다음 조사 순서" in reply["answer"]
+    assert set(reply["evidenceIds"]) == {"E01", "E20"}
+
+
+def test_investigation_goals_have_distinct_responses(context):
+    replies = [
+        engine.try_reply(
+            context,
+            question,
+            [],
+        )
+        for question in [
+            "현재 수사 방향을 검토해 줘.",
+            "내가 놓친 가능성은 뭐야?",
+            "다음 조사 행동을 추천해 줘.",
+        ]
+    ]
+
+    assert all(reply is not None for reply in replies)
+
+    assert len({
+        reply["answer"] for reply in replies
+    }) == 3
+
+
+def test_generic_evidence_comparison(context, monkeypatch):
+    monkeypatch.setattr(claims, "CATALOG", ())
+
+    reply = engine.try_reply(
+        context,
+        "E11과 E20를 비교해 줘.",
+        [],
+    )
+
+    assert reply["evidenceIds"] == ["E11", "E20"]
+    assert "2016/2026" in reply["answer"]
+    assert "지워진 이름" in reply["answer"]

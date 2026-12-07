@@ -114,3 +114,89 @@ def collect(context: dict) -> tuple[Claim, ...]:
         claim for claim in CATALOG
         if (claim.evidence_id, claim.quote) in available
     )
+
+
+
+def collect_extended(context: dict) -> tuple[Claim, ...]:
+    """Index all authorized evidence, including uncatalogued records.
+
+    Raw observations are not semantically verified propositions.
+    """
+
+    from hashlib import sha256
+
+    approved = collect(context)
+
+    covered = {
+        (claim.evidence_id, claim.quote)
+        for claim in approved
+    }
+
+    result = list(approved)
+
+    stop = {
+        "증거", "기록", "자료", "내용", "확인",
+        "관련", "현재", "사건", "문서", "원본",
+        "최종", "부분", "대상", "정보", "제목",
+    }
+
+    for record in grounding.collect_records(context):
+        if record["type"] != "evidence":
+            continue
+
+        eid = record["id"]
+
+        if eid in grounding.PROTECTED_IDS:
+            continue
+
+        # Preserve full source segments instead of extracting
+        # isolated sentences that might lose their conditions.
+        text = record["text"].strip()
+
+        if not text:
+            continue
+
+        # Fully catalogued segments need no raw duplicate.
+        lines = {
+            line.strip()
+            for line in text.splitlines()
+            if line.strip()
+        }
+
+        if lines and all(
+            (eid, line) in covered for line in lines
+        ):
+            continue
+
+        identity = sha256(
+            (eid + "\0" + text).encode("utf-8")
+        ).hexdigest()
+
+        topics = tuple(sorted(
+            term for term in grounding.terms(text)
+            if term not in stop
+            and (
+                not term.isdigit()
+                or len(term) == 4
+            )
+        )[:40])
+
+        result.append(
+            Claim(
+                id="RAW-" + identity,
+                evidence_id=eid,
+                quote=text,
+                observation=(
+                    "공개 기록 원문입니다. "
+                    "실제 행위나 인과관계는 별도 검증이 필요합니다."
+                ),
+                topics=topics,
+                status="RAW_RECORD",
+                task=(
+                    f"{eid} 기록의 작성 주체와 시점, "
+                    "다른 기록과 대조할 수 있는 항목 확인"
+                ),
+            )
+        )
+
+    return tuple(result)

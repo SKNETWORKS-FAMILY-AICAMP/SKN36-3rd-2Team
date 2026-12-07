@@ -298,6 +298,13 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                 )
             """)
 
+    def detective_memory_storage(self):
+        from crimescene.chat.detective_persistence import (
+            SQLiteDetectiveMemory,
+        )
+
+        return SQLiteDetectiveMemory(self._connect)
+
     def _record_timeline_discoveries(self, db, before, after):
         if after.content_version != "case001_1120":
             return

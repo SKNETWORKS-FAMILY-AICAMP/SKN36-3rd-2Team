@@ -64,7 +64,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       </fieldset>
       <fieldset>
         <legend>텍스트</legend>
-        <label className={styles.select}>스토리 대사 속도
+        <label className={styles.select}>스토리·면담 대사 속도
           <select value={prefs.textSpeed} onChange={(e) => prefs.update({ textSpeed: e.target.value as TextSpeed })}>
             <option value="slow">느리게</option><option value="normal">보통</option>
             <option value="fast">빠르게</option><option value="instant">즉시 표시</option>

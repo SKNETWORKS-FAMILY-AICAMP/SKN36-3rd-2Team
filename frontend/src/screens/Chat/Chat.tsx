@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { FileSearch, FolderSearch, Lightbulb, NotebookPen, Send, X } from 'lucide-react'
@@ -40,7 +40,15 @@ const typed = new WeakSet<Message>()
 const MAX_MESSAGE_LENGTH = 200
 const CONSENT_DECLINED_KEY = 'serin-consent-declined'
 
-export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: EmbedProps & { npcId?: string } = {}) {
+export default function Chat({
+  embedded = false,
+  npcId: npcProp,
+  onNpcSelect,
+  partnerPanel,
+}: EmbedProps & {
+  npcId?: string
+  partnerPanel?: ReactNode
+} = {}) {
   const params = useParams()
   const npcId = npcProp ?? params.npcId
   const navigate = useNavigate()
@@ -513,7 +521,9 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
         })}
       </ul>}
 
-      <main className={styles.main}>
+      <main className={`${styles.main} ${
+        embedded && partnerPanel ? styles.withPartner : ''
+      }`}>
         {/* ==================================================
             NPC 프로필
             ================================================== */}
@@ -913,6 +923,11 @@ export default function Chat({ embedded = false, npcId: npcProp, onNpcSelect }: 
             </div>
           </form>
         </section>
+        {embedded && partnerPanel && (
+          <div className={styles.partnerSlot}>
+            {partnerPanel}
+          </div>
+        )}
       </main>
 
       {/* ======================================================

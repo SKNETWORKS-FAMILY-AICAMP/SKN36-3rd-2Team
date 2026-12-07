@@ -1,0 +1,253 @@
+
+.chatBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.statusBar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #493827;
+  font-size: 11px;
+  color: #b6a891;
+}
+
+.online {
+  color: #91bd91;
+}
+
+.offline {
+  color: #b6a891;
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 180px;
+  max-height: 360px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 3px;
+}
+
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.assistant,
+.user {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: 11px;
+  border-radius: 8px;
+  border: 1px solid #493827;
+  background: #28231d;
+}
+
+.user {
+  align-self: flex-end;
+  max-width: 90%;
+  background: #413326;
+  border-color: #6a5136;
+}
+
+.assistant strong,
+.user strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #c6a473;
+  font-size: 11px;
+}
+
+.assistant p,
+.user p {
+  margin: 7px 0 0;
+  color: #e5ded0;
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sources {
+  display: block;
+  margin-top: 9px;
+  color: #bca47e;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.quickQuestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.quickQuestions button {
+  font-size: 11px;
+  padding: 5px 8px;
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.composer textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 65px;
+  padding: 9px;
+  resize: vertical;
+  font: inherit;
+  font-size: 13px;
+  color: #e5ded0;
+  background: #171513;
+  border: 1px solid #80633d;
+  border-radius: 6px;
+}
+
+.composer textarea:focus-visible {
+  outline: 2px solid #c6a473;
+  outline-offset: 1px;
+}
+
+.composerFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.composerFooter small,
+.disclaimer {
+  color: #a99e8d;
+  font-size: 11px;
+}
+
+.composerFooter button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.notice,
+.error {
+  margin: 0;
+  padding: 9px;
+  border: 1px solid #80633d;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.notice {
+  background: #30271c;
+  color: #d7c5a7;
+}
+
+.error {
+  background: #34201c;
+  border-color: #875246;
+  color: #e6b5a9;
+}
+
+.error p {
+  margin: 0 0 6px;
+}
+
+.spinner {
+  animation: detective-spin 1.2s linear infinite;
+}
+
+@keyframes detective-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
+
+.hypothesisPanel {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #59452f;
+  border-radius: 8px;
+  background: #201c18;
+}
+
+.hypothesisPanel > summary {
+  color: #c6a473;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hypothesisNotice {
+  margin: 9px 0;
+  color: #a99e8d;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.hypothesisCard {
+  margin: 9px 0;
+  padding: 9px;
+  background: #2a241d;
+  border: 1px solid #493827;
+  border-radius: 6px;
+  min-width: 0;
+}
+
+.hypothesisCard header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.hypothesisCard strong,
+.hypothesisCard small {
+  color: #c6a473;
+  font-size: 11px;
+}
+
+.hypothesisCard p {
+  color: #e5ded0;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+
+.hypothesisActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.hypothesisActions button {
+  font-size: 11px;
+  padding: 4px 7px;
+}

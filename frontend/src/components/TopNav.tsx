@@ -8,6 +8,7 @@ import {
 import { CircleHelp, NotebookPen } from 'lucide-react'
 
 import GameHelp from './GameHelp'
+import DetectivePartner from './DetectivePartner'
 import GameSettingsButton from './GameSettingsButton'
 import { useGameStore } from '../store/gameStore'
 import { useNoteStore } from '../store/noteStore'
@@ -108,6 +109,12 @@ export default function TopNav() {
         </nav>
 
         <div className={styles.actions}>
+          {sessionId && phase === 'INVESTIGATION' && !ended && (
+            <DetectivePartner
+              key={sessionId}
+              sessionId={sessionId}
+            />
+          )}
           <GameSettingsButton iconOnly />
           <button
             type="button"

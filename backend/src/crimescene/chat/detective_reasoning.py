@@ -148,6 +148,7 @@ def uncertainty_quote(
 
     pattern = re.compile(
         r"(?:다만|하지만|그런데)?"
+        r"(?:기록에적힌것처럼)?"
         + anchor
         + r"(?:을|를)?"
         r"(?:했는지(?:는|를)?|"

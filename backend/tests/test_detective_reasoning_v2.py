@@ -206,3 +206,37 @@ def test_pipeline(monkeypatch, context):
     assert "기억하지 못한다고" in result["answer"]
     assert "20:10" in result["answer"]
     assert "문지혜" not in result["answer"]
+
+
+
+def test_actual_c01_uncertainty():
+    answer = (
+        "면담이 있었던 건 맞습니다. "
+        "다만 기록에 적힌 것처럼 신고 전 상의를 했는지는 "
+        "정확히 기억하지 못합니다. "
+        "내용은 사적인 문제였고, "
+        "지금 이 사건과 관계없다고 생각합니다."
+    )
+
+    quote = r.uncertainty_quote(
+        "신고 전 상의", answer
+    )
+
+    assert quote == (
+        "다만 기록에 적힌 것처럼 신고 전 상의를 했는지는 "
+        "정확히 기억하지 못합니다"
+    )
+
+
+@pytest.mark.parametrize("answer", [
+    "기록에 적힌 것처럼 신고 전 상의를 했습니다.",
+    "기록에 적힌 것처럼 신고 전 상의를 하지 않았습니다.",
+    "기록에 적힌 것처럼 신고 전 상의를 했는지는 "
+    "기억하지 못한다고 말한 적 없습니다.",
+    "기록에 적힌 것처럼 면담 시각은 "
+    "정확히 기억하지 못합니다.",
+])
+def test_actual_c01_uncertainty_negative_controls(answer):
+    assert r.uncertainty_quote(
+        "신고 전 상의", answer
+    ) is None

@@ -17,3 +17,5 @@
 .intro button { margin-top: 14px; min-width: 140px; }
 @keyframes introFade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .introBackdrop { animation: none; } }
+.introImage { display: block; width: calc(100% + 60px); max-width: none; margin: -32px -30px 20px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px 12px 0 0; border-bottom: 1px solid #80633d; }
+.intro { max-height: calc(100vh - 48px); overflow-y: auto; }

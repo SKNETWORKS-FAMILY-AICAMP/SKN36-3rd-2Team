@@ -18,6 +18,14 @@ const INTRO: Record<string, string[]> = {
   CH03: ['다시 사건이 있던 밤으로 돌아간다.', '누가 어디에 있었는지, 서로의 말을 기록과 맞춰 본다.'],
   CH04: ['흩어져 있던 기록이 한곳으로 모이고 있다.', '이제 남은 것은 그날 밤을 하나의 이야기로 세우는 일이다.'],
 }
+// 챕터 도입 이미지. 챕터 이름 수준의 공개 장소만 쓴다(증거·인물 암시 금지).
+// 전용 이미지가 오면 assets/chapter/chNN.webp로 바꾼다. 지금은 기존 배경(임시)
+const INTRO_IMAGE: Record<string, string> = {
+  CH01: 'assets/backgrounds/bg_lobby_optimized.webp',
+  CH02: 'assets/backgrounds/bg_albumroom.webp',
+  CH03: 'assets/backgrounds/bg_corridor.webp',
+  CH04: 'assets/backgrounds/bg_meeting.webp',
+}
 const introKey = (sessionId: string, code: string) => `serin-chapter-intro-v1:${sessionId}:${code}`
 function introSeen(sessionId: string, code: string) {
   try { return localStorage.getItem(introKey(sessionId, code)) === 'done' } catch { return false }
@@ -55,6 +63,8 @@ export default function ChapterAdvance() {
   const [titles, setTitles] = useState<Record<string, string>>({})
   // 서버 전환이 성공한 챕터의 도입 화면(없으면 null)
   const [intro, setIntro] = useState<string | null>(null)
+  // 못 불러온 도입 이미지(실패해도 글과 버튼은 그대로)
+  const [introImgFailed, setIntroImgFailed] = useState<string | null>(null)
   const sessionId = session?.sessionId
   const wrapRef = useRef<HTMLDivElement>(null)
 
@@ -85,6 +95,9 @@ export default function ChapterAdvance() {
   const introView = intro && sessionId ? (
     <div className={styles.introBackdrop} role="dialog" aria-modal="true" aria-labelledby="chapter-intro-title">
       <div className={styles.intro}>
+        {INTRO_IMAGE[intro] && introImgFailed !== intro && (
+          <img className={styles.introImage} src={`${import.meta.env.BASE_URL}${INTRO_IMAGE[intro]}`} alt="" draggable={false} onError={() => setIntroImgFailed(intro)} />
+        )}
         <p className={styles.introCode}>{intro}</p>
         <h2 id="chapter-intro-title" className="serif">{titles[intro] && titles[intro] !== intro ? titles[intro] : DESC[intro] ?? intro}</h2>
         {(INTRO[intro] ?? []).map((line) => <p key={line} className={styles.introLine}>{line}</p>)}

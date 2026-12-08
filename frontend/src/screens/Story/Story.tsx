@@ -160,6 +160,32 @@ const OPENING = [
   },
 ] as const
 
+// STEP 61: 프롤로그 장면별 컷신 이미지(OPENING과 같은 순서, 16장).
+// 누구나 보는 프롤로그라 프론트 정적 리소스로 둔다. 전용 이미지가 준비되면 같은 자리의 경로만 바꾼다.
+// (임시) 표시가 붙은 장면은 기존 배경을 다시 쓴 것이다.
+const PROLOGUE_IMAGES: readonly string[] = [
+  'assets/group/group2016.webp', // 01 마지막 기념사진
+  'assets/backgrounds/bg_corridor.webp', // 02 사라진 이름
+  'assets/backgrounds/bg_albumroom.webp', // 03 남겨진 질문
+  'assets/backgrounds/bg_poster.webp', // 04 10년 후 세린국제학교
+  'assets/backgrounds/bg_hall.webp', // 05 동창회 시작
+  'assets/backgrounds/bg_desk.webp', // 06 다시 만난 사람들
+  'assets/backgrounds/bg_lobby_optimized.webp', // 07 오래된 기억
+  'assets/backgrounds/bg_meeting.webp', // 08 불편한 공기
+  'assets/backgrounds/bg_hall.webp', // 09 갑작스러운 소리 (임시)
+  'assets/backgrounds/bg_stairs.webp', // 10 사건 발생
+  'assets/backgrounds/bg_stairs.webp', // 11 현장에 남은 것 (임시)
+  'assets/backgrounds/bg_records.webp', // 12 기록실
+  'assets/backgrounds/bg_office_optimized.webp', // 13 신기범의 사무실
+  'assets/backgrounds/bg_lobby_optimized.webp', // 14 서로 다른 이야기 (임시)
+  'assets/group/group2016.webp', // 15 두 개의 날짜 (임시)
+  'assets/backgrounds/bg_poster.webp', // 16 조사 개시 (임시)
+]
+const prologueImage = (beat: number) => {
+  const path = PROLOGUE_IMAGES[beat]
+  return path ? `${import.meta.env.BASE_URL}${path}` : null
+}
+
 function loadStoryBeat(): number {
   try {
     const raw = localStorage.getItem(STORY_KEY) ?? '0'
@@ -200,6 +226,9 @@ export default function Story() {
   const [sessionReady, setSessionReady] = useState(false)
   const [sessionError, setSessionError] = useState<string | null>(null)
   const [photoMissing, setPhotoMissing] = useState(false)
+  // 못 불러온 컷신 이미지. 실패하면 기존 그린 배경으로 대신하고 진행은 막지 않는다
+  const [failedImages, setFailedImages] = useState<string[]>([])
+  const [loadedImages, setLoadedImages] = useState<string[]>([])
   const [completing, setCompleting] = useState(false)
   const [completeError, setCompleteError] = useState<string | null>(null)
   const completingRef = useRef(false)
@@ -280,6 +309,16 @@ export default function Story() {
   const skipIntro = () => { void finishPrologue() }
   const intro = beat < OPENING.length
   const backgroundScene = intro ? OPENING[beat].scene : null
+  const sceneImage = intro ? prologueImage(beat) : null
+  const showImage = !!sceneImage && !failedImages.includes(sceneImage)
+
+  // 다음 장면 이미지 하나만 미리 불러온다(전체 일괄 다운로드 안 함)
+  useEffect(() => {
+    const nextSrc = prologueImage(beat + 1)
+    if (!nextSrc) return
+    const img = new Image()
+    img.src = nextSrc
+  }, [beat])
 
   if (!sessionReady) {
     return (
@@ -303,17 +342,29 @@ export default function Story() {
     <div className={styles.page}>
       <AnimatePresence mode="sync">
         <motion.div
-          key={backgroundScene ?? 'outside'}
+          key={showImage ? sceneImage : backgroundScene ?? 'outside'}
           className={styles.bg}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.8 }}
         >
-          {backgroundScene ? (
+          {/* 이미지가 뜨기 전·실패 시에는 기존 그린 배경을 보여 준다 */}
+          {(!showImage || !loadedImages.includes(sceneImage)) && (backgroundScene ? (
             <PlaceScene place={backgroundScene} />
           ) : (
             <PosterScene />
+          ))}
+          {showImage && (
+            <img
+              className={styles.bgImage}
+              src={sceneImage}
+              alt=""
+              draggable={false}
+              data-loaded={loadedImages.includes(sceneImage) || undefined}
+              onLoad={() => setLoadedImages((list) => list.includes(sceneImage) ? list : [...list, sceneImage])}
+              onError={() => setFailedImages((list) => list.includes(sceneImage) ? list : [...list, sceneImage])}
+            />
           )}
         </motion.div>
       </AnimatePresence>

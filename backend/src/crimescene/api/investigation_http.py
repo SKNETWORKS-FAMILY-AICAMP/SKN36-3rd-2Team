@@ -420,8 +420,53 @@ def create_investigation_router(
             if item.stage in {"found", "resolved"}
         }
 
+        from crimescene.scenario.dialogue_driven_policy import (
+            DENIAL_DETAIL,
+            requires_npc_dialogue,
+        )
+
+        if requires_npc_dialogue(
+            state,
+            action_id=action_id,
+            evidence_id=action.evidence_id,
+            actions=getattr(
+                request.app.state,
+                "dialogue_only_actions",
+                frozenset(),
+            ),
+            enabled=getattr(
+                request.app.state,
+                "dialogue_driven_enabled",
+                False,
+            ),
+        ):
+            raise HTTPException(403, DENIAL_DETAIL)
+
         if not action.required_evidence.issubset(acquired):
             raise HTTPException(403, "Requirements not satisfied")
+
+        from crimescene.scenario.dialogue_driven_policy import (
+            COUNSELING_INTERVIEW_DETAIL,
+            counseling_interview_blocked,
+        )
+
+        if counseling_interview_blocked(
+            state,
+            action_id=action_id,
+            enabled=getattr(
+                request.app.state,
+                "dialogue_driven_enabled",
+                False,
+            ),
+            approved=getattr(
+                request.app.state,
+                "dialogue_counseling_gate",
+                False,
+            ),
+        ):
+            raise HTTPException(
+                403, COUNSELING_INTERVIEW_DETAIL
+            )
 
         if action.any_evidence and not action.any_evidence.intersection(acquired):
             raise HTTPException(403, "Requirements not satisfied")

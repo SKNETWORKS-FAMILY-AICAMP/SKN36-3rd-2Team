@@ -87,6 +87,54 @@ def configure_published_npc_acquisitions(
     app.state.presentation_stage_rules = stage_rules
     app.state.published_npc_acquisition = acquire
 
+    # Dialogue-first progression uses verified release contracts only.
+    from crimescene.api.investigation_http import ACTION_CANDIDATES
+    from crimescene.scenario.dialogue_driven_policy import (
+        approved_counseling_interview,
+        approved_final_interview,
+        build_dialogue_only_actions,
+        dialogue_mode_enabled,
+    )
+
+    app.state.dialogue_only_actions = build_dialogue_only_actions(
+        contracts=contracts,
+        actions=ACTION_CANDIDATES,
+        approved_actions=app.state.approved_investigation_actions,
+    )
+
+    app.state.dialogue_driven_enabled = dialogue_mode_enabled()
+
+    app.state.dialogue_interview_gate = (
+        approved_final_interview(manifest)
+    )
+
+    app.state.dialogue_counseling_gate = (
+        approved_counseling_interview(manifest)
+    )
+
+    print(
+        "COUNSELING INTERVIEW CONTRACT:",
+        "AVAILABLE"
+        if app.state.dialogue_counseling_gate
+        else "UNAVAILABLE",
+    )
+
+    print(
+        "FINAL INTERVIEW CONTRACT:",
+        "AVAILABLE"
+        if app.state.dialogue_interview_gate
+        else "UNAVAILABLE",
+    )
+
+    print(
+        "DIALOGUE DRIVEN ENABLED:",
+        app.state.dialogue_driven_enabled,
+    )
+    print(
+        "DIALOGUE ONLY ACTIONS:",
+        sorted(app.state.dialogue_only_actions),
+    )
+
     print("APPROVED NPC ACQUISITIONS:", sorted(contracts))
 
     return acquire

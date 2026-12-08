@@ -634,3 +634,123 @@ def try_reply(context, question, history):
         return render_plan(context)
 
     return None
+
+
+def try_verified_dialogue_reply(context, question):
+    """Prioritize verified interview tasks without calling an LLM."""
+
+    status = context.get("dialogueProgress")
+
+    if not status or grounding.extract_ids(question):
+        return None
+
+    text = compact(question).rstrip(".?!")
+
+    plan_questions = {
+        "수사계획",
+        "수사진행",
+        "수사진행상태",
+        "조사계획",
+        "수사계획세워줘",
+        "다음조사행동을추천해줘",
+        "이미확인한질문은제외하고지금해야할조사를추천해줘",
+        "지금무엇을조사해야해",
+        "다음에뭘해야해",
+        "이제어떻게할까",
+        "다음조사",
+    }
+
+    conflict_questions = {
+        "모순확인",
+        "모순탐지",
+        "진술모순확인",
+        "진술모순분석",
+    }
+
+    if text not in plan_questions | conflict_questions:
+        return None
+
+    protected = bool(context.get("transcriptsExcluded"))
+
+    if protected and status not in {
+        "WITNESS_INTERVIEW_PENDING",
+        "COUNSELING_INTERVIEW_PENDING",
+    }:
+        return None
+
+    allowed = available_ids(context)
+
+    if status == "INITIAL_ALIBI_PENDING":
+        if context.get("chapter") != "CH01":
+            return None
+
+        message = (
+            "우선 조사 과제: 문지혜의 초기 진술 확보\n"
+            "사건 당일 밤 어디에 있었는지, "
+            "누구와 함께 있었는지 직접 질문해 보세요."
+        )
+        ids = []
+
+    elif status == "COUNSELING_INTERVIEW_PENDING":
+        if "E15" not in allowed:
+            return None
+
+        message = (
+            "우선 조사 과제: 상담 기록 면담\n"
+            "확보한 상담 연락 기록을 정유라에게 제시하고 "
+            "당시 상담 과정에서 어떤 이야기를 들었는지 "
+            "확인하세요."
+        )
+        ids = ["E15"]
+
+    elif status == "WITNESS_INTERVIEW_PENDING":
+        if "E28" not in allowed:
+            return None
+
+        message = (
+            "우선 조사 과제: 알리바이 면담\n"
+            "확보한 알리바이 자료를 주청에게 제시하고 "
+            "사건 당일 누구와 언제까지 함께 있었는지 "
+            "확인하세요."
+        )
+        ids = ["E28"]
+
+    elif status == "WITNESS_INTERVIEW_VERIFIED":
+        if "E28" not in allowed:
+            return None
+
+        message = (
+            "알리바이 관련 진술을 확보했습니다.\n"
+            "확보한 진술을 다른 인물의 진술과 "
+            "독립적인 행적 기록에 대조해 보세요."
+        )
+        ids = ["E28"]
+
+    elif status == "ALIBI_CONFLICT_VERIFIED":
+        if "E28" not in allowed:
+            return None
+
+        message = (
+            "검증된 진술 간 불일치가 발견되었습니다.\n"
+            "문지혜와 주청의 동행 지속 여부에 관한 "
+            "진술이 일치하지 않습니다.\n"
+            "동행 종료 시점과 이후 행적을 독립적인 "
+            "기록으로 확인하세요. "
+            "이 불일치만으로 범행을 확정할 수는 없습니다."
+        )
+        ids = ["E28"]
+
+    else:
+        return None
+
+    # Preserve the existing investigation analysis.
+    original = (
+        render_conflicts(context)
+        if text in conflict_questions
+        else render_plan(context)
+    )
+
+    return reply(
+        [message, original["answer"]],
+        [*ids, *original["evidenceIds"]],
+    )

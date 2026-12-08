@@ -123,6 +123,20 @@ def generate_reply(
             "model": MODEL,
         }
 
+    from crimescene.chat.detective_investigation import (
+        try_verified_dialogue_reply,
+    )
+
+    dialogue_reply = try_verified_dialogue_reply(
+        context, question
+    )
+
+    if dialogue_reply is not None:
+        return {
+            **dialogue_reply,
+            "model": MODEL,
+        }
+
     if os.getenv(
         "CRIMESCENE_DETECTIVE_REASONING_V2", "0"
     ) == "1":

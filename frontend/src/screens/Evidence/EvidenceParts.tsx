@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { getTimeline } from '../../api/timelineApi'
 import type { EvidenceDetail } from '../../api/types'
 import { evidencePhoto } from '../../data/evidenceImages'
 import { npcName } from '../../data/characters'
@@ -18,11 +19,50 @@ const ROUTE_LABEL: Record<NonNullable<EvidenceDetail['acquiredBy']>, string> = {
 }
 export const routeLabel = (d: EvidenceDetail) => (d.acquiredBy ? ROUTE_LABEL[d.acquiredBy] : '획득 경로 기록 없음')
 
-/** 획득 경로·보유 인물 요약 칩 (상세·비교 공용) */
+// 증거별 처음 확보한 챕터. 타임라인 항목(sourceIds·chapterId)에서 구한다.
+// 세션·revision마다 한 번만 불러온다(상세·비교 칩이 함께 쓴다)
+let foundCache: { key: string; map: Promise<Record<string, string>> } | null = null
+function loadFoundChapters(sessionId: string, revision: number) {
+  const key = `${sessionId}:${revision}`
+  if (foundCache?.key !== key) {
+    const map = getTimeline(sessionId)
+      .then((t) => {
+        const out: Record<string, string> = {}
+        for (const it of t?.items ?? []) {
+          if (!it.chapterId) continue
+          for (const id of it.sourceIds ?? []) {
+            // 더 이른 챕터를 남긴다
+            if (!out[id] || it.chapterId < out[id]) out[id] = it.chapterId
+          }
+        }
+        return out
+      })
+      .catch(() => ({} as Record<string, string>))
+    foundCache = { key, map }
+  }
+  return foundCache.map
+}
+
+function useFoundChapter(id: string) {
+  const sessionId = useGameStore((s) => s.session?.sessionId)
+  const revision = useGameStore((s) => s.session?.revision ?? 0)
+  const [ch, setCh] = useState<string>()
+  useEffect(() => {
+    if (!sessionId) return
+    let alive = true
+    void loadFoundChapters(sessionId, revision).then((m) => { if (alive) setCh(m[id]) })
+    return () => { alive = false }
+  }, [sessionId, revision, id])
+  return ch
+}
+
+/** 획득 경로·확보 시점·보유 인물 요약 칩 (상세·비교 공용) */
 export function EvidenceChips({ detail }: { detail: EvidenceDetail }) {
+  const foundCh = useFoundChapter(detail.id)
   return (
     <p className={styles.chips} aria-label="증거 요약">
       <span>{routeLabel(detail)}</span>
+      {foundCh && <span>확보 · {foundCh}</span>}
       <span>보유 · {npcName(detail.holderId)}</span>
     </p>
   )

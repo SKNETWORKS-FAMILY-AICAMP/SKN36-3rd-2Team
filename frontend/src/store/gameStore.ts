@@ -581,6 +581,24 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     const state = await api.getState(session.sessionId)
+    const latest = get().session
+
+    // Reject responses from previous sessions or older revisions.
+    if (
+      !latest ||
+      latest.sessionId !== session.sessionId ||
+      state.sessionId !== session.sessionId
+    ) {
+      return
+    }
+
+    if (
+      typeof latest.revision === 'number' &&
+      typeof state.revision === 'number' &&
+      state.revision < latest.revision
+    ) {
+      return
+    }
 
     set({ session: state })
 

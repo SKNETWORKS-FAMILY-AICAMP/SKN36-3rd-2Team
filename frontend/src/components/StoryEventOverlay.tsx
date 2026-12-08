@@ -8,6 +8,7 @@ import {
 import { storyEventImageUrl } from '../api/httpApi'
 import { useGameStore } from '../store/gameStore'
 import StoryHistory from './StoryHistory'
+import StorySceneImage from './StorySceneImage'
 import styles from './StoryEventOverlay.module.css'
 
 interface EventQueue {
@@ -52,23 +53,6 @@ interface ReadingPosition {
   index: number
 }
 
-function StorySceneImage({ src }: { src: string }) {
-  const [failed, setFailed] = useState(false)
-
-  if (failed) return null
-
-  return (
-    <img
-      className={styles.storyImage}
-      src={src}
-      alt=""
-      decoding="async"
-      draggable={false}
-      onError={() => setFailed(true)}
-    />
-  )
-}
-
 export default function StoryEventOverlay() {
   const { pathname } = useLocation()
 
@@ -88,7 +72,7 @@ export default function StoryEventOverlay() {
   const [retry, setRetry] = useState(0)
 
   const busyRef = useRef(false)
-  const dialogRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
   const textRef = useRef<HTMLDivElement>(null)
 
   // 조사 단계에서만 스토리 이벤트를 표시합니다.
@@ -193,23 +177,35 @@ export default function StoryEventOverlay() {
     if (textRef.current) textRef.current.scrollTop = 0
   }, [sessionId, current?.eventKey, pageIndex])
 
-  // 모달이 열리면 포커스를 이동하고 배경 스크롤을 차단합니다.
+  // Native dialog takes priority over investigation popups.
   useEffect(() => {
     if (!current) return
+
+    const dialog = dialogRef.current
+    if (!dialog) return
 
     const previousFocus = document.activeElement
     const previousOverflow = document.body.style.overflow
 
+    if (!dialog.open) {
+      dialog.showModal()
+    }
+
     document.body.style.overflow = 'hidden'
 
-    dialogRef.current
-      ?.querySelector<HTMLButtonElement>('[data-primary]')
+    dialog
+      .querySelector<HTMLButtonElement>('[data-primary]')
       ?.focus()
 
     return () => {
+      if (dialog.open) dialog.close()
+
       document.body.style.overflow = previousOverflow
 
-      if (previousFocus instanceof HTMLElement) {
+      if (
+        previousFocus instanceof HTMLElement &&
+        previousFocus.isConnected
+      ) {
         previousFocus.focus()
       }
     }
@@ -390,54 +386,18 @@ export default function StoryEventOverlay() {
   }
 
   return (
-    <div className={styles.backdrop}>
-      <div
-        ref={dialogRef}
-        className={styles.dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="story-event-title"
-        aria-describedby="story-event-text"
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault()
-            event.stopPropagation()
-            if (!busy) defer()
-            return
-          }
+    <dialog
+      ref={dialogRef}
+      className={styles.dialog}
+      aria-labelledby="story-event-title"
+      aria-describedby="story-event-text"
+      onCancel={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
 
-          if (event.key !== 'Tab') return
-          event.stopPropagation()
-
-          const buttons = Array.from(
-            dialogRef.current?.querySelectorAll<HTMLElement>(
-              '[tabindex="0"], button:not(:disabled)',
-            ) ?? [],
-          )
-
-          if (buttons.length === 0) {
-            event.preventDefault()
-            return
-          }
-
-          const first = buttons[0]
-          const last = buttons[buttons.length - 1]
-
-          if (
-            event.shiftKey &&
-            document.activeElement === first
-          ) {
-            event.preventDefault()
-            last.focus()
-          } else if (
-            !event.shiftKey &&
-            document.activeElement === last
-          ) {
-            event.preventDefault()
-            first.focus()
-          }
-        }}
-      >
+        if (!busyRef.current) defer()
+      }}
+    >
         <div className={styles.header}>
           <span className={styles.caseNo}>
             CASE 001
@@ -531,7 +491,6 @@ export default function StoryEventOverlay() {
         <p className={styles.hint}>
           나중에 보기를 선택하면 확인 처리되지 않습니다. 현재 챕터에서 미확인 기록을 다시 열 수 있습니다.
         </p>
-      </div>
-    </div>
+    </dialog>
   )
 }

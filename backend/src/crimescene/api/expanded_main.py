@@ -224,6 +224,16 @@ async def _load_expanded_lifespan(
                 source_dir=SOURCE_DIR,
             )
 
+            # Separate, explicit canon approval; do not alter the base manifest.
+            if IS_STAGING:
+                from crimescene.api.responsibility_inference_runtime import (
+                    configure_responsibility_inference,
+                )
+                configure_responsibility_inference(
+                    app=app, manifest=manifest, source_dir=SOURCE_DIR,
+                    release_version=RELEASE_VERSION,
+                )
+
             configure_optional_story_events(
                 app=app,
                 manifest=manifest,

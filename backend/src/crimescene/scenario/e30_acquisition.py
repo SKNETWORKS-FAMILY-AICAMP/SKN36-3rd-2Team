@@ -98,7 +98,7 @@ def acquire_protected_testimony(
         **state.model_dump(),
         "evidence": {
             **state.evidence,
-            EVIDENCE_ID: EvidenceState(stage="found"),
+            EVIDENCE_ID: EvidenceState(stage="found", acquired_by="consent"),
         },
         "flags": [
             *state.flags,

@@ -11,7 +11,7 @@ import { SHOW_COLLECTION_PERCENT } from '../../config'
 import { evidenceName, useGameStore } from '../../store/gameStore'
 import { MAX_DRAFT, useChatStore } from '../../store/chatStore'
 import styles from './Evidence.module.css'
-import { EvidenceChips, EvidenceCompare, EvidencePhotoFigure, routeLabel } from './EvidenceParts'
+import { EvidenceBody, EvidenceChips, EvidenceCompare, EvidencePhotoFigure, routeLabel } from './EvidenceParts'
 import FundGapEntry from './FundGapPuzzle'
 import InferenceEntry from './InferenceEntry'
 import type { EmbedProps } from '../embed'
@@ -22,12 +22,13 @@ function EvidenceThumb({ src }: { src: string }) {
   if (failed) return <FileText size={28} />
   return <img className={styles.thumb} src={src} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
 }
-type RouteFilter = 'all' | 'initial' | 'question' | 'present'
+type RouteFilter = 'all' | 'initial' | 'question' | 'present' | 'consent'
 const ROUTE_FILTERS: { key: RouteFilter; label: string }[] = [
   { key: 'all', label: '전체' },
   { key: 'initial', label: '현장' },
   { key: 'question', label: '질문' },
   { key: 'present', label: '제시' },
+  { key: 'consent', label: '동의' },
 ]
 
 // onClose: 통합 화면 팝업을 닫는 함수(「이 증거로 질문」 뒤에 부른다)
@@ -47,7 +48,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
   const goAsk = () => { if (embedded) onClose?.(); else navigate('/chat') }
   const askWithPicks = () => { clearDraft(); picks.forEach((id) => addDraft(id)); goAsk() }
   const [docIdx, setDocIdx] = useState(0)
-  // 증거 비교: 켜면 증거를 최대 2개까지 골라 나란히 본다. 3번째를 고르면 먼저 고른 것이 빠진다.
+  // 증거 비교: 최대 3개. NPC 제시와 퍼즐은 기존 2개 제한을 유지한다.
   const [compareMode, setCompareMode] = useState(false)
   const [picks, setPicks] = useState<string[]>([])
   // 좁은 패널에서는 상세·비교 영역이 목록 아래에 있어서, 고르면 그쪽으로 스크롤한다(이미 보이면 그대로)
@@ -97,7 +98,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
   const pickItem = (id: string) => {
     markSeen(id)
     if (!compareMode) { setSelected(id); setDocIdx(0); return }
-    setPicks((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id].slice(-2)))
+    setPicks((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length < 3 ? [...cur, id] : cur))
   }
   const q = query.trim().toLowerCase()
   const filtering = q !== '' || route !== 'all'
@@ -148,7 +149,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                 {compareMode ? '비교 끝내기' : '증거 비교'}
               </button>
               {compareMode && (
-                <span className={styles.compareHint} aria-live="polite">비교할 증거를 2개까지 고르세요 · {picks.length} / 2</span>
+                <span className={styles.compareHint} aria-live="polite">비교할 증거를 3개까지 고르세요 · {picks.length} / 3</span>
               )}
             </div>
           </header>
@@ -204,14 +205,14 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
         <aside ref={viewerRef} className={styles.viewer} aria-label={compareMode ? '증거 비교' : '증거 상세'}>
           {compareMode ? (
             picks.length === 0 ? (
-              <p className={styles.empty}>왼쪽에서 비교할 증거를 2개까지 고르세요.</p>
+              <p className={styles.empty}>왼쪽에서 비교할 증거를 3개까지 고르세요.</p>
             ) : (
               <div className={styles.compareWrap}>
                 {/* 동작 버튼을 비교 내용 위에 둔다(스크롤 없이 바로 보이게) */}
                 <div className={styles.compareActions}>
                   {/* 퍼즐을 열지는 서버가 정한다(CH02 수사 중일 때만 조회) */}
                   <FundGapEntry picks={picks} enabled={picks.length === 2 && session?.currentChapter === 'CH02' && session.phase === 'INVESTIGATION'} />
-                  {/* 수사 중에 증거 2개를 고르면 보인다. 맞는 조합인지는 서버가 정한다 */}
+                  {/* 수사 중에 증거 2~3개를 고르면 보인다. 맞는 조합인지는 서버가 정한다 */}
                   <InferenceEntry picks={picks} />
                   {picks.length === 2 && (
                     <button type="button" className={`btn btn--sm ${styles.askBtn}`} onClick={askWithPicks}>
@@ -264,7 +265,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                     <h2 className="serif">{cur ? cur.title : detail.title}</h2>
                     <EvidenceChips detail={detail} />
                     <EvidencePhotoFigure key={detail.id} sessionId={session?.sessionId} id={detail.id} />
-                    <p className={styles.body}>{(cur ? cur.body : detail.body) ?? "증거 원문은 아직 서버에서 제공되지 않았습니다."}</p>
+                    <EvidenceBody body={(cur ? cur.body : detail.body) ?? "증거 원문은 아직 서버에서 제공되지 않았습니다."} />
                     <button
                       type="button"
                       className={`btn btn--sm ${styles.askBtn}`}

@@ -16,6 +16,7 @@ const ROUTE_LABEL: Record<NonNullable<EvidenceDetail['acquiredBy']>, string> = {
   question: '질문으로 확보',
   present: '증거 제시로 확보',
   initial: '현장에서 확보',
+  consent: '당사자 동의 및 안전 검증 후 확보',
 }
 export const routeLabel = (d: EvidenceDetail) => (d.acquiredBy ? ROUTE_LABEL[d.acquiredBy] : '획득 경로 기록 없음')
 
@@ -91,7 +92,16 @@ export function EvidencePhotoFigure({ sessionId, id }: { sessionId?: string; id:
   )
 }
 
-/** 나란히 보기: 증거 최대 2개를 좌우로(좁으면 위아래로). 차이 강조·자동 메모 없음 */
+/** Plain text plus paired **bold** markers; React escapes every text node. */
+export function EvidenceBody({ body }: { body: string }) {
+  return <p className={styles.body}>{body.split(/(\*\*[^*\r\n]+\*\*)/g).map((part, i) =>
+    part.startsWith('**') && part.endsWith('**') && part.length > 4
+      ? <strong key={i}>{part.slice(2, -2)}</strong>
+      : part
+  )}</p>
+}
+
+/** 나란히 보기: 증거 최대 3개를 화면 너비에 맞게 표시 */
 export function EvidenceCompare({ ids }: { ids: string[] }) {
   const cache = useGameStore((s) => s.evidence)
   const failed = useGameStore((s) => s.evidenceFailed)
@@ -111,11 +121,11 @@ export function EvidenceCompare({ ids }: { ids: string[] }) {
               d.documents!.map((doc) => (
                 <section key={doc.id} className={styles.docBlock}>
                   <h3>{doc.label} · {doc.title}</h3>
-                  <p className={styles.body}>{doc.body}</p>
+                  <EvidenceBody body={doc.body} />
                 </section>
               ))
             ) : (
-              <p className={styles.body}>{d.documents?.[0]?.body ?? d.body ?? '증거 원문은 아직 서버에서 제공되지 않았습니다.'}</p>
+              <EvidenceBody body={d.documents?.[0]?.body ?? d.body ?? '증거 원문은 아직 서버에서 제공되지 않았습니다.'} />
             )}
           </article>
         ) : (

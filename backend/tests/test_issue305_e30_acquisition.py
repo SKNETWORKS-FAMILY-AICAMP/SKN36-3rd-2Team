@@ -81,6 +81,7 @@ def test_acquire_after_independent_approval(state, rules):
 
     assert result.created
     assert result.state.evidence["E30"].stage == "found"
+    assert result.state.evidence["E30"].acquired_by == "consent"
     assert result.state.score == state.score + 3
     assert result.state.revision == state.revision + 1
     assert SAFETY_FLAG in result.state.flags

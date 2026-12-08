@@ -60,17 +60,14 @@ export default function StoryEventOverlay() {
   const { pathname } = useLocation()
   // 화면 상단 도구 줄의 자리(#story-archive-slot). 있으면 보관함 버튼을 거기에 넣어 입력창·지목 버튼과 겹치지 않게 한다
   const [slot, setSlot] = useState<HTMLElement | null>(null)
+  // 화면 전환 애니메이션이 끝난 뒤에 자리가 생겨도 놓치지 않게 DOM 변화를 지켜본다
   useEffect(() => {
-    let tries = 0
-    let timer: number | undefined
-    const find = () => {
-      const el = document.getElementById('story-archive-slot')
-      setSlot(el)
-      if (!el && tries++ < 10) timer = window.setTimeout(find, 100)
-    }
-    find()
-    return () => window.clearTimeout(timer)
-  }, [pathname])
+    const update = () => setSlot(document.getElementById('story-archive-slot'))
+    update()
+    const observer = new MutationObserver(update)
+    observer.observe(document.body, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [])
 
   const sessionId = useGameStore((s) => s.session?.sessionId)
   const revision = useGameStore((s) => s.session?.revision)

@@ -463,6 +463,22 @@ def run_case001_npc_dialogue(
             ),
         )
 
+    from crimescene.scenario.dialogue_driven_policy import (
+        record_verified_alibi,
+    )
+
+    next_state = record_verified_alibi(
+        next_state,
+        character_id=active_npc,
+        reply=turn.reply,
+        responses=getattr(
+            resources, "approved_responses", ()
+        ),
+        evidence_turn=bool(
+            presented_evidence_id or presented_evidence_ids
+        ),
+    )
+
     return Case001DialogueResult(
         turn=turn,
         state=next_state,

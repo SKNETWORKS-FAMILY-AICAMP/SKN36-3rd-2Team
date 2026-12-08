@@ -850,6 +850,23 @@ def create_app(
             ),
         )
 
+        from crimescene.scenario.dialogue_driven_policy import (
+            pin_dialogue_mode,
+        )
+
+        state = pin_dialogue_mode(
+            state,
+            enabled=getattr(
+                app.state, "dialogue_driven_enabled", False
+            ),
+            actions=getattr(
+                app.state, "dialogue_only_actions", frozenset()
+            ),
+            interview_gate=getattr(
+                app.state, "dialogue_interview_gate", False
+            ),
+        )
+
         # 최초 NPC는 C01입니다.
         repository.save_selection(
             state.session_id,
@@ -1007,6 +1024,30 @@ def create_app(
             raise HTTPException(
                 status_code=503,
                 detail="챕터 진행 규칙을 사용할 수 없습니다.",
+            )
+
+        from crimescene.scenario.dialogue_driven_policy import (
+            FINAL_INTERVIEW_DETAIL,
+            final_interview_blocked,
+        )
+
+        if final_interview_blocked(
+            state,
+            target_chapter=next_chapter,
+            enabled=getattr(
+                request.app.state,
+                "dialogue_driven_enabled",
+                False,
+            ),
+            approved=getattr(
+                request.app.state,
+                "dialogue_interview_gate",
+                False,
+            ),
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=FINAL_INTERVIEW_DETAIL,
             )
 
         try:
@@ -3474,6 +3515,28 @@ def create_app(
                 collected.intersection(protected)
             ),
         }
+
+        if internal_partner:
+            from crimescene.scenario.dialogue_driven_policy import (
+                detective_dialogue_progress,
+            )
+
+            progress = detective_dialogue_progress(
+                state,
+                enabled=getattr(
+                    app.state, "dialogue_driven_enabled", False
+                ),
+                approved=getattr(
+                    app.state, "dialogue_interview_gate", False
+                ),
+                transcripts_excluded=context["transcriptsExcluded"],
+                counseling_approved=getattr(
+                    app.state, "dialogue_counseling_gate", False
+                ),
+            )
+
+            if progress is not None:
+                context["dialogueProgress"] = progress
 
         return context
 

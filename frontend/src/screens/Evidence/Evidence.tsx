@@ -54,7 +54,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
   const viewerRef = useRef<HTMLElement>(null)
   useEffect(() => {
     if (compareMode ? picks.length < 2 : !selected) return
-    viewerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    viewerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [selected, picks.length, compareMode])
   // 목록 거르기: 이름·번호 검색과 획득 경로. 거르는 중에는 확보한 증거만 보인다
   const [query, setQuery] = useState('')

@@ -137,6 +137,17 @@ export default function Accuse() {
           <section aria-label="사건 재구성" className={styles.recon}>
             <h2>사건 재구성</h2>
             <p>항목마다 근거가 되는 증거를 2~3개 고르세요. 네 항목을 모두 채우면 제출할 수 있습니다. 같은 증거를 여러 항목에 써도 됩니다. 재구성 없이도 지목할 수 있습니다.</p>
+            {/* 인정 후: 플레이어가 고른 근거를 항목별로 다시 보여 준다 */}
+            {reconResult === 'accepted' && (
+              <dl className={styles.reconSummary} aria-label="제출한 재구성 근거">
+                {RECON_AXES.map(({ key, label }) => (
+                  <div key={key}>
+                    <dt>{label}</dt>
+                    <dd>{(recon[key] ?? []).map((id) => `${id} ${evidenceName(id, evidence, session)}`).join(' · ')}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             {reconResult !== 'accepted' && RECON_AXES.map(({ key, label }) => (
               <div key={key} className={styles.reconRow}>
                 <span className={styles.reconLabel}>{label} <small>{recon[key]?.length ?? 0}/3</small></span>

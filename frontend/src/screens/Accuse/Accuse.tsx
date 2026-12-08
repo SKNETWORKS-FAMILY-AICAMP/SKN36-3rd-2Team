@@ -161,7 +161,7 @@ export default function Accuse() {
                 </div>
               </div>
             ))}
-            <div className={styles.row}>
+            <div className={`${styles.row} ${reconResult === 'accepted' ? styles.rowStart : ''}`}>
               {reconResult && <span role="status">{reconResult === 'accepted' ? '재구성이 확인되었습니다.' : '재구성이 성립하지 않았습니다. 증거 조합을 다시 살펴보세요.'}</span>}
               {reconResult !== 'accepted' && <button type="button" className="btn btn--primary" disabled={busy || filled.length < RECON_AXES.length} onClick={() => void submitRecon()}>재구성 제출</button>}
             </div>

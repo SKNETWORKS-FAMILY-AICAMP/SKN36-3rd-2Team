@@ -207,16 +207,19 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
               <p className={styles.empty}>왼쪽에서 비교할 증거를 2개까지 고르세요.</p>
             ) : (
               <div className={styles.compareWrap}>
+                {/* 동작 버튼을 비교 내용 위에 둔다(스크롤 없이 바로 보이게) */}
+                <div className={styles.compareActions}>
+                  {/* 퍼즐을 열지는 서버가 정한다(CH02 수사 중일 때만 조회) */}
+                  <FundGapEntry picks={picks} enabled={picks.length === 2 && session?.currentChapter === 'CH02' && session.phase === 'INVESTIGATION'} />
+                  {/* 수사 중에 증거 2개를 고르면 보인다. 맞는 조합인지는 서버가 정한다 */}
+                  <InferenceEntry picks={picks} />
+                  {picks.length === 2 && (
+                    <button type="button" className={`btn btn--sm ${styles.askBtn}`} onClick={askWithPicks}>
+                      {askWho ? `${askWho}에게 두 증거로 질문` : '두 증거로 질문'}
+                    </button>
+                  )}
+                </div>
                 <EvidenceCompare ids={picks} />
-                {/* 퍼즐을 열지는 서버가 정한다(CH02 수사 중일 때만 조회) */}
-                <FundGapEntry picks={picks} enabled={picks.length === 2 && session?.currentChapter === 'CH02' && session.phase === 'INVESTIGATION'} />
-                {/* 수사 중에 증거 2개를 고르면 보인다. 맞는 조합인지는 서버가 정한다 */}
-                <InferenceEntry picks={picks} />
-                {picks.length === 2 && (
-                  <button type="button" className={`btn btn--sm ${styles.askBtn}`} onClick={askWithPicks}>
-                    {askWho ? `${askWho}에게 두 증거로 질문` : '두 증거로 질문'}
-                  </button>
-                )}
               </div>
             )
           ) : !detail ? (

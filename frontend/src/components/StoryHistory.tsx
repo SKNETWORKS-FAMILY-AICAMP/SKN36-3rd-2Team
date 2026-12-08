@@ -5,6 +5,7 @@ import {
 } from '../api/storyEventApi'
 import { storyEventImageUrl } from '../api/httpApi'
 import styles from './StoryEventOverlay.module.css'
+import StorySceneImage from './StorySceneImage'
 
 interface Props {
   sessionId: string
@@ -24,26 +25,16 @@ function HistoryImage({
   sessionId: string
   eventKey: string
 }) {
-  const [failed, setFailed] = useState(false)
-
   const original = storyEventImageUrl(sessionId, eventKey)
+
   const src = original.replace(
     '/story-events/',
     '/story-events/history/',
   )
 
-  if (failed || original === src) return null
+  if (src === original) return null
 
-  return (
-    <img
-      className={styles.storyImage}
-      src={src}
-      alt=""
-      decoding="async"
-      draggable={false}
-      onError={() => setFailed(true)}
-    />
-  )
+  return <StorySceneImage key={src} src={src} />
 }
 
 export default function StoryHistory({

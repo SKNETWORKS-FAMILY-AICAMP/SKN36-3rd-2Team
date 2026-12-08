@@ -47,3 +47,8 @@ section h2 small { color: var(--paper-400); }
 .reconChips button { padding: 4px 10px; font-size: 13px; color: var(--paper-200); background: transparent; border: 1px solid var(--ash-500); cursor: pointer; }
 .reconChips button:disabled { opacity: .5; cursor: default; }
 .reconChips .chipOn { color: var(--ink-950); background: var(--brass-400); border-color: var(--brass-400); }
+/* 재구성 인정 후 근거 요약 */
+.reconSummary { margin: 8px 0 4px; display: grid; gap: 6px; }
+.reconSummary > div { display: grid; grid-template-columns: 48px 1fr; gap: 8px; align-items: baseline; }
+.reconSummary dt { font-weight: 600; }
+.reconSummary dd { margin: 0; font-size: 13px; line-height: 1.5; }

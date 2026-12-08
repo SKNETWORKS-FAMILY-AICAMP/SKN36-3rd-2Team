@@ -9,6 +9,7 @@ import { storyEventImageUrl } from '../api/httpApi'
 import { useGameStore } from '../store/gameStore'
 import StoryHistory from './StoryHistory'
 import StorySceneImage from './StorySceneImage'
+import TypingText from './TypingText'
 import styles from './StoryEventOverlay.module.css'
 
 interface EventQueue {
@@ -436,7 +437,8 @@ export default function StoryEventOverlay() {
           tabIndex={0}
           key={`${sessionId}:${current.eventKey}:${pageIndex}`}
         >
-          {pages[pageIndex]}
+          {/* STEP 63: 프롤로그·면담과 같은 타이핑(설정 속도 따름), 본문을 누르면 바로 전체 */}
+          <TypingText text={pages[pageIndex]} />
         </div>
 
         {pages.length > 1 && (

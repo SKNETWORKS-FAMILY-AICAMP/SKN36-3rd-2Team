@@ -227,6 +227,13 @@ export function endingImageUrl(
   return `${BASE.replace(/\/+$/, '')}${gamePath(sessionId)}/ending/${kind}`
 }
 
+export function storyEventImageUrl(
+  sessionId: string,
+  eventKey: string,
+): string {
+  return `${BASE.replace(/\/+$/, '')}${gamePath(sessionId)}/story-events/${encodeURIComponent(eventKey)}/image`
+}
+
 export function evidencePhotoUrl(sessionId: string, evidenceId: string, thumbnail = false): string {
   return `${BASE}${gamePath(sessionId)}/evidence/${encodeURIComponent(evidenceId)}/photo${thumbnail ? '?thumbnail=true' : ''}`
 }

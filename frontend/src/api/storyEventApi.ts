@@ -5,6 +5,7 @@ export interface PendingStoryEvent {
   chapter: string
   title: string
   text: string
+  hasImage?: boolean
 }
 
 export interface StoryEventAck {
@@ -30,7 +31,11 @@ function isStoryEvent(value: unknown): value is PendingStoryEvent {
     event.title.length <= 200 &&
     typeof event.text === 'string' &&
     event.text.length > 0 &&
-    event.text.length <= 10000
+    event.text.length <= 10000 &&
+    (
+      event.hasImage === undefined ||
+      typeof event.hasImage === 'boolean'
+    )
   )
 }
 
@@ -43,7 +48,7 @@ export async function getPendingStoryEvents(
 
   if (
     !Array.isArray(response.items) ||
-    response.items.length > 30 ||
+    response.items.length > 100 ||
     !response.items.every(isStoryEvent)
   ) {
     throw new Error('스토리 이벤트 응답 형식이 올바르지 않습니다.')
@@ -74,4 +79,22 @@ export async function acknowledgeStoryEvent(
   }
 
   return response
+}
+
+export async function getStoryHistory(
+  sessionId: string,
+): Promise<PendingStoryEvent[]> {
+  const response = await request<{ items: unknown }>(
+    `/games/${encodeURIComponent(sessionId)}/story-events/history`,
+  )
+
+  if (
+    !Array.isArray(response.items) ||
+    response.items.length > 100 ||
+    !response.items.every(isStoryEvent)
+  ) {
+    throw new Error('사건 기록 응답 형식이 올바르지 않습니다.')
+  }
+
+  return response.items
 }

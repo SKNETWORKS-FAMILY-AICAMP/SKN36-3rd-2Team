@@ -22,6 +22,7 @@ class StoryEventBinding:
     event_key: str
     chapter: str
     payload_sha256: str | None = None
+    image_sha256: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_story_id, str) or not STORY_PATTERN.fullmatch(
@@ -130,6 +131,29 @@ def select_approved_queued_story_event(
     if (
         approved_event.event_key != binding.event_key
         or approved_event.chapter != binding.chapter
+    ):
+        return None
+
+    from crimescene.api.story_event_conditions import (
+        MICRO_STORY_EVIDENCE,
+        PROTECTED_MICRO_EVIDENCE,
+    )
+
+    micro_evidence = MICRO_STORY_EVIDENCE.get(binding.source_story_id)
+
+    if micro_evidence is not None:
+        if (
+            state.content_version != "case001_1120"
+            or micro_evidence in PROTECTED_MICRO_EVIDENCE
+            or set(approved_event.required_evidence_ids) != {micro_evidence}
+        ):
+            return None
+
+    # Prevent content changes outside the approved release.
+    if (
+        binding.payload_sha256 is not None
+        and binding.payload_sha256
+            != story_event_payload_sha256(approved_event)
     ):
         return None
 

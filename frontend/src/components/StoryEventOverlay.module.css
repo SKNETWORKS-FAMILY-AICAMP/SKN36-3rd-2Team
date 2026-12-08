@@ -59,6 +59,17 @@
   background: var(--brass-500);
 }
 
+.storyImage {
+  display: block;
+  width: 100%;
+  max-height: 34vh;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  margin-bottom: 24px;
+  background: var(--ink-950);
+  border: 1px solid var(--ink-600);
+}
+
 .storyText {
   max-height: 38vh;
   overflow-y: auto;
@@ -206,3 +217,97 @@
 @keyframes storyReveal { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes storyPageReveal { from { opacity: .35; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .dialog, .storyText { animation: none; } }
+
+.archiveDialog {
+  box-sizing: border-box;
+  width: min(760px, calc(100vw - 32px));
+  max-height: 85dvh;
+  overflow-y: auto;
+  padding: 28px;
+  color: #e8dfce;
+  background: #1c2025;
+  border: 1px solid #8b7555;
+  border-radius: 8px;
+  box-shadow: 0 20px 80px #000a;
+}
+
+.archiveDialog::backdrop {
+  background: rgba(8, 11, 15, 0.82);
+  backdrop-filter: blur(4px);
+}
+
+.archiveHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 16px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid #65543c;
+}
+
+.archiveHeader h2 {
+  margin: 8px 0 0;
+  font-size: 22px;
+}
+
+.archiveList {
+  display: grid;
+  gap: 18px;
+}
+
+.archiveChapter {
+  color: #c6a77b;
+  margin: 8px 0;
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+
+.archiveItem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding: 16px;
+  text-align: left;
+  color: #e8dfce;
+  background: #292d32;
+  border: 1px solid #524a3c;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.archiveItem:hover,
+.archiveItem:focus-visible {
+  border-color: #c6a77b;
+  background: #34342f;
+}
+
+.archiveItem small {
+  color: #a9a094;
+  flex-shrink: 0;
+}
+
+.archiveText {
+  margin: 20px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.9;
+  font-size: 15px;
+}
+
+@media (max-width: 600px) {
+  .archiveDialog {
+    padding: 18px;
+  }
+
+  .archiveHeader h2 {
+    font-size: 18px;
+  }
+
+  .archiveItem {
+    padding: 12px;
+  }
+}

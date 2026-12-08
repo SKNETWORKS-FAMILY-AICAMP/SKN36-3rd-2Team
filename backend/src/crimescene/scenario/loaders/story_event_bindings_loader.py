@@ -30,7 +30,7 @@ def load_story_event_bindings(
     if not isinstance(rows, list):
         raise TypeError("이벤트 바인딩은 목록이어야 합니다.")
 
-    if len(rows) > 30:
+    if len(rows) > 100:
         raise ValueError("이벤트 바인딩 수가 너무 많습니다.")
 
     bindings: dict[str, StoryEventBinding] = {}

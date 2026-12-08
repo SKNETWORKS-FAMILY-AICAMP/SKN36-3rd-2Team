@@ -11,6 +11,7 @@ import { useGameStore } from '../store/gameStore'
 import StoryHistory from './StoryHistory'
 import StorySceneImage from './StorySceneImage'
 import TypingText from './TypingText'
+import { Archive } from 'lucide-react'
 import styles from './StoryEventOverlay.module.css'
 
 interface EventQueue {
@@ -370,6 +371,33 @@ export default function StoryEventOverlay() {
 
   if (!current) {
 
+
+    // 오른쪽 「수사 도구」 칸 안이면 좁은 칸에 맞게 아이콘·짧은 이름으로
+    const inRail = !!slot?.closest('nav')
+    if (inRail && slot && document.body.contains(slot)) {
+      return createPortal(
+        <>
+          {sessionId && (
+            <StoryHistory
+              key={sessionId}
+              sessionId={sessionId}
+              revision={revision}
+              label={<><Archive size={19} aria-hidden="true" /><span>기록</span>{deferredCount > 0 && <small>미확인 {deferredCount}</small>}</>}
+            />
+          )}
+          {error ? (
+            <button type="button" disabled={busy} onClick={() => void retryPending()} title={error}>
+              <span>{busy ? '확인 중' : '다시 확인'}</span>
+            </button>
+          ) : deferredCount > 0 ? (
+            <button type="button" disabled={busy} onClick={reopenDeferred} title={`미확인 사건 기록 ${deferredCount}개`}>
+              <span>미확인 보기</span><small>{deferredCount}개</small>
+            </button>
+          ) : null}
+        </>,
+        slot,
+      )
+    }
 
     const noticeBody = (
       <>

@@ -356,3 +356,11 @@
     padding: 12px;
   }
 }
+
+/* STEP 64: 보관함 미리보기·미확인 구분·긴 본문 스크롤 */
+.archiveThumb { flex-shrink: 0; width: 96px; aspect-ratio: 16 / 9; object-fit: cover; border: 1px solid #524a3c; border-radius: 2px; background: #111; }
+.archiveItemTitle { flex: 1; min-width: 0; }
+.archiveUnread { border-color: #c6a77b; }
+.archiveUnread small { color: #e3c38f; }
+.archiveText { max-height: 50dvh; overflow-y: auto; padding-right: 6px; }
+@media (max-width: 600px) { .archiveThumb { width: 72px; } }

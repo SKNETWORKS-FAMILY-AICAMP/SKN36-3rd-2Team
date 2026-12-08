@@ -1,5 +1,6 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import {
+  getPendingStoryEvents,
   getStoryHistory,
   type PendingStoryEvent,
 } from '../api/storyEventApi'
@@ -12,10 +13,26 @@ interface Props {
   revision?: number
 }
 
+// STEP 64: 보관함 항목. unread = 서버가 준 미확인(pending) 기록
+type ArchiveItem = PendingStoryEvent & { unread?: boolean }
+
 interface HistorySnapshot {
   sessionId: string
   revision?: number
-  items: PendingStoryEvent[]
+  items: ArchiveItem[]
+}
+
+/** 목록 미리보기 이미지(작게, 화면에 보일 때만 불러온다). 실패하면 숨긴다 */
+function Thumb({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return null
+  return <img className={styles.archiveThumb} src={src} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
+}
+
+const historyImageSrc = (sessionId: string, eventKey: string) => {
+  const original = storyEventImageUrl(sessionId, eventKey)
+  const src = original.replace('/story-events/', '/story-events/history/')
+  return src === original ? null : src
 }
 
 function HistoryImage({
@@ -25,15 +42,8 @@ function HistoryImage({
   sessionId: string
   eventKey: string
 }) {
-  const original = storyEventImageUrl(sessionId, eventKey)
-
-  const src = original.replace(
-    '/story-events/',
-    '/story-events/history/',
-  )
-
-  if (src === original) return null
-
+  const src = historyImageSrc(sessionId, eventKey)
+  if (!src) return null
   return <StorySceneImage key={src} src={src} />
 }
 
@@ -90,14 +100,22 @@ export default function StoryHistory({
     setSnapshot(null)
     setError(null)
 
-    getStoryHistory(sessionId)
-      .then((result) => {
+    // 열람 완료(history)와 미확인(pending)을 함께 보여 준다. 미확인 조회가 실패해도 열람 기록은 보인다
+    Promise.all([
+      getStoryHistory(sessionId),
+      getPendingStoryEvents(sessionId).catch(() => [] as PendingStoryEvent[]),
+    ])
+      .then(([read, pending]) => {
         if (cancelled) return
 
+        const readKeys = new Set(read.map((item) => item.eventKey))
         setSnapshot({
           sessionId,
           revision,
-          items: result,
+          items: [
+            ...read,
+            ...pending.filter((item) => !readKeys.has(item.eventKey)).map((item) => ({ ...item, unread: true })),
+          ],
         })
       })
       .catch(() => {
@@ -189,14 +207,27 @@ export default function StoryHistory({
               </button>
 
               <p className={styles.kicker}>
-                {selected.chapter} · 열람 완료
+                {selected.chapter} · {selected.unread ? '미확인' : '열람 완료'}
               </p>
 
               <h3 className={styles.title}>
                 {selected.title}
               </h3>
 
-              {selected.hasImage === true && (
+              {selected.unread && (
+                <p className={styles.hint}>
+                  아직 확인 처리되지 않은 기록입니다. 스토리 창에서 「확인하고 계속」을 눌러야 열람 완료가 됩니다.
+                </p>
+              )}
+
+              {selected.hasImage === true && selected.unread && (
+                <StorySceneImage
+                  key={`${sessionId}:${selected.eventKey}:pending`}
+                  src={storyEventImageUrl(sessionId, selected.eventKey)}
+                />
+              )}
+
+              {selected.hasImage === true && !selected.unread && (
                 <HistoryImage
                   key={`${sessionId}:${selected.eventKey}`}
                   sessionId={sessionId}
@@ -213,13 +244,14 @@ export default function StoryHistory({
           ) : (
             <div className={styles.archiveList}>
               <p className={styles.hint}>
-                열람 완료 기록 {items.length}개
+                열람 완료 기록 {items.filter((item) => !item.unread).length}개
+                {items.some((item) => item.unread) && ` · 미확인 ${items.filter((item) => item.unread).length}개`}
               </p>
 
               {chapters.map((chapter) => (
                 <section key={chapter}>
                   <h3 className={styles.archiveChapter}>
-                    {chapter}
+                    {chapter} · 열람 {items.filter((item) => item.chapter === chapter && !item.unread).length} / {items.filter((item) => item.chapter === chapter).length}
                   </h3>
 
                   {items
@@ -228,11 +260,15 @@ export default function StoryHistory({
                       <button
                         type="button"
                         key={item.eventKey}
-                        className={styles.archiveItem}
+                        className={`${styles.archiveItem} ${item.unread ? styles.archiveUnread : ''}`}
                         onClick={() => setSelectedKey(item.eventKey)}
                       >
-                        <span>{item.title}</span>
-                        <small>열람 완료</small>
+                        {item.hasImage === true && (() => {
+                          const src = item.unread ? storyEventImageUrl(sessionId, item.eventKey) : historyImageSrc(sessionId, item.eventKey)
+                          return src ? <Thumb src={src} /> : null
+                        })()}
+                        <span className={styles.archiveItemTitle}>{item.title}</span>
+                        <small>{item.unread ? '미확인' : '열람 완료'}</small>
                       </button>
                     ))}
                 </section>

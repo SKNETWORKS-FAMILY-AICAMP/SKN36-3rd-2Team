@@ -272,3 +272,54 @@ def test_relationship_retry_uses_llm_and_reports_actual_path(
     assert state.model_dump() == before
 
     assert len(store.get_history(state, "C08")) == 1
+
+
+
+def test_c08_invented_relationship_rejected(
+    relation_plan,
+    generative_environment,
+    caplog,
+):
+    state, plan, responses, response, _ = relation_plan
+
+    _, store, prepare, generator, verifier, _ = (
+        generative_environment
+    )
+
+    store.select_npc(state, "C08")
+
+    prepare.return_value = NPCChatRAGResult(
+        "C08", (), plan,
+    )
+
+    generator.side_effect = [
+        proposal(
+            response,
+            "신기범과 공동창업했습니다.",
+        ),
+        proposal(response, response.text),
+    ]
+
+    verifier.return_value = (
+        '{"segments":["SUPPORTED"],"overall":"PASS"}'
+    )
+
+    turn = runtime.run_npc_chat(
+        QUESTION,
+        state=state,
+        session_store=store,
+        resources=SimpleNamespace(
+            approved_responses=responses,
+        ),
+    )
+
+    assert turn.reply.grounded
+    assert turn.display_text == response.text
+    assert "공동창업" not in turn.display_text
+    assert generator.call_count == 2
+    assert verifier.call_count == 1
+
+    assert (
+        "NPC_GENERATIVE_PATH path=GENERATED_RETRY"
+        in caplog.text
+    )

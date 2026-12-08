@@ -90,16 +90,55 @@ def approve_contact_route(
     evidence_ids,
     approval_check,
 ):
-    if (
-        not is_contact_pair(character_id, evidence_ids)
-        or not meets_contact_requirements(state)
-        or not callable(approval_check)
-    ):
+    import logging
+
+    logger = logging.getLogger(__name__)
+
+    if not is_contact_pair(character_id, evidence_ids):
+        return False
+
+    if not meets_contact_requirements(state):
+        acquired = {
+            eid
+            for eid, evidence in state.evidence.items()
+            if evidence.stage in {"found", "resolved"}
+        }
+
+        logger.warning(
+            "E30_CONTACT_DENIED "
+            "phase=%s chapter=%s chapter_unlocked=%s "
+            "npc_unlocked=%s missing_evidence=%s "
+            "inference_verified=%s already_acquired=%s",
+            state.phase,
+            state.current_chapter,
+            "CH04" in state.unlocked_chapters,
+            CONTACT_NPC in state.unlocked_characters,
+            sorted(REQUIRED_EVIDENCE - acquired),
+            REQUIRED_INFERENCE in state.flags,
+            "E30" in acquired,
+        )
+        return False
+
+    if not callable(approval_check):
+        logger.warning(
+            "E30_CONTACT_DENIED reason=APPROVAL_NOT_CONFIGURED"
+        )
         return False
 
     try:
-        return approval_check(state) is True
-    except Exception:
+        approved = approval_check(state) is True
+
+        logger.warning(
+            "E30_CONTACT_APPROVAL approved=%s",
+            approved,
+        )
+        return approved
+
+    except Exception as exc:
+        logger.warning(
+            "E30_CONTACT_DENIED reason=APPROVAL_ERROR type=%s",
+            type(exc).__name__,
+        )
         return False
 
 

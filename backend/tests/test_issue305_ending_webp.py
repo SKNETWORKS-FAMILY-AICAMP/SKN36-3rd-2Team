@@ -47,6 +47,14 @@ def make_state(code=None):
 
 @pytest.fixture
 def image_dir(tmp_path, monkeypatch):
+    from crimescene.api import ending_image_service
+
+    monkeypatch.setattr(
+        ending_image_service,
+        "get_packaged_ending_directory",
+        lambda: tmp_path / "packaged",
+    )
+
     monkeypatch.setenv(
         "CRIMESCENE_ENDING_IMAGE_DIR",
         str(tmp_path),
@@ -210,3 +218,44 @@ def test_ending_http_session_isolation(image_dir, tmp_path):
         assert owner.get(f"{base}/scene").status_code == 404
 
         assert repository.load_state(session_id) == finished
+
+
+def test_packaged_full_card_fallback(image_dir):
+    (image_dir / "card_full.webp").unlink()
+
+    packaged = image_dir / "packaged"
+    packaged.mkdir()
+
+    card = packaged / "card_full.webp"
+    card.write_bytes(b"test-image")
+
+    assert resolve_ending_webp(
+        make_state("FULL"), "card"
+    ) == card
+
+
+def test_packaged_deep_card_fallback(image_dir):
+    (image_dir / "card_deep.webp").unlink()
+
+    packaged = image_dir / "packaged"
+    packaged.mkdir()
+
+    card = packaged / "card_deep.webp"
+    card.write_bytes(b"test-image")
+
+    assert resolve_ending_webp(
+        make_state("DEEP"), "card"
+    ) == card
+
+
+def test_invalid_configured_card_never_bypassed(image_dir):
+    (image_dir / "card_full.webp").write_bytes(b"")
+
+    packaged = image_dir / "packaged"
+    packaged.mkdir()
+    (packaged / "card_full.webp").write_bytes(b"valid")
+
+    with pytest.raises(HTTPException) as exc:
+        resolve_ending_webp(make_state("FULL"), "card")
+
+    assert exc.value.status_code == 404

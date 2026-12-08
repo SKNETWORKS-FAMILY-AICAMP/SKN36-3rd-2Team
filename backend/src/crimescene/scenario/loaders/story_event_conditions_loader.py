@@ -34,7 +34,7 @@ def load_story_event_conditions(
     if not isinstance(rows, list):
         raise TypeError("이벤트 조건은 목록이어야 합니다.")
 
-    if len(rows) > 30:
+    if len(rows) > 100:
         raise ValueError("이벤트 조건 수가 너무 많습니다.")
 
     required_fields = {

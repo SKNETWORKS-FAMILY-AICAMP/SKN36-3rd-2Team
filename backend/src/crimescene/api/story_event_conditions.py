@@ -19,6 +19,13 @@ FLAG_RE = re.compile(r"[A-Z][A-Z0-9_]{2,79}")
 
 ACQUIRED_STAGES = frozenset({"found", "resolved"})
 
+MICRO_STORY_EVIDENCE = {
+    f"STORY_{100 + number:03d}": f"E{number:02d}"
+    for number in range(1, 31)
+}
+
+PROTECTED_MICRO_EVIDENCE = frozenset({"E26", "E30"})
+
 
 @dataclass(frozen=True)
 class StoryEventConditions:
@@ -61,7 +68,20 @@ class StoryEventConditions:
 
         # Current CASE-001 story candidates require an explicit
         # server-verified action, not evidence possession alone.
-        if not self.required_flags:
+        micro_evidence = MICRO_STORY_EVIDENCE.get(self.story_id)
+
+        if micro_evidence is not None:
+            if micro_evidence in PROTECTED_MICRO_EVIDENCE:
+                raise ValueError("Protected evidence requires a separate gate")
+
+            if (
+                self.all_evidence != frozenset({micro_evidence})
+                or self.any_evidence
+                or self.required_flags
+            ):
+                raise ValueError("Invalid micro story evidence contract")
+
+        elif not self.required_flags:
             raise ValueError("A verified server action is required")
 
 
@@ -84,6 +104,12 @@ def matches_story_event_prerequisites(
             })
         ):
             return False
+
+    if (
+        conditions.story_id in MICRO_STORY_EVIDENCE
+        and state.content_version != "case001_1120"
+    ):
+        return False
 
     if state.case_id != "CASE-001":
         return False

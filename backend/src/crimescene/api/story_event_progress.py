@@ -1,5 +1,7 @@
 """Issue #147 - 게임 진행 기반 Story Event 큐 구성."""
 
+import logging
+
 from collections.abc import Callable, Mapping
 
 from crimescene.api.django_content_client import (
@@ -8,6 +10,7 @@ from crimescene.api.django_content_client import (
     ContentServiceNotFoundError,
 )
 from crimescene.api.story_event_conditions import (
+    MICRO_STORY_EVIDENCE,
     StoryEventConditions,
     matches_story_event_prerequisites,
 )
@@ -42,7 +45,7 @@ def stage_story_events(
     if not callable(fetch_approved_event):
         raise TypeError("승인 이벤트 조회 함수가 필요합니다.")
 
-    if len(bindings) > 30 or len(conditions) > 30:
+    if len(bindings) > 100 or len(conditions) > 100:
         raise ValueError("이벤트 설정 수가 너무 많습니다.")
 
     source_ids: set[str] = set()
@@ -105,6 +108,17 @@ def stage_story_events(
                 ) from None
 
             # 미승인 또는 미게시 콘텐츠는 큐에 추가하지 않습니다.
+            continue
+
+        except ContentServiceError:
+            # Optional narratives must not block evidence acquisition.
+            if source_id not in MICRO_STORY_EVIDENCE:
+                raise
+
+            logging.getLogger(__name__).warning(
+                "MICRO_STORY_APPROVAL_UNAVAILABLE story_id=%s",
+                source_id,
+            )
             continue
 
         # 기존 객체를 변경하지 않고 검증용 후보를 생성합니다.

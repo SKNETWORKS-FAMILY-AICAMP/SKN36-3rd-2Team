@@ -5,7 +5,9 @@ import {
   getPendingStoryEvents,
   type PendingStoryEvent,
 } from '../api/storyEventApi'
+import { storyEventImageUrl } from '../api/httpApi'
 import { useGameStore } from '../store/gameStore'
+import StoryHistory from './StoryHistory'
 import styles from './StoryEventOverlay.module.css'
 
 interface EventQueue {
@@ -48,6 +50,23 @@ interface ReadingPosition {
   sessionId: string
   eventKey: string
   index: number
+}
+
+function StorySceneImage({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false)
+
+  if (failed) return null
+
+  return (
+    <img
+      className={styles.storyImage}
+      src={src}
+      alt=""
+      decoding="async"
+      draggable={false}
+      onError={() => setFailed(true)}
+    />
+  )
 }
 
 export default function StoryEventOverlay() {
@@ -339,7 +358,7 @@ export default function StoryEventOverlay() {
   if (!enabled) return null
 
   if (!current) {
-    if (!error && deferredCount === 0) return null
+
 
     return (
       <div className={styles.notice}>
@@ -350,13 +369,21 @@ export default function StoryEventOverlay() {
               {busy ? '확인 중…' : '다시 확인'}
             </button>
           </>
-        ) : (
+        ) : deferredCount > 0 ? (
           <>
             <span role="status">미확인 사건 기록 {deferredCount}개</span>
             <button type="button" disabled={busy} onClick={reopenDeferred}>
               기록 다시 보기
             </button>
           </>
+        ) : null}
+
+        {sessionId && (
+          <StoryHistory
+            key={sessionId}
+            sessionId={sessionId}
+            revision={revision}
+          />
         )}
       </div>
     )
@@ -434,6 +461,13 @@ export default function StoryEventOverlay() {
         </h2>
 
         <div className={styles.rule} />
+
+        {sessionId && current.hasImage === true && (
+          <StorySceneImage
+            key={`${sessionId}:${current.eventKey}`}
+            src={storyEventImageUrl(sessionId, current.eventKey)}
+          />
+        )}
 
         <div
           id="story-event-text"

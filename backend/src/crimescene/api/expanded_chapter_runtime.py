@@ -20,6 +20,7 @@ RELEASE_MANIFEST_CHECKSUMS = MappingProxyType({
     RELEASE: MANIFEST_SHA256,
     "v0.20.0": "000557b8afaf1e2bc77d1713a444d00beb1faa773d198383aa4b0f2848e64ff1",
     "v0.21.0": "f93e2da4518cfc428a1ca89ab135dcec9c2f4fea0553684eb83ca8dc40df8573",
+    "v0.22.0": "9a78e6720b754c673e70d147362c079b644c4d2053a6a498b6aa62b3a80c66b2",
     "v0.19.0": (
         "d21ce2b47e98d4fcaeff5579ca8461f"
         "ccec5500b427e667cff5c83533fbed94e"
@@ -136,8 +137,8 @@ def configure_expanded_chapters(
 
 
 def resolve_component_release_version(manifest, release_version):
-    """Inherit unchanged approved components for the exact v0.21.0 release."""
-    if release_version != "v0.21.0":
+    """Inherit unchanged components only for verified releases."""
+    if release_version not in {"v0.21.0", "v0.22.0"}:
         return release_version
 
     digest = hashlib.sha256(
@@ -149,8 +150,28 @@ def resolve_component_release_version(manifest, release_version):
         ).encode("utf-8")
     ).hexdigest()
 
-    if digest != RELEASE_MANIFEST_CHECKSUMS["v0.21.0"]:
+    if digest != RELEASE_MANIFEST_CHECKSUMS[release_version]:
         raise PermissionError("Unapproved inherited component manifest")
+
+    if release_version == "v0.22.0":
+        # Only the optional story contract may differ from v0.21.0.
+        parent = dict(manifest)
+        stories = parent.pop("approved_story_events", None)
+
+        if not isinstance(stories, dict) or not stories:
+            raise PermissionError("Story event contract unavailable")
+
+        parent_digest = hashlib.sha256(
+            json.dumps(
+                parent,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+
+        if parent_digest != RELEASE_MANIFEST_CHECKSUMS["v0.21.0"]:
+            raise PermissionError("Inherited release contract changed")
 
     for key in ("approved_fund_gap_puzzle", "approved_truth"):
         approval = manifest.get(key)

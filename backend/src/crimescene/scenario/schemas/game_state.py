@@ -107,13 +107,13 @@ class GameState(BaseModel):
     # Server-owned event queue. Defaults preserve legacy SQLite saves.
     queued_story_events: list[str] = Field(
         default_factory=list,
-        max_length=30,
+        max_length=100,
     )
 
     # Events acknowledged after successful client-side display.
     acknowledged_story_events: list[str] = Field(
         default_factory=list,
-        max_length=30,
+        max_length=100,
     )
 
     @field_validator("acknowledged_story_events")

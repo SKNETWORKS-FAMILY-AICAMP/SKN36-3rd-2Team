@@ -28,12 +28,14 @@ class FakeApprovedContentClient:
         )
 
 
-def make_environment(tmp_path):
+def make_environment(tmp_path, *, content_version="case001_v7_1"):
     repository = SQLiteCase001Repository(tmp_path / "story_event_http.db")
     app = create_app(
         repository,
         session_secret="test-session-secret-" + "x" * 40,
     )
+
+    app.state.content_version = content_version
 
     client = TestClient(app)
     created = client.post("/api/games")
@@ -388,3 +390,148 @@ def test_previous_chapter_event_is_hidden(tmp_path):
 
     assert saved.queued_story_events == ["STORY_020"]
     assert saved.acknowledged_story_events == []
+
+
+@pytest.fixture
+def story_image_environment(tmp_path, monkeypatch):
+    client, app, repository, session_id, _ = make_environment(
+        tmp_path,
+        content_version="case001_1120",
+    )
+
+    event_key = "EVT-CH01-119"
+
+    state = repository.load_state(session_id)
+
+    updated = GameState.model_validate({
+        **state.model_dump(mode="python"),
+        "queued_story_events": ["STORY_119"],
+        "revision": state.revision + 1,
+    })
+
+    repository.commit_state(
+        expected_state=state,
+        updated_state=updated,
+    )
+
+    app.state.story_event_bindings = {
+        event_key: StoryEventBinding(
+            source_story_id="STORY_119",
+            event_key=event_key,
+            chapter="CH01",
+        )
+    }
+
+    class ApprovedImageClient:
+        def get_approved_story_event(self, case_id, key):
+            return ApprovedStoryEvent(
+                event_key=key,
+                chapter="CH01",
+                trigger_type="EVIDENCE_COLLECTED",
+                required_evidence_ids=["E19"],
+                title="Test story",
+                text="Approved story text",
+            )
+
+    app.state.django_content_client = ApprovedImageClient()
+
+    directory = tmp_path / "story_images"
+    directory.mkdir()
+
+    # Transport fixture, not a production WebP asset.
+    image = directory / f"{event_key}.webp"
+    image.write_bytes(b"TEST_STORY_IMAGE")
+
+    monkeypatch.setenv(
+        "CRIMESCENE_STORY_IMAGE_DIR",
+        str(directory),
+    )
+
+    path = f"/api/games/{session_id}/story-events/{event_key}"
+
+    return client, app, repository, session_id, path, image
+
+
+def test_story_image_authorized(story_image_environment):
+    client, _, _, _, path, image = story_image_environment
+
+    response = client.get(path + "/image")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/webp"
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.content == image.read_bytes()
+    assert client.get(path).json()["hasImage"] is True
+
+
+def test_story_image_other_owner_denied(story_image_environment):
+    _, app, _, _, path, _ = story_image_environment
+
+    outsider = TestClient(app)
+
+    assert outsider.get(path + "/image").status_code == 404
+
+
+def test_story_image_missing_fallback(story_image_environment):
+    client, _, _, _, path, image = story_image_environment
+
+    image.unlink()
+
+    assert client.get(path + "/image").status_code == 404
+
+    response = client.get(path)
+
+    assert response.status_code == 200
+    assert "hasImage" not in response.json()
+
+
+def test_story_image_unqueued_denied(story_image_environment):
+    client, _, repository, session_id, path, _ = (
+        story_image_environment
+    )
+
+    state = repository.load_state(session_id)
+
+    updated = GameState.model_validate({
+        **state.model_dump(mode="python"),
+        "queued_story_events": [],
+        "revision": state.revision + 1,
+    })
+
+    repository.commit_state(
+        expected_state=state,
+        updated_state=updated,
+    )
+
+    assert client.get(path + "/image").status_code == 404
+
+
+def test_story_image_after_ack_denied(story_image_environment):
+    client, _, _, _, path, _ = story_image_environment
+
+    assert client.post(path + "/ack").status_code == 200
+    assert client.get(path + "/image").status_code == 404
+
+
+def test_story_image_revoked_approval_denied(
+    story_image_environment,
+):
+    client, app, _, _, path, _ = story_image_environment
+
+    class RevokedClient:
+        def get_approved_story_event(self, case_id, event_key):
+            raise ContentServiceNotFoundError("Not approved")
+
+    app.state.django_content_client = RevokedClient()
+
+    assert client.get(path + "/image").status_code == 404
+
+
+def test_story_image_oversized_denied(story_image_environment):
+    client, _, _, _, path, image = story_image_environment
+
+    with image.open("wb") as f:
+        f.truncate(10 * 1024**2 + 1)
+
+    assert client.get(path + "/image").status_code == 404

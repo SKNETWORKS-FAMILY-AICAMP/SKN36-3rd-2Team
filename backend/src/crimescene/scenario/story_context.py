@@ -155,7 +155,7 @@ class StoryContextService:
             expected_revision=expected_revision,
         )
 
-        if not isinstance(bindings, Mapping) or len(bindings) > 30:
+        if not isinstance(bindings, Mapping) or len(bindings) > 100:
             raise ValueError("잘못된 스토리 이벤트 바인딩입니다.")
 
         if not callable(fetch_approved_event):

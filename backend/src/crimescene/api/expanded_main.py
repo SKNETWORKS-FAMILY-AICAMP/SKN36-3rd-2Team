@@ -32,6 +32,9 @@ from crimescene.api.expanded_release_runtime import (
     BASE_URL,
     load_expanded_release_resources,
 )
+from crimescene.api.expanded_story_runtime import (
+    configure_optional_story_events,
+)
 from crimescene.api.expanded_puzzle_runtime import (
     configure_expanded_puzzle,
 )
@@ -219,6 +222,12 @@ async def _load_expanded_lifespan(
                 app=app,
                 manifest=manifest,
                 source_dir=SOURCE_DIR,
+            )
+
+            configure_optional_story_events(
+                app=app,
+                manifest=manifest,
+                release_root=RELEASE_ROOT,
             )
 
             configure_expanded_chapters(

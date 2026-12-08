@@ -182,6 +182,17 @@ export async function request<T>(
   }
 
   if (!response.ok) {
+    // 요청 과다(429): 서버 원문 대신 안내 문구로 통일
+    if (response.status === 429) {
+      const sec = Number(response.headers.get('Retry-After'))
+      throw new ApiHttpError(
+        Number.isFinite(sec) && sec > 0
+          ? `요청이 너무 잦습니다. ${Math.ceil(sec)}초 뒤에 다시 시도해 주세요.`
+          : '요청이 너무 잦습니다. 잠시 뒤에 다시 시도해 주세요.',
+        429,
+      )
+    }
+
     let message = ''
 
     try {

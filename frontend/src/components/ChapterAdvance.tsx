@@ -3,6 +3,7 @@ import { api } from '../api/client'
 import { ApiHttpError } from '../api/httpApi'
 import { isExpandedSession } from '../api/types'
 import { useGameStore } from '../store/gameStore'
+import TypingText from './TypingText'
 import styles from './ChapterAdvance.module.css'
 
 const BRANCH = ['CH02', 'CH03']
@@ -10,6 +11,28 @@ const DESC: Record<string, string> = {
   CH02: '2016년 기록 조사',
   CH03: '2026년 사건 밤 조사',
   CH04: '최종 추리',
+}
+// 챕터 도입 글. 프롤로그에서 공개된 수준만 쓴다(진상·인물·증거 ID 금지)
+const INTRO: Record<string, string[]> = {
+  CH01: ['2026년 가을 밤, 세린국제학교 구 본관.', '동창회가 열린 건물에서 한 사람이 숨진 채 발견됐다. 현장과 사람들의 말을 먼저 확인한다.'],
+  CH02: ['10년 전, 같은 학교에서 한 학생의 이름이 기록에서 사라졌다.', '오래된 문서와 그때의 사람들을 다시 찾아본다.'],
+  CH03: ['다시 사건이 있던 밤으로 돌아간다.', '누가 어디에 있었는지, 서로의 말을 기록과 맞춰 본다.'],
+  CH04: ['흩어져 있던 기록이 한곳으로 모이고 있다.', '이제 남은 것은 그날 밤을 하나의 이야기로 세우는 일이다.'],
+}
+// 챕터 도입 이미지. 챕터 이름 수준의 공개 장소만 쓴다(증거·인물 암시 금지).
+// 전용 이미지가 오면 assets/chapter/chNN.webp로 바꾼다. 지금은 기존 배경(임시)
+const INTRO_IMAGE: Record<string, string> = {
+  CH01: 'assets/backgrounds/bg_lobby_optimized.webp',
+  CH02: 'assets/backgrounds/bg_albumroom.webp',
+  CH03: 'assets/backgrounds/bg_corridor.webp',
+  CH04: 'assets/backgrounds/bg_meeting.webp',
+}
+const introKey = (sessionId: string, code: string) => `serin-chapter-intro-v1:${sessionId}:${code}`
+function introSeen(sessionId: string, code: string) {
+  try { return localStorage.getItem(introKey(sessionId, code)) === 'done' } catch { return false }
+}
+function markIntroSeen(sessionId: string, code: string) {
+  try { localStorage.setItem(introKey(sessionId, code), 'done') } catch { /* 저장소 사용 불가 */ }
 }
 
 /** 서버 next_chapter_choices와 같은 규칙으로 버튼 후보만 만든다. 이동 가능 여부는 서버가 최종 판단한다 */
@@ -39,6 +62,10 @@ export default function ChapterAdvance() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [titles, setTitles] = useState<Record<string, string>>({})
+  // 서버 전환이 성공한 챕터의 도입 화면(없으면 null)
+  const [intro, setIntro] = useState<string | null>(null)
+  // 못 불러온 도입 이미지(실패해도 글과 버튼은 그대로)
+  const [introImgFailed, setIntroImgFailed] = useState<string | null>(null)
   const sessionId = session?.sessionId
   const wrapRef = useRef<HTMLDivElement>(null)
 
@@ -59,10 +86,29 @@ export default function ChapterAdvance() {
     if (!sessionId) return
     api.getChapterTitles(sessionId).then(setTitles, () => setTitles({}))
   }, [sessionId])
+  useEffect(() => {
+    if (!intro) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIntro(null) }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [intro])
+
+  const introView = intro && sessionId ? (
+    <div className={styles.introBackdrop} role="dialog" aria-modal="true" aria-labelledby="chapter-intro-title">
+      <div className={styles.intro}>
+        {INTRO_IMAGE[intro] && introImgFailed !== intro && (
+          <img className={styles.introImage} src={`${import.meta.env.BASE_URL}${INTRO_IMAGE[intro]}`} alt="" draggable={false} onError={() => setIntroImgFailed(intro)} />
+        )}
+        <p className={styles.introCode}>{intro}</p>
+        <h2 id="chapter-intro-title" className="serif">{titles[intro] && titles[intro] !== intro ? titles[intro] : DESC[intro] ?? intro}</h2>
+        {(INTRO[intro] ?? []).map((line) => <p key={line} className={styles.introLine}><TypingText text={line} /></p>)}
+        <button type="button" className="btn btn--primary" autoFocus onClick={() => setIntro(null)}>조사 시작</button>
+      </div>
+    </div>
+  ) : null
 
   const options = chapterOptions(session?.currentChapter, session?.unlockedChapters ?? [])
-  if (!session || session.phase !== 'INVESTIGATION' || !isExpandedSession(session) || !options.length) return null
-
+  if (!session || session.phase !== 'INVESTIGATION' || !isExpandedSession(session) || !options.length) return introView
   const go = async (target: string) => {
     if (busy || session.revision === undefined) return
     setBusy(true)
@@ -73,6 +119,11 @@ export default function ChapterAdvance() {
       await refresh()
       await handleEvents(events)
       setOpen(false)
+      // 서버 전환 성공 뒤에만, 이 판에서 처음 들어온 챕터면 도입 화면
+      if (INTRO[target] && !introSeen(session.sessionId, target)) {
+        markIntroSeen(session.sessionId, target)
+        setIntro(target)
+      }
     } catch (error: unknown) {
       const stale = error instanceof ApiHttpError && error.message.includes('게임 상태가 변경')
       if (stale) await refresh().catch(() => undefined)
@@ -98,6 +149,7 @@ export default function ChapterAdvance() {
           {message && <p role="status">{message}</p>}
         </div>
       )}
+      {introView}
     </div>
   )
 }

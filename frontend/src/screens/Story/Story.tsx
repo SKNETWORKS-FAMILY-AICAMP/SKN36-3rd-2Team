@@ -415,7 +415,7 @@ export default function Story() {
         <AnimatePresence mode="wait">
           <motion.section
             key={intro ? `story-${beat}` : 'complete'}
-            className={styles.box}
+            className={`${styles.box} ${styles.cinematicBox}`}
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
@@ -425,6 +425,7 @@ export default function Story() {
           >
             {intro ? (
               <VisualNovelDialogue
+                cinematic
                 key={`opening-novel-${beat}`}
                 chapter={OPENING[beat].chapter}
                 lines={OPENING[beat].lines}

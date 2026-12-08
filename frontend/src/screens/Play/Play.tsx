@@ -1,5 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
+import {
+  FolderOpen,
+  UsersRound,
+  MessageSquare,
+  Clock3,
+  NotebookPen,
+  ChevronDown,
+  MapPin,
+} from 'lucide-react'
 import GameHelp from '../../components/GameHelp'
 import DetectivePartner from '../../components/DetectivePartner'
 import FieldTutorial, { isInterviewTutorial, nextInterviewTutorial, previousInterviewTutorial, type FieldTutorialStep } from '../../components/FieldTutorial'
@@ -1192,7 +1201,6 @@ export default function Play() {
         <div><small>CASE 001 · SERIN ARCHIVE</small><h1>마지막 기록: 졸업하지 못한 밤</h1></div>
         <span>{session?.currentChapter ?? ''}</span>
         <div className={styles.actions}>
-          <button type="button" data-tutorial="field-map" onClick={() => setModal({ kind: 'map' })}>설계도</button>
           <button type="button" data-tutorial="field-goal" aria-expanded={goalOpen} aria-controls={goalOpen ? 'play-goals' : undefined} onClick={() => setGoalOpen((old) => !old)}>목표</button>
           <div className={styles.hintAnchor} ref={hintAnchorRef}>
             <button type="button" data-tutorial="interview-hint" aria-expanded={modal?.kind === 'hint'} aria-controls={modal?.kind === 'hint' ? 'play-hint' : undefined} onClick={() => setModal((old) => old?.kind === 'hint' ? null : { kind: 'hint' })}>힌트</button>
@@ -1223,7 +1231,28 @@ export default function Play() {
             )
           )}
           <ChapterAdvance />
-          <GameSettingsButton iconOnly />
+          <details className={styles.actionMenu}>
+            <summary>
+              메뉴
+              <ChevronDown size={14} aria-hidden="true" />
+            </summary>
+            <div
+              className={styles.menuPanel}
+              onClick={(event) => {
+                const target = event.target
+                if (
+                  target instanceof Element &&
+                  event.currentTarget.contains(target) &&
+                  target.closest('button')
+                ) {
+                  event.currentTarget
+                    .closest('details')
+                    ?.removeAttribute('open')
+                }
+              }}
+            >
+          <button type="button" data-tutorial="field-map" onClick={() => setModal({ kind: 'map' })}>설계도</button>
+              <GameSettingsButton />
           <button type="button" onClick={() => setHelpOpen(true)}>도움말</button>
           <button
             type="button"
@@ -1241,14 +1270,30 @@ export default function Play() {
           >
             {inInterview ? '면담 튜토리얼' : '현장 튜토리얼'}
           </button>
+            </div>
+          </details>
           {(session?.canAccuse || session?.phase === 'INVESTIGATION') && <button type="button" onClick={() => navigate('/accuse')}>{session?.canAccuse ? '최종 추리' : '수사 포기'}</button>}
         </div>
       </header>
       {tutorialStep && (inInterview || (canShowField && canEnterPlace(place.id))) && !modal && !documentSubview && !helpOpen && !expandedTool && (!notePanelOpen || inInterview) && (isInterviewTutorial(tutorialStep) === inInterview) && <FieldTutorial key={tutorialStep === 'inspect' ? `inspect:${fieldTutorialTarget?.id ?? 'none'}` : tutorialStep} step={tutorialStep} onSkip={finishFieldTutorial} onNext={advanceTutorial} onPrevious={previousTutorial} /> }
       <div className={`${styles.layout} ${styles.workspaceLayout} ${dockOpen || notePanelOpen ? styles.workspaceOpen : ''} ${bothPanels ? styles.bothPanels : ''}`} style={{ '--play-note-width': `${notePanelWidth}px`, '--play-split-top': `${splitRatio}fr`, '--play-split-bottom': `${100 - splitRatio}fr` } as CSSProperties}>
         <aside className={styles.sidebar} data-tutorial="field-place-list">
-          <h3>조사 장소</h3>
-          {fieldPlaces.map((p) => (
+          <h3 className={styles.sidebarHeading}>
+            <MapPin size={15} aria-hidden="true" />
+            조사 장소
+          </h3>
+          {['1층', '2층', '1층 ↔ 2층'].map((floor) => (
+            <details
+              key={floor}
+              className={styles.floorGroup}
+              open={floor === '1층' || (!inInterview && place.floor === floor)}
+            >
+              <summary>
+                <span>{floor === '1층 ↔ 2층' ? '층간 이동' : floor}</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </summary>
+              <div className={styles.floorItems}>
+                {fieldPlaces.filter((p) => p.floor === floor).map((p) => (
             <button key={p.id} type="button" disabled={fieldBusy || !canEnterPlace(p.id)} className={!inInterview && canShowField && place.id === p.id ? styles.active : ''} onClick={() => selectPlace(p.id)} aria-pressed={!inInterview && canShowField && place.id === p.id}>
               {p.name}
               <small>
@@ -1262,8 +1307,11 @@ export default function Play() {
                 )}
               </small>
             </button>
+                ))}
+              </div>
+            </details>
           ))}
-          <h3>면담</h3>
+          <h3 className={styles.sidebarHeading}>면담</h3>
           <button type="button" data-tutorial="field-interview" disabled={!canInterview} className={inInterview ? styles.active : ''} aria-pressed={inInterview} onClick={() => selectPlace('interview')}>면담실<small>2층</small></button>
           {inInterview && <section data-tutorial="interview-npc-list" className={styles.interviewList}>
             <h3>면담 대상</h3>
@@ -1460,11 +1508,11 @@ export default function Play() {
         </div>}
         <nav className={styles.tools} aria-label="수사 도구">
           <h3>수사 도구</h3>
-          <button type="button" data-tutorial="field-evidence" aria-expanded={dockTool === 'evidence'} aria-controls={dockTool === 'evidence' ? 'play-tool-panel' : undefined} disabled={phase !== 'INVESTIGATION'} onClick={() => toggleTool('evidence')}>증거<small>{session?.foundEvidence.length ?? 0}개</small></button>
-          <button type="button" aria-expanded={dockTool === 'relations'} aria-controls={dockTool === 'relations' ? 'play-tool-panel' : undefined} disabled={phase !== 'INVESTIGATION'} onClick={() => toggleTool('relations')}>인물</button>
-          <button type="button" data-tutorial="interview-statements" aria-expanded={dockTool === 'statements'} aria-controls={dockTool === 'statements' ? 'play-tool-panel' : undefined} onClick={() => toggleTool('statements')}>진술</button>
-          <button type="button" aria-expanded={dockTool === 'timeline'} aria-controls={dockTool === 'timeline' ? 'play-tool-panel' : undefined} disabled={phase !== 'INVESTIGATION'} onClick={() => toggleTool('timeline')}>타임라인</button>
-          <button type="button" data-tutorial="interview-notes" aria-expanded={notePanelOpen} aria-controls={notePanelOpen ? "play-notes-panel" : undefined} onClick={() => setPanel(!notePanelOpen)}>노트</button>
+          <button type="button" data-tutorial="field-evidence" aria-expanded={dockTool === 'evidence'} aria-controls={dockTool === 'evidence' ? 'play-tool-panel' : undefined} disabled={phase !== 'INVESTIGATION'} onClick={() => toggleTool('evidence')}><FolderOpen size={19} aria-hidden="true" /><span>증거</span><small>{session?.foundEvidence.length ?? 0}개</small></button>
+          <button type="button" aria-expanded={dockTool === 'relations'} aria-controls={dockTool === 'relations' ? 'play-tool-panel' : undefined} disabled={phase !== 'INVESTIGATION'} onClick={() => toggleTool('relations')}><UsersRound size={19} aria-hidden="true" /><span>인물</span></button>
+          <button type="button" data-tutorial="interview-statements" aria-expanded={dockTool === 'statements'} aria-controls={dockTool === 'statements' ? 'play-tool-panel' : undefined} onClick={() => toggleTool('statements')}><MessageSquare size={19} aria-hidden="true" /><span>진술</span></button>
+          <button type="button" aria-expanded={dockTool === 'timeline'} aria-controls={dockTool === 'timeline' ? 'play-tool-panel' : undefined} disabled={phase !== 'INVESTIGATION'} onClick={() => toggleTool('timeline')}><Clock3 size={19} aria-hidden="true" /><span>타임라인</span></button>
+          <button type="button" data-tutorial="interview-notes" aria-expanded={notePanelOpen} aria-controls={notePanelOpen ? "play-notes-panel" : undefined} onClick={() => setPanel(!notePanelOpen)}><NotebookPen size={19} aria-hidden="true" /><span>노트</span></button>
         </nav>
       </div>
       <GameHelp open={helpOpen} onClose={() => setHelpOpen(false)} />

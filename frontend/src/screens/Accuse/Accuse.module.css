@@ -52,3 +52,6 @@ section h2 small { color: var(--paper-400); }
 .reconSummary > div { display: grid; grid-template-columns: 48px 1fr; gap: 8px; align-items: baseline; }
 .reconSummary dt { font-weight: 600; }
 .reconSummary dd { margin: 0; font-size: 13px; line-height: 1.5; }
+
+/* 재구성 인정 후: 확인 문구를 요약 아래 왼쪽에 */
+.rowStart { justify-content: flex-start; margin-top: 10px; color: #c9a46a; }

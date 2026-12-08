@@ -1513,6 +1513,8 @@ export default function Play() {
           <button type="button" data-tutorial="interview-statements" aria-expanded={dockTool === 'statements'} aria-controls={dockTool === 'statements' ? 'play-tool-panel' : undefined} onClick={() => toggleTool('statements')}><MessageSquare size={19} aria-hidden="true" /><span>진술</span></button>
           <button type="button" aria-expanded={dockTool === 'timeline'} aria-controls={dockTool === 'timeline' ? 'play-tool-panel' : undefined} disabled={phase !== 'INVESTIGATION'} onClick={() => toggleTool('timeline')}><Clock3 size={19} aria-hidden="true" /><span>타임라인</span></button>
           <button type="button" data-tutorial="interview-notes" aria-expanded={notePanelOpen} aria-controls={notePanelOpen ? "play-notes-panel" : undefined} onClick={() => setPanel(!notePanelOpen)}><NotebookPen size={19} aria-hidden="true" /><span>노트</span></button>
+          {/* 사건 기록 보관함 자리(StoryEventOverlay가 「기록」 버튼으로 채운다) */}
+          <span id="story-archive-slot" style={{ display: 'contents' }} />
         </nav>
       </div>
       <GameHelp open={helpOpen} onClose={() => setHelpOpen(false)} />

@@ -1,4 +1,5 @@
-﻿import { useEffect, useRef, useState } from 'react'
+﻿import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   getPendingStoryEvents,
   getStoryHistory,
@@ -11,6 +12,8 @@ import StorySceneImage from './StorySceneImage'
 interface Props {
   sessionId: string
   revision?: number
+  /** 여는 버튼 안 내용(수사 도구 칸처럼 좁은 곳에서 아이콘·짧은 이름). 없으면 「사건 기록 보관함」 */
+  label?: ReactNode
 }
 
 // STEP 64: 보관함 항목. unread = 서버가 준 미확인(pending) 기록
@@ -50,6 +53,7 @@ function HistoryImage({
 export default function StoryHistory({
   sessionId,
   revision,
+  label,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
 
@@ -149,11 +153,13 @@ export default function StoryHistory({
           setLoading(true)
           setOpen(true)
         }}
+        aria-label={label ? '사건 기록 보관함' : undefined}
       >
-        사건 기록 보관함
+        {label ?? '사건 기록 보관함'}
       </button>
 
-      {open && (
+      {/* 창은 body에 붙인다(수사 도구 칸 등 부모의 버튼 스타일이 창 안에 번지지 않게) */}
+      {open && createPortal(
         <dialog
           ref={dialogRef}
           className={styles.archiveDialog}
@@ -275,7 +281,8 @@ export default function StoryHistory({
               ))}
             </div>
           )}
-        </dialog>
+        </dialog>,
+        document.body,
       )}
     </>
   )

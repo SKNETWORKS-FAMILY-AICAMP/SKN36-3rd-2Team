@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router-dom'
 import {
   acknowledgeStoryEvent,
@@ -10,6 +11,7 @@ import { useGameStore } from '../store/gameStore'
 import StoryHistory from './StoryHistory'
 import StorySceneImage from './StorySceneImage'
 import TypingText from './TypingText'
+import { Archive } from 'lucide-react'
 import styles from './StoryEventOverlay.module.css'
 
 interface EventQueue {
@@ -56,6 +58,19 @@ interface ReadingPosition {
 
 export default function StoryEventOverlay() {
   const { pathname } = useLocation()
+  // 화면 상단 도구 줄의 자리(#story-archive-slot). 있으면 보관함 버튼을 거기에 넣어 입력창·지목 버튼과 겹치지 않게 한다
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    let tries = 0
+    let timer: number | undefined
+    const find = () => {
+      const el = document.getElementById('story-archive-slot')
+      setSlot(el)
+      if (!el && tries++ < 10) timer = window.setTimeout(find, 100)
+    }
+    find()
+    return () => window.clearTimeout(timer)
+  }, [pathname])
 
   const sessionId = useGameStore((s) => s.session?.sessionId)
   const revision = useGameStore((s) => s.session?.revision)
@@ -357,8 +372,35 @@ export default function StoryEventOverlay() {
   if (!current) {
 
 
-    return (
-      <div className={styles.notice}>
+    // 오른쪽 「수사 도구」 칸 안이면 좁은 칸에 맞게 아이콘·짧은 이름으로
+    const inRail = !!slot?.closest('nav')
+    if (inRail && slot && document.body.contains(slot)) {
+      return createPortal(
+        <>
+          {sessionId && (
+            <StoryHistory
+              key={sessionId}
+              sessionId={sessionId}
+              revision={revision}
+              label={<><Archive size={19} aria-hidden="true" /><span>기록</span>{deferredCount > 0 && <small>미확인 {deferredCount}</small>}</>}
+            />
+          )}
+          {error ? (
+            <button type="button" disabled={busy} onClick={() => void retryPending()} title={error}>
+              <span>{busy ? '확인 중' : '다시 확인'}</span>
+            </button>
+          ) : deferredCount > 0 ? (
+            <button type="button" disabled={busy} onClick={reopenDeferred} title={`미확인 사건 기록 ${deferredCount}개`}>
+              <span>미확인 보기</span><small>{deferredCount}개</small>
+            </button>
+          ) : null}
+        </>,
+        slot,
+      )
+    }
+
+    const noticeBody = (
+      <>
         {error ? (
           <>
             <span role="status">{error}</span>
@@ -382,8 +424,12 @@ export default function StoryEventOverlay() {
             revision={revision}
           />
         )}
-      </div>
+      </>
     )
+    // 상단 자리가 있으면 거기에(겹침 없음), 없으면 기존처럼 오른쪽 아래에 띄운다
+    return slot && document.body.contains(slot)
+      ? createPortal(<div className={styles.noticeInline}>{noticeBody}</div>, slot)
+      : <div className={styles.notice}>{noticeBody}</div>
   }
 
   return (

@@ -613,7 +613,6 @@ export default function Play() {
   // 공개된 서버 목표를 사용하고 증거 해금 규칙을 프론트에 복제하지 않습니다.
   // 면담의 최종 허용 여부는 서버가 검증합니다.
   // These are only UI prerequisites. The approved scene endpoint owns authorization.
-  const hasSc0203Evidence = (ids: string[]) => ids.includes('E13') && ids.includes('E14')
 
   const canCompleteSc0203 = Boolean(
     inInterview && selectedNpc === 'C08' &&
@@ -621,7 +620,6 @@ export default function Play() {
     session.currentChapter === 'CH02' &&
     session.unlockedChapters?.includes('CH02') &&
     session.unlockedNpcs.includes('C08') &&
-    hasSc0203Evidence(session.foundEvidence) &&
     !starting && !final,
   )
 
@@ -929,9 +927,6 @@ export default function Play() {
         throw new Error('현재 면담할 수 없습니다. 수사 상태를 다시 확인해 주세요.')
       }
 
-      if (!hasSc0203Evidence(latest.foundEvidence)) {
-        throw new Error('현재 면담할 수 없습니다. 수사 목표를 확인해 주세요.')
-      }
 
       // NPC 선택 API는 같은 NPC를 재선택하면 revision을 변경하지 않습니다.
       // 다른 NPC가 선택된 상태라면 서버 응답의 새 revision을 사용합니다.

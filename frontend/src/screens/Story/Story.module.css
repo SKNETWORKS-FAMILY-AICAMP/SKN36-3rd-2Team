@@ -114,3 +114,8 @@ div[role=button].box { cursor: pointer; }
     width: 100%;
   }
 }
+
+/* STEP 61: 프롤로그 장면 컷신 이미지(16:9 cover). 불러오기 전엔 숨겨 두고 그린 배경을 보여 준다 */
+.bgImage { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .6s ease; }
+.bgImage[data-loaded] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .bgImage { transition: none; } }

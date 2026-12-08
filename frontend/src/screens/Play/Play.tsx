@@ -1254,6 +1254,8 @@ export default function Play() {
           <button type="button" data-tutorial="field-map" onClick={() => setModal({ kind: 'map' })}>설계도</button>
               <GameSettingsButton />
           <button type="button" onClick={() => setHelpOpen(true)}>도움말</button>
+          {/* 사건 기록 보관함 버튼 자리(StoryEventOverlay가 채운다) */}
+          <span id="story-archive-slot" style={{ display: 'contents' }} />
           <button
             type="button"
             disabled={fieldBusy || (!inInterview && !fieldGuidePlace)}

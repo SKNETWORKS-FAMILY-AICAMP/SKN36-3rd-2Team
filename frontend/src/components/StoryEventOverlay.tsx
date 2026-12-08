@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router-dom'
 import {
   acknowledgeStoryEvent,
@@ -56,6 +57,19 @@ interface ReadingPosition {
 
 export default function StoryEventOverlay() {
   const { pathname } = useLocation()
+  // 화면 상단 도구 줄의 자리(#story-archive-slot). 있으면 보관함 버튼을 거기에 넣어 입력창·지목 버튼과 겹치지 않게 한다
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    let tries = 0
+    let timer: number | undefined
+    const find = () => {
+      const el = document.getElementById('story-archive-slot')
+      setSlot(el)
+      if (!el && tries++ < 10) timer = window.setTimeout(find, 100)
+    }
+    find()
+    return () => window.clearTimeout(timer)
+  }, [pathname])
 
   const sessionId = useGameStore((s) => s.session?.sessionId)
   const revision = useGameStore((s) => s.session?.revision)
@@ -357,8 +371,8 @@ export default function StoryEventOverlay() {
   if (!current) {
 
 
-    return (
-      <div className={styles.notice}>
+    const noticeBody = (
+      <>
         {error ? (
           <>
             <span role="status">{error}</span>
@@ -382,8 +396,12 @@ export default function StoryEventOverlay() {
             revision={revision}
           />
         )}
-      </div>
+      </>
     )
+    // 상단 자리가 있으면 거기에(겹침 없음), 없으면 기존처럼 오른쪽 아래에 띄운다
+    return slot && document.body.contains(slot)
+      ? createPortal(<div className={styles.noticeInline}>{noticeBody}</div>, slot)
+      : <div className={styles.notice}>{noticeBody}</div>
   }
 
   return (

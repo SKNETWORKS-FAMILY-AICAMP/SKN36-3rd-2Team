@@ -115,6 +115,8 @@ export default function TopNav() {
               sessionId={sessionId}
             />
           )}
+          {/* 사건 기록 보관함 버튼 자리(StoryEventOverlay가 채운다) */}
+          <span id="story-archive-slot" style={{ display: 'contents' }} />
           <GameSettingsButton iconOnly />
           <button
             type="button"

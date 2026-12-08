@@ -42,6 +42,8 @@ export default function Accuse() {
   // 사건 재구성: 항목별로 고른 증거 ID. accepted = 서버가 재구성을 인정함
   const [recon, setRecon] = useState<ReconstructionSelections>({})
   const [reconResult, setReconResult] = useState<'accepted' | 'rejected' | null>(null)
+  // 증거를 고르는 중인 재구성 항목(창을 연 항목). 항목마다 전체 증거를 펼치지 않는다
+  const [pickerAxis, setPickerAxis] = useState<ReconstructionAxis | null>(null)
   const evidence = useGameStore((s) => s.evidence)
   const refresh = useGameStore((s) => s.refresh)
   const loadEvidence = useGameStore((s) => s.loadEvidence)
@@ -152,15 +154,46 @@ export default function Accuse() {
               <div key={key} className={styles.reconRow}>
                 <span className={styles.reconLabel}>{label} <small>{recon[key]?.length ?? 0}/3</small></span>
                 <div className={styles.reconChips}>
-                  {found.map((id) => (
-                    <button key={id} type="button" aria-pressed={recon[key]?.includes(id) ?? false}
-                      className={recon[key]?.includes(id) ? styles.chipOn : ''} onClick={() => togglePick(key, id)} disabled={busy}>
-                      {id} {evidenceName(id, evidence, session)}
+                  {/* 고른 증거만 보여 준다. ✕로 뺀다 */}
+                  {(recon[key] ?? []).map((id) => (
+                    <button key={id} type="button" className={styles.chipOn} onClick={() => togglePick(key, id)} disabled={busy}
+                      aria-label={`${label}에서 ${id} ${evidenceName(id, evidence, session)} 빼기`}>
+                      {id} {evidenceName(id, evidence, session)} ✕
                     </button>
                   ))}
+                  <button type="button" className={styles.pickBtn} onClick={() => setPickerAxis(key)} disabled={busy}>
+                    {(recon[key]?.length ?? 0) === 0 ? '+ 증거 고르기' : '+ 바꾸기'}
+                  </button>
                 </div>
               </div>
             ))}
+            {pickerAxis && (() => {
+              const label = RECON_AXES.find((a) => a.key === pickerAxis)?.label ?? ''
+              const picked = recon[pickerAxis] ?? []
+              return (
+                <div className={styles.pickerBackdrop} onClick={() => setPickerAxis(null)}>
+                  <div className={styles.picker} role="dialog" aria-modal="true" aria-label={`${label} 근거 고르기`} onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => { if (e.key === 'Escape') setPickerAxis(null) }}>
+                    <header>
+                      <strong>{label} 근거 고르기</strong>
+                      <span>{picked.length} / 3 · 2~3개</span>
+                    </header>
+                    <div className={styles.reconChips}>
+                      {found.map((id) => (
+                        <button key={id} type="button" aria-pressed={picked.includes(id)}
+                          className={picked.includes(id) ? styles.chipOn : ''} onClick={() => togglePick(pickerAxis, id)}
+                          disabled={busy || (!picked.includes(id) && picked.length >= 3)}>
+                          {id} {evidenceName(id, evidence, session)}
+                        </button>
+                      ))}
+                    </div>
+                    <footer>
+                      <button type="button" className="btn btn--primary" autoFocus onClick={() => setPickerAxis(null)}>완료</button>
+                    </footer>
+                  </div>
+                </div>
+              )
+            })()}
             <div className={`${styles.row} ${reconResult === 'accepted' ? styles.rowStart : ''}`}>
               {reconResult && <span role="status">{reconResult === 'accepted' ? '재구성이 확인되었습니다.' : '재구성이 성립하지 않았습니다. 증거 조합을 다시 살펴보세요.'}</span>}
               {reconResult !== 'accepted' && <button type="button" className="btn btn--primary" disabled={busy || filled.length < RECON_AXES.length} onClick={() => void submitRecon()}>재구성 제출</button>}

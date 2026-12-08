@@ -160,6 +160,13 @@ def build_ending_images_response(
     )
 
 
+def get_packaged_ending_directory() -> Path:
+    return (
+        Path(__file__).resolve().parents[3]
+        / "ending_assets"
+    ).resolve()
+
+
 def resolve_ending_webp(
     state: GameState,
     kind: str,
@@ -187,6 +194,13 @@ def resolve_ending_webp(
     try:
         directory = get_image_directory()
         candidate = directory / name
+
+        # Fall back only for missing files.
+        # Unsafe existing files remain denied.
+        if not os.path.lexists(candidate):
+            directory = get_packaged_ending_directory()
+            candidate = directory / name
+
         resolved = candidate.resolve(strict=True)
 
         if (

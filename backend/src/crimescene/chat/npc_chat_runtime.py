@@ -1350,6 +1350,32 @@ def run_npc_chat(
                         )
                         return proposal, None
 
+                # C08 relationship speech must match the
+                # independently approved single claim.
+                # Preserve the normal generation/retry pipeline.
+                if (
+                    direct_claim_turn
+                    and character_id == "C08"
+                    and profile_relationship_question
+                    and len(claim_requirements) == 1
+                ):
+                    from unicodedata import normalize
+
+                    approved_text = claim_requirements[0][1]
+
+                    def normalize_claim(value):
+                        return " ".join(
+                            normalize("NFKC", value).split()
+                        )
+
+                    if normalize_claim(
+                        proposal.display_text
+                    ) != normalize_claim(approved_text):
+                        logging.getLogger(__name__).warning(
+                            "NPC_C08_RELATIONSHIP_REJECTED"
+                        )
+                        return proposal, None
+
                 def record_validation_provider_error(
                     exc: LLMProviderError,
                 ) -> None:

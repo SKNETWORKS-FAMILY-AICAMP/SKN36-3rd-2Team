@@ -12,6 +12,12 @@ from pathlib import Path, PurePosixPath
 
 
 ROOT_FILES = {
+    "backend/ending_assets/card_unproven.webp",
+    "backend/ending_assets/card_escaped.webp",
+    "backend/ending_assets/card_estimated.webp",
+    "backend/ending_assets/card_full.webp",
+    "backend/ending_assets/card_deep.webp",
+    "backend/ending_assets/unproven.webp",
     "backend/.python-version",
     "backend/README.md",
     "backend/pyproject.toml",

@@ -339,6 +339,10 @@ class DjangoContentClient:
     ) -> bool:
         '''Query independently reviewed E30 consent availability.'''
 
+        import logging
+
+        logger = logging.getLogger(__name__)
+
         if case_id != "CASE-001":
             return False
 
@@ -370,6 +374,13 @@ class DjangoContentClient:
             response = self._client.get(path)
 
             if response.status_code != 200:
+                logger.warning(
+                    "E30_DJANGO_APPROVAL_DENIED "
+                    "release=%s review=%s status=%s",
+                    release_version,
+                    review_version,
+                    response.status_code,
+                )
                 return False
 
             if len(response.content) > 4096:
@@ -377,7 +388,11 @@ class DjangoContentClient:
 
             result = response.json()
 
-        except (httpx.RequestError, ValueError):
+        except (httpx.RequestError, ValueError) as exc:
+            logger.warning(
+                "E30_DJANGO_APPROVAL_ERROR type=%s",
+                type(exc).__name__,
+            )
             return False
 
         expected = {
@@ -388,11 +403,21 @@ class DjangoContentClient:
             "approved": True,
         }
 
-        return (
+        approved = (
             isinstance(result, dict)
             and result.get("approved") is True
             and result == expected
         )
+
+        logger.warning(
+            "E30_DJANGO_APPROVAL "
+            "release=%s review=%s approved=%s",
+            release_version,
+            review_version,
+            approved,
+        )
+
+        return approved
 
     def get_e30_subject_approval(
         self,

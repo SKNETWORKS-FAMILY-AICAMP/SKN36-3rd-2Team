@@ -3,6 +3,7 @@ import { api } from '../api/client'
 import { ApiHttpError } from '../api/httpApi'
 import { isExpandedSession } from '../api/types'
 import { useGameStore } from '../store/gameStore'
+import TypingText from './TypingText'
 import styles from './ChapterAdvance.module.css'
 
 const BRANCH = ['CH02', 'CH03']
@@ -100,7 +101,7 @@ export default function ChapterAdvance() {
         )}
         <p className={styles.introCode}>{intro}</p>
         <h2 id="chapter-intro-title" className="serif">{titles[intro] && titles[intro] !== intro ? titles[intro] : DESC[intro] ?? intro}</h2>
-        {(INTRO[intro] ?? []).map((line) => <p key={line} className={styles.introLine}>{line}</p>)}
+        {(INTRO[intro] ?? []).map((line) => <p key={line} className={styles.introLine}><TypingText text={line} /></p>)}
         <button type="button" className="btn btn--primary" autoFocus onClick={() => setIntro(null)}>조사 시작</button>
       </div>
     </div>

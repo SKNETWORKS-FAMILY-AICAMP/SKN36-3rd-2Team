@@ -119,3 +119,112 @@ div[role=button].box { cursor: pointer; }
 .bgImage { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .6s ease; }
 .bgImage[data-loaded] { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .bgImage { transition: none; } }
+
+/* CASE001_CINEMATIC_UI_V1 */
+.page {
+  height: 100dvh;
+  min-height: 0;
+  background: #0b0a09;
+}
+
+.page .dim {
+  background: linear-gradient(
+    180deg,
+    rgba(5, 6, 8, .14) 0%,
+    transparent 42%,
+    rgba(5, 6, 8, .28) 75%,
+    rgba(5, 6, 8, .68) 100%
+  );
+}
+
+.page .main {
+  min-height: 0;
+  padding: 0;
+  align-items: stretch;
+}
+
+.box.cinematicBox {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.cinematicBox > section {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.cinematicBox > div[role="alert"] {
+  position: relative;
+  z-index: 4;
+  align-self: center;
+  width: min(920px, 94%);
+  margin: 0 0 12px;
+  padding: 14px;
+  background: #171411;
+  border: 1px solid var(--brass-700);
+}
+
+.bgImage {
+  object-fit: cover;
+  object-position: center;
+}
+
+@media (max-width: 620px) {
+  .page .main {
+    padding: 0;
+  }
+
+  .box.cinematicBox {
+    width: 100%;
+    padding: 0;
+  }
+}
+
+/* CASE001_PROLOGUE_CLEAN_V3 */
+/*
+ * 프롤로그에서만 중앙 내비게이션을 제거한다.
+ * 다른 화면의 TopNav에는 영향을 주지 않는다.
+ */
+.page > header > nav {
+  display: none;
+}
+
+.page > header {
+  justify-content: space-between;
+  background: rgba(10, 9, 8, .72);
+}
+
+/* 작은 화면에서도 우측 설정 버튼 정렬 유지 */
+.page > header > div:last-child {
+  margin-left: auto;
+}
+
+.box.cinematicBox {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+/* 일반 장면은 전체 배경 유지 */
+.bgImage {
+  object-fit: cover;
+  object-position: center;
+}
+
+/*
+ * 단체 기념사진은 원본 비율로 표시한다.
+ * 얼굴이나 인물 이미지를 재생성하지 않는다.
+ */
+.bgImage[src$="group2016.webp"] {
+  object-fit: contain;
+  object-position: center;
+  background: #090909;
+}

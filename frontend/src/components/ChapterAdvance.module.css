@@ -7,3 +7,13 @@
 .menu { animation: menuReveal .18s ease-out; }
 @keyframes menuReveal { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .menu { animation: none; } }
+
+/* 챕터 도입 화면 */
+.introBackdrop { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgb(8 6 5 / .82); animation: introFade .35s ease-out; }
+.intro { width: min(560px, 100%); padding: 32px 30px 26px; text-align: center; background: #15110e; border: 1px solid #80633d; border-radius: 12px; box-shadow: 0 18px 40px rgb(0 0 0 / .55); }
+.introCode { margin: 0 0 6px; font-size: 12px; letter-spacing: .3em; color: #c9a46a; }
+.intro h2 { margin: 0 0 18px; font-size: 26px; color: #f1dcb3; }
+.introLine { margin: 0 0 10px; font-size: 15px; line-height: 1.75; color: #e6ddd0; }
+.intro button { margin-top: 14px; min-width: 140px; }
+@keyframes introFade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .introBackdrop { animation: none; } }

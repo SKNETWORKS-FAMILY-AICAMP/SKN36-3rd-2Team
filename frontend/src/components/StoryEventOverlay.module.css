@@ -364,3 +364,8 @@
 .archiveUnread small { color: #e3c38f; }
 .archiveText { max-height: 50dvh; overflow-y: auto; padding-right: 6px; }
 @media (max-width: 600px) { .archiveThumb { width: 72px; } }
+
+/* 상단 도구 줄 안에 들어갈 때: 띄우지 않고 다른 버튼과 같은 줄에 */
+.noticeInline { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--paper-200); }
+.noticeInline > span { color: var(--brass-400); white-space: nowrap; }
+.noticeInline button { white-space: nowrap; }

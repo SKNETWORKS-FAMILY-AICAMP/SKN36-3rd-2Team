@@ -79,7 +79,7 @@ export interface EvidenceDetail {
   /** 보유 인물 */
   holderId: string
   /** 획득 경로 */
-  acquiredBy: 'question' | 'present' | 'initial' | null
+  acquiredBy: 'question' | 'present' | 'initial' | 'consent' | null
   /** 서버가 확인한 관계만 */
   confirmedRelations: { id: string; label: string }[]
 }

@@ -45,9 +45,11 @@ export default function Chat({
   npcId: npcProp,
   onNpcSelect,
   partnerPanel,
+  officialInterview,
 }: EmbedProps & {
   npcId?: string
   partnerPanel?: ReactNode
+  officialInterview?: { onComplete: () => Promise<void>; busy: boolean; completed: boolean }
 } = {}) {
   const params = useParams()
   const npcId = npcProp ?? params.npcId
@@ -829,6 +831,13 @@ export default function Chat({
               <FileSearch size={16} />
               증거 제시
             </button>
+            {officialInterview && (
+              <button type="button" className="btn btn--primary"
+                disabled={busy || officialInterview.busy}
+                onClick={() => void officialInterview.onComplete()}>
+                {officialInterview.busy ? '면담 확인 중…' : officialInterview.completed ? '공식 면담 기록 다시 확인' : '학적 변경 경위 공식 면담 (진행 필수)'}
+              </button>
+            )}
             {showNpcAction && (
               <button type="button" className="btn" onClick={() => void checkNpcAction()} disabled={busy || actionBusy}>
                 <FolderSearch size={16} />

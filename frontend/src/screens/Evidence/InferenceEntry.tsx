@@ -10,7 +10,7 @@ export default function InferenceEntry({ picks }: { picks: string[] }) {
   const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null)
   useEffect(() => setMsg(null), [picks.join()])
 
-  if (!session || session.phase !== 'INVESTIGATION' || picks.length !== 2) return null
+  if (!session || session.phase !== 'INVESTIGATION' || (picks.length < 2 || picks.length > 3)) return null
 
   const submit = async () => {
     if (busy || session.revision === undefined) return
@@ -18,8 +18,8 @@ export default function InferenceEntry({ picks }: { picks: string[] }) {
     try {
       const r = await submitInference(session.sessionId, session.revision, picks)
       setMsg(r.accepted
-        ? { text: '두 자료를 잇는 추론이 수사 기록에 남았습니다.', ok: true }
-        : { text: '이 두 자료로는 새로 확인되는 것이 없습니다.' })
+        ? { text: '선택한 자료를 잇는 추론이 수사 기록에 남았습니다.', ok: true }
+        : { text: '선택한 자료로는 새로 확인되는 것이 없습니다.' })
     } catch (e) {
       setMsg({ text: progressErrorText(e) })
     } finally {

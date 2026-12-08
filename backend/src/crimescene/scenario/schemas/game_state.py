@@ -37,7 +37,7 @@ class EvidenceState(BaseModel):
     # Server-recorded acquisition method.
     # None preserves compatibility with legacy SQLite saves.
     acquired_by: Literal[
-        "question", "present", "initial"
+        "question", "present", "initial", "consent"
     ] | None = None
 
 

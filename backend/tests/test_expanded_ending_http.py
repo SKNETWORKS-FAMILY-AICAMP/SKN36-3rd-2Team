@@ -1135,7 +1135,12 @@ def test_issue305_protected_http_lifecycle(runtime):
 
     def load_content(state):
         calls.append(state.revision)
-        return "Synthetic title", "SYNTHETIC PRIVATE TESTIMONY"
+        return "Synthetic title", (
+            "**트리거:** INTERNAL_TRIGGER\n"
+            "**서미란:** “INTERNAL_DIALOGUE”\n"
+            "**백서윤(서면 진술):** “SYNTHETIC PRIVATE TESTIMONY”\n"
+            "**결과:** INTERNAL_ENDING"
+        )
 
     app.state.e30_protected_content_loader = load_content
 
@@ -1169,6 +1174,16 @@ def test_issue305_protected_http_lifecycle(runtime):
 
     assert response.status_code == 200, response.text
     assert response.json()["body"] == "SYNTHETIC PRIVATE TESTIMONY"
+    assert response.json()["acquiredBy"] == "consent"
+    assert response.json()["documents"][0]["body"] == "SYNTHETIC PRIVATE TESTIMONY"
+
+    # 내부 시나리오가 API 응답에 포함되면 안 된다.
+    for marker in (
+        "INTERNAL_TRIGGER",
+        "INTERNAL_DIALOGUE",
+        "INTERNAL_ENDING",
+    ):
+        assert marker not in response.text
     assert response.headers["cache-control"] == "private, no-store"
 
     response = client.post(f"{base}/E30/collect")
@@ -1263,6 +1278,8 @@ def test_issue305_protected_content_loader_failure(runtime):
         lambda state: None,
         lambda state: ("", ""),
         lambda state: ("Invalid", 123),
+        lambda state: ("Invalid", "RAW INTERNAL SCRIPT"),
+        lambda state: ("Invalid", "**결과:** INTERNAL_ENDING"),
     ):
         app.state.e30_protected_content_loader = loader
 
@@ -1280,7 +1297,10 @@ def test_issue305_protected_cross_session_access(runtime):
     app.state.e30_subject_approval_check = lambda state: True
 
     app.state.e30_protected_content_loader = (
-        lambda state: ("Synthetic", "PRIVATE TESTIMONY")
+        lambda state: (
+            "Synthetic",
+            "**백서윤(서면 진술):** “PRIVATE TESTIMONY”",
+        )
     )
 
     base = f"/api/games/{sid}/evidence/E30"
@@ -1316,7 +1336,10 @@ def test_issue305_consent_review_rotation(runtime):
     app.state.e30_subject_approval_check = lambda state: True
 
     app.state.e30_protected_content_loader = (
-        lambda state: ("Synthetic", "PRIVATE TESTIMONY")
+        lambda state: (
+            "Synthetic",
+            "**백서윤(서면 진술):** “PRIVATE TESTIMONY”",
+        )
     )
 
     base = f"/api/games/{sid}"

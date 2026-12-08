@@ -703,19 +703,23 @@ def create_investigation_router(
         if state.revision != body.expectedRevision:
             raise HTTPException(409, "Game state changed")
 
-        (
-            action,
-            acquired,
-            rules,
-            selected_policy,
-            staged,
-            active_npc,
-        ) = prepare_investigation_action(
-            state,
-            session_id,
-            action_id,
-            request,
-        )
+        try:
+            (
+                action,
+                acquired,
+                rules,
+                selected_policy,
+                staged,
+                active_npc,
+            ) = prepare_investigation_action(state, session_id, action_id, request)
+        except HTTPException as exc:
+            if action_id == "inspect-e27-a" and exc.status_code in (403, 409):
+                import logging
+                logging.getLogger(__name__).warning(
+                    "E27_INVESTIGATION_DENIED status=%s detail=%s chapter=%s revision=%s",
+                    exc.status_code, exc.detail, state.current_chapter, state.revision,
+                )
+            raise
 
         try:
             progress = get_collection_progress(state, rules)

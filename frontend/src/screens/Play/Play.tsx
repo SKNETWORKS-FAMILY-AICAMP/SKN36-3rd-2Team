@@ -612,11 +612,8 @@ export default function Play() {
 
   // 공개된 서버 목표를 사용하고 증거 해금 규칙을 프론트에 복제하지 않습니다.
   // 면담의 최종 허용 여부는 서버가 검증합니다.
-  const hasSc0203Objectives = (items: ObjectiveItem[]) =>
-    items.some((item) => item.objectiveId === 'OBJ_CHECK_SIGNOFF' &&
-      objectiveStatusLabel(item.status) === '완료') &&
-    items.some((item) => item.objectiveId === 'OBJ_TALK_SEOMIRAN' &&
-      ['진행 중', '완료'].includes(objectiveStatusLabel(item.status)))
+  // These are only UI prerequisites. The approved scene endpoint owns authorization.
+  const hasSc0203Evidence = (ids: string[]) => ids.includes('E13') && ids.includes('E14')
 
   const canCompleteSc0203 = Boolean(
     inInterview && selectedNpc === 'C08' &&
@@ -624,8 +621,7 @@ export default function Play() {
     session.currentChapter === 'CH02' &&
     session.unlockedChapters?.includes('CH02') &&
     session.unlockedNpcs.includes('C08') &&
-    currentObjectives && !currentObjectives.error &&
-    hasSc0203Objectives(objectiveItems) &&
+    hasSc0203Evidence(session.foundEvidence) &&
     !starting && !final,
   )
 
@@ -933,11 +929,7 @@ export default function Play() {
         throw new Error('현재 면담할 수 없습니다. 수사 상태를 다시 확인해 주세요.')
       }
 
-      const objectives = await getObjectives(sid)
-      if (!isCurrent()) return
-      if (!hasSc0203Objectives(objectives.filter(
-        (item) => !item.chapter?.trim() || item.chapter.trim() === latest.currentChapter,
-      ))) {
+      if (!hasSc0203Evidence(latest.foundEvidence)) {
         throw new Error('현재 면담할 수 없습니다. 수사 목표를 확인해 주세요.')
       }
 
@@ -1053,7 +1045,22 @@ export default function Play() {
     setFieldBusy(true)
     setFieldStatus('조사 결과를 확인하는 중입니다.')
     try {
-      const result = await investigate(current.sessionId, actionId, currentAccess.revision)
+      const fresh = await getLocations(current.sessionId)
+      const latest = useGameStore.getState().session
+      if (!latest || latest.sessionId !== current.sessionId) return
+      if (fresh.currentChapter !== latest.currentChapter || fresh.revision !== latest.revision) {
+        await useGameStore.getState().refresh()
+        setFieldStatus('수사 상태가 변경되었습니다. 상태 갱신 후 다시 조사해 주세요.')
+        return
+      }
+      const permitted = fresh.locations.some(location =>
+        location.accessible && (location.actions.some(action => action.actionId === actionId && action.available) ||
+          location.subspaces.some(space => space.accessible && space.actions.some(action => action.actionId === actionId && action.available))))
+      if (!permitted) {
+        setFieldStatus('현재 조사 조건을 충족하지 못했습니다. 수사 목표와 면담 기록을 확인해 주세요.')
+        return
+      }
+      const result = await investigate(current.sessionId, actionId, fresh.revision)
       if (useGameStore.getState().session?.sessionId !== current.sessionId) return
       try {
         await useGameStore.getState().handleEvents(result.created
@@ -1071,7 +1078,10 @@ export default function Play() {
           }
           setFieldStatus('게임 상태가 변경되었거나 현재 조사할 수 없습니다. 상태를 확인해 주세요.')
         } else if (error.status === 403) {
-          setFieldStatus('아직 조사할 수 없는 자료입니다. 다른 단서나 면담을 확인하세요.')
+          if (useGameStore.getState().session?.sessionId === current.sessionId) {
+            await useGameStore.getState().refresh().catch(() => undefined)
+          }
+          setFieldStatus('서버가 조사를 거절했습니다. 갱신된 수사 상태와 선행 조건을 확인해 주세요.')
         } else if (error.status === 404) {
           setFieldStatus('현재 이 조사 자료를 찾을 수 없습니다. 상태를 다시 확인해 주세요.')
         } else if (error.status === 503) {
@@ -1307,7 +1317,7 @@ export default function Play() {
                   disabled={fieldBusy || chatTyping !== null}
                   onClick={() => void completeSc0203()}
                 >
-                  {fieldBusy ? '면담 확인 중…' : visibleSc0203Result?.dialogue.length ? '면담 기록 다시 확인' : '학적 변경 경위 면담'}
+                  {fieldBusy ? '면담 확인 중…' : visibleSc0203Result?.dialogue.length ? '면담 기록 다시 확인' : '학적 변경 경위 공식 면담 (진행 필수)'}
                 </button>
               )}
             </div>
@@ -1345,6 +1355,11 @@ export default function Play() {
                 embedded
                 npcId={selectedNpc}
                 onNpcSelect={selectNpc}
+                officialInterview={canCompleteSc0203 ? {
+                  onComplete: completeSc0203,
+                  busy: fieldBusy,
+                  completed: Boolean(visibleSc0203Result?.dialogue.length),
+                } : undefined}
                 partnerPanel={
                   sessionId &&
                   phase === 'INVESTIGATION' &&

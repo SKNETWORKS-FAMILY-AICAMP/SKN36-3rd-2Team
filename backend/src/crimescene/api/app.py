@@ -2536,14 +2536,19 @@ def create_app(
                     headers=headers,
                 )
 
-            title, body = content
+            from crimescene.api.e30_player_document import project_e30_player_document
+
+            try:
+                title, body = project_e30_player_document(content[1])
+            except (TypeError, ValueError):
+                raise HTTPException(404, "Evidence unavailable", headers=headers) from None
 
             result = EvidenceDetailResponse(
                 id=evidence_id,
-                title=rule.name,
+                title=title,
                 body=body,
                 holderId=rule.holder,
-                acquiredBy=None,
+                acquiredBy="consent",
                 confirmedRelations=[],
                 documents=[
                     EvidenceDocumentResponse(

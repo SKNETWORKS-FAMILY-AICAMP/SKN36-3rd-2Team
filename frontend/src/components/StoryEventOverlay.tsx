@@ -10,10 +10,12 @@ import {
 import { storyEventImageUrl } from '../api/httpApi'
 import { playCue } from '../lib/gameAudio'
 import { useGameStore } from '../store/gameStore'
+import { NPC_PUBLIC } from '../data/characters'
+import CharacterPortrait from './CharacterPortrait'
 import StoryHistory from './StoryHistory'
 import StorySceneImage from './StorySceneImage'
 import TypingText from './TypingText'
-import { Archive } from 'lucide-react'
+import { Archive, Bot } from 'lucide-react'
 import styles from './StoryEventOverlay.module.css'
 
 interface EventQueue {
@@ -50,6 +52,44 @@ function splitStoryText(text: string, limit = 650): string[] {
   }
 
   return pages.length ? pages : ['']
+}
+
+// 전환 장면 본문을 대사 한 줄씩으로 나눈다(빈 줄 제외). 내용은 바꾸지 않는다
+function splitLines(text: string): string[] {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  return lines.length ? lines : ['']
+}
+
+type Speaker =
+  | { kind: 'partner' }
+  | { kind: 'investigator' }
+  | { kind: 'npc'; id: string; name: string }
+  | { kind: 'narration' }
+
+// 줄 맨 앞 「이름:」으로 화자를 고르고, 이름은 지운 대사만 돌려준다(모르는 이름이면 줄 그대로 내레이션)
+function parseLine(line: string): { speaker: Speaker; message: string } {
+  const m = /^([가-힣A-Za-z]{1,8}(?: [가-힣A-Za-z]{1,8})?)\s*[:：]\s*(.*)$/su.exec(line)
+  if (!m) return { speaker: { kind: 'narration' }, message: line }
+  const [, name, rest] = m
+  if (name === '동료 형사') return { speaker: { kind: 'partner' }, message: rest }
+  if (name === '탐정' || name === '수사관') return { speaker: { kind: 'investigator' }, message: rest }
+  if (name === '내레이션' || name === '나레이션') return { speaker: { kind: 'narration' }, message: rest }
+  const npc = NPC_PUBLIC.find((n) => n.name === name)
+  if (npc) return { speaker: { kind: 'npc', id: npc.id, name: npc.name }, message: rest }
+  return { speaker: { kind: 'narration' }, message: line }
+}
+
+function SpeakerBadge({ speaker }: { speaker: Speaker }) {
+  if (speaker.kind === 'partner') {
+    return <span className={`${styles.speaker} ${styles.partner}`} title="동료 형사"><Bot size={30} aria-hidden="true" /><span className={styles.srOnly}>동료 형사</span></span>
+  }
+  if (speaker.kind === 'investigator') {
+    return <img className={styles.speaker} src={`${import.meta.env.BASE_URL}assets/characters/investigator.webp`} alt="탐정" title="탐정" draggable={false} />
+  }
+  if (speaker.kind === 'npc') {
+    return <CharacterPortrait id={speaker.id as Parameters<typeof CharacterPortrait>[0]['id']} alt={speaker.name} standing={false} className={styles.speaker} />
+  }
+  return null
 }
 
 interface ReadingPosition {
@@ -173,13 +213,15 @@ export default function StoryEventOverlay() {
   // 미확인 목록만 재열람할 수 있으며 서버가 더 이상 반환하지 않는
   // 이벤트는 표시하지 않습니다. 본문을 브라우저 저장소에 저장하지 않습니다.
   const deferredCount = items.filter((item) => deferredKeys.includes(item.eventKey)).length
-  const pages = current ? splitStoryText(current.text) : ['']
+  // 전환 장면은 대사 한 줄이 한 페이지(프롤로그처럼), 증거 기록은 기존처럼 긴 본문 페이지
+  const cinematic = current ? isInterludeEvent(current) : false
+  const pages = current ? (cinematic ? splitLines(current.text) : splitStoryText(current.text)) : ['']
   const pageIndex = reading && reading.sessionId === sessionId && reading.eventKey === current?.eventKey
     ? Math.min(reading.index, pages.length - 1)
     : 0
   const lastPage = pageIndex === pages.length - 1
   // 챕터 전환 시네마틱: 서버 pending 순서 그대로, 같은 챕터의 남은 전환 장면 수만 센다
-  const cinematic = current ? isInterludeEvent(current) : false
+  const line = cinematic ? parseLine(pages[pageIndex]) : null
   const sceneLeft = current && cinematic
     ? items.filter((item) => isInterludeEvent(item) && item.chapter === current.chapter).length
     : 0
@@ -491,20 +533,34 @@ export default function StoryEventOverlay() {
           />
         )}
 
-        <div
-          id="story-event-text"
-          ref={textRef}
-          className={styles.storyText}
-          tabIndex={0}
-          key={`${sessionId}:${current.eventKey}:${pageIndex}`}
-        >
-          {/* 챕터 전환 장면만 프롤로그처럼 타이핑(누르면 바로 전체). 증거 기록은 글이 밀리지 않게 바로 전체 */}
-          {cinematic ? <TypingText text={pages[pageIndex]} /> : pages[pageIndex]}
-        </div>
+        {line ? (
+          // 전환 장면: 화자 초상화(동료 형사는 AI 아이콘) + 대사, 내레이션은 아이콘 없이 기울임꼴
+          <div
+            id="story-event-text"
+            ref={textRef}
+            className={`${styles.lineBox} ${line.speaker.kind === 'narration' ? styles.narration : ''}`}
+            tabIndex={0}
+            key={`${sessionId}:${current.eventKey}:${pageIndex}`}
+          >
+            <SpeakerBadge speaker={line.speaker} />
+            <p className={styles.lineText}><TypingText text={line.message} /></p>
+          </div>
+        ) : (
+          // 증거 기록: 글이 밀리지 않게 타이핑 없이 바로 전체
+          <div
+            id="story-event-text"
+            ref={textRef}
+            className={styles.storyText}
+            tabIndex={0}
+            key={`${sessionId}:${current.eventKey}:${pageIndex}`}
+          >
+            {pages[pageIndex]}
+          </div>
+        )}
 
         {pages.length > 1 && (
           <p className={styles.pageNumber} aria-live="polite">
-            본문 {pageIndex + 1} / {pages.length}
+            {cinematic ? '대사' : '본문'} {pageIndex + 1} / {pages.length}
           </p>
         )}
 
@@ -528,7 +584,7 @@ export default function StoryEventOverlay() {
                 if (pageIndex === 1) dialogRef.current?.querySelector<HTMLButtonElement>('[data-primary]')?.focus()
               }}
             >
-              이전 페이지
+              {cinematic ? '이전 대사' : '이전 페이지'}
             </button>
           )}
           <button
@@ -547,7 +603,7 @@ export default function StoryEventOverlay() {
             onClick={() => lastPage ? void acknowledge() : movePage(pageIndex + 1)}
             disabled={busy}
           >
-            {busy ? '기록 중…' : !lastPage ? '다음 페이지' : cinematic && sceneLeft > 1 ? '다음 장면' : '확인하고 계속'}
+            {busy ? '기록 중…' : !lastPage ? (cinematic ? '다음 대사' : '다음 페이지') : cinematic && sceneLeft > 1 ? '다음 장면' : '확인하고 계속'}
           </button>
         </div>
 

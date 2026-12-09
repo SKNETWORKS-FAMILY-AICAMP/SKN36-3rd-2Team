@@ -401,3 +401,16 @@
 .lineText { margin: 0; font-family: var(--font-serif); font-size: clamp(16px, 1.6vw, 20px); line-height: 1.8; color: var(--paper-100); }
 .narration .lineText { font-style: italic; color: #d9c29a; }
 @media (max-width: 640px) { .speaker { width: 48px; height: 48px; } }
+
+/* 전환 장면을 한 화면에: 여백·이미지 높이를 줄이고 확대 안내 문구 숨김, 내레이션은 박스 없이 */
+.cinematic { max-height: 96dvh; padding: clamp(12px, 2vw, 22px) clamp(14px, 2.4vw, 28px); }
+.cinematic .header { padding-bottom: 8px; }
+.cinematic .kicker { margin: 10px 0 4px; }
+.cinematic .title { font-size: clamp(20px, 3vw, 26px); line-height: 1.35; }
+.cinematic .rule { margin: 10px auto; }
+.cinematic .storyFigure { margin: 0 0 10px; }
+.cinematic .storyImage { max-height: 42dvh; }
+.cinematic .imageCaption { display: none; }
+.cinematic .lineBox { min-height: 72px; padding: 10px 16px; }
+.cinematic .lineBox.narration { border-color: transparent; background: transparent; padding-left: 4px; }
+.cinematic .actions { margin-top: 12px; }

@@ -558,9 +558,10 @@ export default function StoryEventOverlay() {
           </div>
         )}
 
-        {pages.length > 1 && (
+        {/* 전환 장면은 대사 번호 없이(화면을 짧게), 증거 기록만 본문 번호 */}
+        {!cinematic && pages.length > 1 && (
           <p className={styles.pageNumber} aria-live="polite">
-            {cinematic ? '대사' : '본문'} {pageIndex + 1} / {pages.length}
+            본문 {pageIndex + 1} / {pages.length}
           </p>
         )}
 
@@ -607,9 +608,11 @@ export default function StoryEventOverlay() {
           </button>
         </div>
 
+        {!cinematic && (
         <p className={styles.hint}>
           나중에 보기를 선택하면 확인 처리되지 않습니다. 미확인 기록은 「기록」에서 다시 열 수 있습니다.
         </p>
+        )}
     </dialog>
   )
 }

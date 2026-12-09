@@ -100,6 +100,31 @@ export default function ChapterAdvance() {
     return () => document.removeEventListener('keydown', onKey)
   }, [intro])
 
+  // 챕터가 새로 열리는 순간 알림(처음 불러올 때는 띄우지 않고, 이후 새로 생긴 것만)
+  const newlyOpenKey = (session?.advanceableChapters ?? []).filter((c) => !(session?.unlockedChapters ?? []).includes(c)).join(',')
+  const seenOpenRef = useRef<{ sid: string; keys: string[] } | null>(null)
+  const [opened, setOpened] = useState<string[]>([])
+  useEffect(() => {
+    if (!sessionId) return
+    const keys = newlyOpenKey ? newlyOpenKey.split(',') : []
+    const prev = seenOpenRef.current
+    seenOpenRef.current = { sid: sessionId, keys }
+    if (!prev || prev.sid !== sessionId) return
+    const fresh = keys.filter((k) => !prev.keys.includes(k))
+    if (fresh.length) setOpened(fresh)
+  }, [sessionId, newlyOpenKey])
+  useEffect(() => {
+    if (!opened.length) return
+    const t = window.setTimeout(() => setOpened([]), 6000)
+    return () => window.clearTimeout(t)
+  }, [opened])
+  const openedNote = opened.length ? (
+    <div className={styles.toast} role="status">
+      <strong>새 챕터 열림</strong>
+      <span>{opened.map((c) => (titles[c] && titles[c] !== c ? `${c} · ${titles[c]}` : DESC[c] ? `${c} · ${DESC[c]}` : c)).join(', ')}(으)로 이동할 수 있어요. 「다음 챕터」를 눌러 보세요.</span>
+    </div>
+  ) : null
+
   const introView = intro && sessionId ? (
     <div className={styles.introBackdrop} role="dialog" aria-modal="true" aria-labelledby="chapter-intro-title">
       <div className={styles.intro}>
@@ -114,8 +139,18 @@ export default function ChapterAdvance() {
     </div>
   ) : null
 
-  const options = chapterOptions(session?.currentChapter, session?.unlockedChapters ?? [])
-  if (!session || session.phase !== 'INVESTIGATION' || !isExpandedSession(session) || !options.length) return introView
+  const unlocked = session?.unlockedChapters ?? []
+  // 서버가 알려 준 「지금 이동할 수 있는 챕터」. 없으면(구버전 서버) 기존처럼 후보만 보여 준다
+  const advanceable = session?.advanceableChapters
+  const baseOptions = chapterOptions(session?.currentChapter, unlocked)
+  const options = advanceable
+    ? [
+        ...baseOptions,
+        ...advanceable.filter((c) => c !== session?.currentChapter && !baseOptions.some((o) => o.code === c)).map((code) => ({ code, revisit: unlocked.includes(code) })),
+      ]
+    : baseOptions
+  const newlyOpen = advanceable ? advanceable.filter((c) => !unlocked.includes(c)) : []
+  if (!session || session.phase !== 'INVESTIGATION' || !isExpandedSession(session) || !options.length) return <>{introView}{openedNote}</>
   const go = async (target: string) => {
     if (busy || session.revision === undefined) return
     setBusy(true)
@@ -145,7 +180,10 @@ export default function ChapterAdvance() {
 
   return (
     <div ref={wrapRef} className={styles.wrap}>
-      <button type="button" aria-expanded={open} onClick={() => { setMessage(null); setOpen((o) => !o) }}>{busy ? '챕터 이동 중…' : '다음 챕터'}</button>
+      <button type="button" aria-expanded={open} className={newlyOpen.length ? styles.ready : undefined} onClick={() => { setMessage(null); setOpen((o) => !o) }}>
+        {busy ? '챕터 이동 중…' : '다음 챕터'}
+        {!busy && newlyOpen.length > 0 && <span className={styles.badge}>새 챕터 열림</span>}
+      </button>
       {open && (
         <div className={styles.menu} role="dialog" aria-label="챕터 이동" aria-busy={busy}>
           {options.map(({ code, revisit }) => (
@@ -155,11 +193,23 @@ export default function ChapterAdvance() {
               {revisit && <small>다시 조사</small>}
             </button>
           ))}
+          {options.map(({ code, revisit }) => {
+            const blocked = advanceable ? !advanceable.includes(code) : false
+            return (
+              <button key={code} type="button" disabled={busy || blocked} onClick={() => void go(code)}>
+                {titles[code] && titles[code] !== code ? `${code} · ${titles[code]}` : code}
+                {DESC[code] && <small>{DESC[code]}{code === 'CH02' && !revisit && !blocked ? ' · 먼저 진행 권장' : ''}</small>}
+                {blocked ? <small className={styles.blocked}>조건 미충족 · 「목표」·「힌트」 확인</small> : newlyOpen.includes(code) ? <small className={styles.open}>새로 열림</small> : revisit && <small>다시 조사</small>}
+              </button>
+            )
+          })}
+          {!advanceable && <p className={styles.note}>조건을 채우면 이동할 수 있어요. 아직이면 이동할 때 안내가 나와요.</p>}
           {busy && <p role="status">서버에서 다음 조사 단계를 확인하고 있습니다.</p>}
           {message && <p role="status">{message}</p>}
         </div>
       )}
       {introView}
+      {openedNote}
     </div>
   )
 }

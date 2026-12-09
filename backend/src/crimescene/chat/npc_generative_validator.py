@@ -521,6 +521,7 @@ def verify_synthesis(
     claim_requirements: tuple[tuple[str, str, bool], ...] = (),
     on_provider_error: Callable[[LLMProviderError], None] | None = None,
     assess_novelty: bool = False,
+    require_complete_quotes: bool = False,
 ) -> VerifiedSynthesis | None:
 
     if not isinstance(plan, NPCReplyPlan):
@@ -532,7 +533,7 @@ def verify_synthesis(
     if type(current_revision) is not int or current_revision < 0:
         raise ValueError("Invalid current revision")
 
-    if claim_requirements:
+    if claim_requirements or require_complete_quotes:
         allow_partial = False
 
     # Revalidate the candidate against the current authorized plan.
@@ -658,6 +659,15 @@ JSON 객체 하나만 반환한다.
   불필요하게 거절하지 않는다.
 - 승인된 필수 진술과 비공개 정보 보호 규칙은 변경하지 않는다.
 """
+
+    if require_complete_quotes:
+        validation_prompt += (
+            "\n\n[COMPLETE INTERVIEW DISPLAY]\n"
+            "모든 기존 인용의 사건 관련 사실을 최종 대사에 보존한다. "
+            "누락, 부정 변경, 조건 약화, 주체 변경 또는 새 사실 추가 시 REJECT한다. "
+            "카드 제목과 내부 형식은 사실로 취급하지 않는다. "
+            "기존 JSON 판정 형식은 유지한다."
+        )
 
     if claim_requirements:
         context = plan.authorized_context

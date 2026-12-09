@@ -172,13 +172,17 @@ export default function Relations({ embedded = false, onNpcSelect }: EmbedProps 
             <h1 className="serif">인물 관계도</h1>
 
             <p>
-              조사로 확인된 관계만 붉은 실로 이어집니다.
+              확인된 관계와 공개 자료의 공동 언급을 표시합니다. 공동 언급 및 예정은 실제 관계나 만남을 확정하지 않습니다.
             </p>
 
             {loading && (
               <p role="status">
                 관계도를 불러오는 중입니다...
               </p>
+            )}
+
+            {!loading && !error && graph && edges.length === 0 && (
+              <p role="status">아직 연결할 공개 근거가 없습니다. 관련 증거를 확보해 주세요.</p>
             )}
 
             {error && (

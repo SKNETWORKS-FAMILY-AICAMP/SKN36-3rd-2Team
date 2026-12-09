@@ -2994,6 +2994,41 @@ def create_app(
                 headers={"Cache-Control": "private, no-store"},
             ) from None
 
+        if state.content_version == "case001_1120":
+            from crimescene.api.public_evidence_projection import (
+                public_evidence_records, public_relationship_candidates,
+                public_relationship_edges,
+            )
+
+            django = getattr(request.app.state, "django_content_client", None)
+            policies = getattr(request.app.state, "approved_acquisition_routes", None)
+            if isinstance(django, DjangoContentClient):
+                public_records = public_evidence_records(resources, policies, state)
+                candidates = public_relationship_candidates(public_records, visible_ids)
+                acquired = {
+                    eid for eid, item in state.evidence.items()
+                    if item.stage in {"found", "resolved"}
+                }
+                approved_ids = set()
+                try:
+                    # Query Django only for sources that would produce a line.
+                    for eid in sorted({item[0] for item in candidates}):
+                        approval = django.get_evidence_requirements(state.case_id, eid)
+                        if approval.evidence_id == eid and set(approval.prerequisites).issubset(acquired):
+                            approved_ids.add(eid)
+                except (ContentServiceError, ValueError):
+                    raise HTTPException(
+                        status_code=503,
+                        detail="관계도 공개 정보를 확인할 수 없습니다.",
+                        headers={"Cache-Control": "private, no-store"},
+                    ) from None
+
+                # No Neo4j approval flags or trusted admin relations are changed.
+                for edge in public_relationship_edges(
+                    item for item in candidates if item[0] in approved_ids
+                ):
+                    edges[edge["id"]] = RelationshipEdgeResponse(**edge)
+
         if repository.load_state(session_id) != state:
             raise HTTPException(
                 status_code=409,

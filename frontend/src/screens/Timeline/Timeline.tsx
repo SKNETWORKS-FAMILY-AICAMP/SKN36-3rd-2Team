@@ -13,8 +13,14 @@ const chapterDisplay: Record<string, string> = {
   CH03: '2026년 사건 밤 조사', CH04: '최종 추리',
 }
 
-const byTime = (a: TimelineItem, b: TimelineItem) =>
-  a.occurredAt && b.occurredAt ? a.occurredAt.localeCompare(b.occurredAt) : a.occurredAt ? -1 : b.occurredAt ? 1 : 0
+const byTime = (a: TimelineItem, b: TimelineItem) => {
+  const at = a.occurredAt ?? a.recordedAt
+  const bt = b.occurredAt ?? b.recordedAt
+  if (at && bt) return at.localeCompare(bt)
+  if (at || bt) return at ? -1 : 1
+  if (a.clockTime && b.clockTime) return a.clockTime.localeCompare(b.clockTime)
+  return a.clockTime ? -1 : b.clockTime ? 1 : 0
+}
 
 /** 마지막으로 타임라인을 본 revision(세션별, 이 기기에만) */
 const seenKey = (sessionId: string) => `serin-timeline-seen-${sessionId}`
@@ -76,6 +82,7 @@ export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; 
           aria-label="타임라인 검색"
         />
       </div>
+      {order === 'time' && <p className={styles.noMatch}>발생 기록과 문서의 예정·기재 시각은 구분됩니다. 날짜가 없는 시각은 날짜 확인 항목 뒤에 표시합니다.</p>}
       {shown.length === 0 && <p className={styles.noMatch} role="status">조건에 맞는 항목이 없습니다.</p>}
       <ol className={styles.list}>
         {shown.map((item, i) => {

@@ -2103,6 +2103,34 @@ def run_npc_chat(
         if speech is not None:
             display_text = speech
 
+    # Mandatory interview display is a separate, optional projection.
+    # Preserve the canonical reply and the original transaction result.
+    stored_interview_display = None
+    if (
+        reply.grounded and display_text != FALLBACK_REPLY
+        and evidence_dialogue is not None and not evidence_dialogue.comparison_only
+        and state.content_version == "case001_1120"
+    ):
+        from crimescene.chat.npc_interview_display import (
+            INTERVIEWS, interview_display_fallback, verified_interview_display,
+        )
+
+        pair = INTERVIEWS.get(character_id)
+        if pair is not None and evidence_dialogue.evidence_ids == (pair[0],):
+            natural = verified_interview_display(
+                state=state, character_id=character_id, query=query,
+                evidence_dialogue=evidence_dialogue, reply=reply,
+                plan=plan, context=context,
+            )
+            if natural is not None:
+                display_text, stored_interview_display = natural
+            else:
+                cleaned = interview_display_fallback(
+                    reply.text, reply.source_ids, character_id,
+                )
+                if cleaned is not None:
+                    display_text = cleaned
+
     # Keep canonical quotes for memory validation.
     # Persist presentation separately for expanded grounded turns.
     exchange = session_store.append_verified_exchange(
@@ -2111,7 +2139,7 @@ def run_npc_chat(
         user_message=query,
         reply=reply,
         **(
-            {"display_text": display_text}
+            {"display_text": stored_interview_display or display_text}
             if (
                 state.content_version == "case001_1120"
                 and (

@@ -4,9 +4,11 @@ import { useLocation } from 'react-router-dom'
 import {
   acknowledgeStoryEvent,
   getPendingStoryEvents,
+  isInterludeEvent,
   type PendingStoryEvent,
 } from '../api/storyEventApi'
 import { storyEventImageUrl } from '../api/httpApi'
+import { playCue } from '../lib/gameAudio'
 import { useGameStore } from '../store/gameStore'
 import StoryHistory from './StoryHistory'
 import StorySceneImage from './StorySceneImage'
@@ -176,6 +178,20 @@ export default function StoryEventOverlay() {
     ? Math.min(reading.index, pages.length - 1)
     : 0
   const lastPage = pageIndex === pages.length - 1
+  // 챕터 전환 시네마틱: 서버 pending 순서 그대로, 같은 챕터의 남은 전환 장면 수만 센다
+  const cinematic = current ? isInterludeEvent(current) : false
+  const sceneLeft = current && cinematic
+    ? items.filter((item) => isInterludeEvent(item) && item.chapter === current.chapter).length
+    : 0
+  // 전환 스토리가 새 챕터로 처음 뜰 때 한 번만 효과음
+  const cuedRef = useRef('')
+  useEffect(() => {
+    if (!sessionId || !current || !cinematic) return
+    const key = `${sessionId}:${current.chapter}`
+    if (cuedRef.current === key) return
+    cuedRef.current = key
+    void playCue('chapter')
+  }, [sessionId, current, cinematic])
 
   const movePage = (index: number) => {
     if (!sessionId || !current || busyRef.current) return
@@ -432,7 +448,7 @@ export default function StoryEventOverlay() {
   return (
     <dialog
       ref={dialogRef}
-      className={styles.dialog}
+      className={`${styles.dialog} ${cinematic ? styles.cinematic : ''}`}
       aria-labelledby="story-event-title"
       aria-describedby="story-event-text"
       onCancel={(event) => {
@@ -453,8 +469,10 @@ export default function StoryEventOverlay() {
         </div>
 
         <p className={styles.kicker}>
-          사건 기록
-          {items.length > 1 && <span className={styles.pendingCount}>미확인 {items.length}개</span>}
+          {cinematic ? '챕터 전환' : '사건 기록'}
+          {cinematic
+            ? sceneLeft > 1 && <span className={styles.pendingCount}>남은 장면 {sceneLeft}개</span>
+            : items.length > 1 && <span className={styles.pendingCount}>미확인 {items.length}개</span>}
         </p>
 
         <h2
@@ -480,8 +498,8 @@ export default function StoryEventOverlay() {
           tabIndex={0}
           key={`${sessionId}:${current.eventKey}:${pageIndex}`}
         >
-          {/* STEP 63: 프롤로그·면담과 같은 타이핑(설정 속도 따름), 본문을 누르면 바로 전체 */}
-          <TypingText text={pages[pageIndex]} />
+          {/* 챕터 전환 장면만 프롤로그처럼 타이핑(누르면 바로 전체). 증거 기록은 글이 밀리지 않게 바로 전체 */}
+          {cinematic ? <TypingText text={pages[pageIndex]} /> : pages[pageIndex]}
         </div>
 
         {pages.length > 1 && (
@@ -529,12 +547,12 @@ export default function StoryEventOverlay() {
             onClick={() => lastPage ? void acknowledge() : movePage(pageIndex + 1)}
             disabled={busy}
           >
-            {busy ? '기록 중…' : lastPage ? '확인하고 계속' : '다음 페이지'}
+            {busy ? '기록 중…' : !lastPage ? '다음 페이지' : cinematic && sceneLeft > 1 ? '다음 장면' : '확인하고 계속'}
           </button>
         </div>
 
         <p className={styles.hint}>
-          나중에 보기를 선택하면 확인 처리되지 않습니다. 현재 챕터에서 미확인 기록을 다시 열 수 있습니다.
+          나중에 보기를 선택하면 확인 처리되지 않습니다. 미확인 기록은 「기록」에서 다시 열 수 있습니다.
         </p>
     </dialog>
   )

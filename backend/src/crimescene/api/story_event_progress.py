@@ -85,6 +85,11 @@ def stage_story_events(
     for event_key, binding in sorted(bindings.items()):
         source_id = binding.source_story_id
 
+        from crimescene.scenario.chapter_interlude import interlude_scene_contract
+        if interlude_scene_contract(source_id) is not None:
+            # Interludes are queued exclusively by the chapter transition hook.
+            continue
+
         # 기존 큐 및 ACK 이력을 유지합니다.
         if source_id in updated.queued_story_events:
             continue

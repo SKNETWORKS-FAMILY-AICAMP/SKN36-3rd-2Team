@@ -1050,6 +1050,20 @@ def create_app(
                 detail=FINAL_INTERVIEW_DETAIL,
             )
 
+        def stage_transition_interlude(before, after, episode):
+            if getattr(request.app.state, "chapter_interludes_enabled", False) is not True:
+                return after
+            from crimescene.api.chapter_interlude_runtime import stage_chapter_interlude
+
+            django = getattr(request.app.state, "django_content_client", None)
+            bindings = getattr(request.app.state, "story_event_bindings", None)
+            if not isinstance(django, DjangoContentClient) or not isinstance(bindings, Mapping):
+                raise ContentServiceError("Interlude configuration unavailable")
+            return stage_chapter_interlude(
+                before=before, after=after, episode=episode, bindings=bindings,
+                fetch=lambda key: django.get_approved_story_event(before.case_id, key),
+            )
+
         try:
             updated = advance_chapter_atomic(
                 repository,
@@ -1057,6 +1071,7 @@ def create_app(
                 rule=rule,
                 expected_revision=payload.expectedRevision,
                 stage_events=stage_game_story_events,
+                stage_interlude=stage_transition_interlude,
             )
 
         except ContentServiceError:

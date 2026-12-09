@@ -15,6 +15,7 @@ IMAGE_HEADERS = {
 MAX_IMAGE_BYTES = 10 * 1024**2
 
 SUPPORTED_STORIES = frozenset({
+    *(f"STORY_{number:03d}" for number in range(201, 226)),
     *(
         f"STORY_{100 + number:03d}"
         for number in range(1, 31)
@@ -79,6 +80,15 @@ def resolve_story_event_image(
         return None
 
     if binding.event_key[-3:] != binding.source_story_id[-3:]:
+        return None
+
+    from crimescene.scenario.chapter_interlude import interlude_scene_contract
+    interlude = interlude_scene_contract(binding.source_story_id)
+    if interlude is not None and (
+        binding.event_key != interlude[1] or binding.chapter != interlude[2]
+        or not isinstance(binding.image_sha256, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", binding.image_sha256)
+    ):
         return None
 
     directory = Path(

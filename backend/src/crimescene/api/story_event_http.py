@@ -177,11 +177,19 @@ def create_story_event_router(
         fetch = approved_fetcher(request)
         items = []
 
+        # The queue is the authoritative acquisition order. Numeric event keys
+        # alone would reverse EP03/EP05 on the present-first route.
+        from crimescene.scenario.chapter_interlude import interlude_scene_contract
+
+        queue_order = {sid: index for index, sid in enumerate(state.queued_story_events)}
+
+        def pending_order(binding):
+            if interlude_scene_contract(binding.source_story_id) is not None:
+                return (0, queue_order.get(binding.source_story_id, len(queue_order)), binding.event_key)
+            return (1, 0, binding.event_key)
+
         try:
-            for binding in sorted(
-                verified_bindings,
-                key=lambda item: item.event_key,
-            ):
+            for binding in sorted(verified_bindings, key=pending_order):
                 try:
                     event = get_pending_story_event(
                         repository,
@@ -302,8 +310,11 @@ def create_story_event_router(
                 headers=IMAGE_HEADERS,
             ) from None
 
+        from crimescene.scenario.chapter_interlude import interlude_scene_contract
+        trigger = ("CHAPTER_STARTED" if interlude_scene_contract(sid) is not None
+                   else "EVIDENCE_COLLECTED")
         if (
-            approved.trigger_type != "EVIDENCE_COLLECTED"
+            approved.trigger_type != trigger
             or set(approved.required_evidence_ids)
                 != set(rule.all_evidence)
         ):

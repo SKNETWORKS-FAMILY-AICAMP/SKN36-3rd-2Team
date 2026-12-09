@@ -154,8 +154,8 @@ class ApprovedStoryEvent(BaseModel):
 
     event_key: str
     chapter: Literal["CH00", "CH01", "CH02", "CH03", "CH04"]
-    trigger_type: Literal["EVIDENCE_COLLECTED"]
-    required_evidence_ids: list[str] = Field(min_length=1, max_length=30)
+    trigger_type: Literal["EVIDENCE_COLLECTED", "CHAPTER_STARTED"]
+    required_evidence_ids: list[str] = Field(max_length=30)
     title: str = Field(min_length=1, max_length=120)
     text: str = Field(max_length=5000)
 
@@ -171,6 +171,15 @@ class ApprovedStoryEvent(BaseModel):
             raise ValueError("이벤트와 챕터가 일치하지 않습니다.")
 
         evidence_ids = self.required_evidence_ids
+        from crimescene.scenario.chapter_interlude import interlude_scene_contract
+
+        contract = interlude_scene_contract(f"STORY_{self.event_key[-3:]}")
+        if self.trigger_type == "CHAPTER_STARTED":
+            if (contract is None or contract[1] != self.event_key
+                or evidence_ids or not self.text.strip()):
+                raise ValueError("Invalid chapter interlude event")
+        elif not evidence_ids or contract is not None:
+            raise ValueError("Invalid evidence story event")
 
         if any(
             not re.fullmatch(r"E(?:0[1-9]|[12][0-9]|30)", item) for item in evidence_ids

@@ -33,7 +33,16 @@ export const inspectLegacyEvidence = (sessionId: string, evidenceId: string, exp
 /** 조사·추론 오류를 플레이어 문장으로. 403에도 어떤 증거가 필요한지는 말하지 않는다 */
 export function progressErrorText(error: unknown): string {
   const status = error instanceof ApiHttpError ? error.status : 0
-  if (status === 403) return '아직 확인할 수 없습니다. 다른 단서를 먼저 찾아 보세요.'
+  if (status === 403) {
+    // Only explicitly approved player-facing guidance is exposed.
+    if (error instanceof ApiHttpError && (
+      error.message === '확보한 상담 연락 기록을 정유라에게 제시하고 당시 상담 경위에 관한 진술을 먼저 확인하세요.' ||
+      error.message === '먼저 이 인물에게 해당 자료와 관련된 질문을 하여 진술을 확인하세요.'
+    )) {
+      return error.message
+    }
+    return '아직 확인할 수 없습니다. 다른 단서를 먼저 찾아 보세요.'
+  }
   if (status === 409) return '게임 상태가 바뀌었습니다. 다시 시도해 주세요.'
   if (status === 503) return '지금은 자료를 불러올 수 없습니다. 잠시 후 다시 시도해 주세요.'
   return error instanceof Error ? error.message : '요청에 실패했습니다.'

@@ -731,7 +731,7 @@ def try_verified_dialogue_reply(context, question):
             return None
 
         message = (
-            "검증된 진술 간 불일치가 발견되었습니다.\n"
+            "검증된 교차 면담 불일치: 1건.\n"
             "문지혜와 주청의 동행 지속 여부에 관한 "
             "진술이 일치하지 않습니다.\n"
             "동행 종료 시점과 이후 행적을 독립적인 "
@@ -750,7 +750,16 @@ def try_verified_dialogue_reply(context, question):
         else render_plan(context)
     )
 
+    analysis = original["answer"]
+
+    if text in conflict_questions:
+        analysis = (
+            "별도 분석: 일정 기록과 면담 이력\n"
+            "위 교차 면담 판정은 아래 집계에 포함하지 않습니다.\n\n"
+            + analysis
+        )
+
     return reply(
-        [message, original["answer"]],
+        [message, analysis],
         [*ids, *original["evidenceIds"]],
     )

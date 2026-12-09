@@ -154,3 +154,29 @@ def test_explicit_evidence_requests_preserved():
         context("WITNESS_INTERVIEW_PENDING"),
         "E28 분석해 주세요.",
     ) is None
+
+
+def test_conflict_counts_are_distinguished():
+    result = try_verified_dialogue_reply(
+        context("ALIBI_CONFLICT_VERIFIED"),
+        "진술 모순 분석",
+    )
+
+    answer = result["answer"]
+
+    assert "검증된 교차 면담 불일치: 1건" in answer
+    assert "별도 분석: 일정 기록과 면담 이력" in answer
+    assert "아래 집계에 포함하지 않습니다" in answer
+    assert "직접 확인된 동일 명제 진술 상충: 0건" in answer
+    assert "범행을 확정할 수는 없습니다" in answer
+    assert result["evidenceIds"] == ["E28"]
+
+
+def test_plan_does_not_add_conflict_report_heading():
+    result = try_verified_dialogue_reply(
+        context("ALIBI_CONFLICT_VERIFIED"),
+        "수사 계획",
+    )
+
+    assert "검증된 교차 면담 불일치: 1건" in result["answer"]
+    assert "별도 분석:" not in result["answer"]

@@ -60,11 +60,13 @@ function useFoundChapter(id: string) {
 /** 획득 경로·확보 시점·보유 인물 요약 칩 (상세·비교 공용) */
 export function EvidenceChips({ detail }: { detail: EvidenceDetail }) {
   const foundCh = useFoundChapter(detail.id)
+  // 보유 인물이 아직 면담 해금 전이면 표시(서버가 준 해금 목록만 사용)
+  const holderOpen = useGameStore((s) => s.session?.unlockedNpcs.includes(detail.holderId) ?? false)
   return (
     <p className={styles.chips} aria-label="증거 요약">
       <span>{routeLabel(detail)}</span>
       {foundCh && <span>확보 · {foundCh}</span>}
-      <span>보유 · {npcName(detail.holderId)}</span>
+      <span>보유 · {npcName(detail.holderId)}{holderOpen ? '' : ' (아직 면담 불가)'}</span>
     </p>
   )
 }

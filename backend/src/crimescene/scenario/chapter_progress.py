@@ -1,7 +1,7 @@
 """CASE-001 서버 측 챕터 해금 및 전환 엔진."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from crimescene.scenario.schemas.game_state import (
@@ -291,6 +291,47 @@ def advance_chapter(
     )
 
     return apply_staged_npc_unlock(updated)
+
+
+def advanceable_chapters(
+    state: GameState,
+    *,
+    rules: Mapping | None,
+    dialogue_enabled: bool = False,
+    interview_approved: bool = False,
+) -> tuple[ChapterCode, ...]:
+    """Read-only projection of the same transition gates used by POST.
+
+    No repository writes, content service calls, or story queue staging.
+    Includes permitted revisits; clients distinguish them via unlockedChapters.
+    """
+    from crimescene.scenario.dialogue_driven_policy import final_interview_blocked
+
+    if not isinstance(rules, Mapping):
+        return ()
+    choices = next_chapter_choices(state)
+    if not choices:
+        return ()
+
+    available = []
+    for target in CHAPTER_ORDER[1:]:
+        if target not in choices and not can_revisit_investigation_chapter(state, target):
+            continue
+        rule = rules.get(target)
+        if not isinstance(rule, ChapterUnlockRule) or rule.target_chapter != target:
+            continue
+        if final_interview_blocked(
+            state, target_chapter=target,
+            enabled=dialogue_enabled, approved=interview_approved,
+        ):
+            continue
+        try:
+            # The canonical pure transition function performs all state checks.
+            advance_chapter(state, rule=rule)
+        except (PermissionError, ValueError):
+            continue
+        available.append(target)
+    return tuple(available)
 
 
 def advance_chapter_atomic(

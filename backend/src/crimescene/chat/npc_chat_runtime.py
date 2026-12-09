@@ -1811,11 +1811,34 @@ def run_npc_chat(
                 exc.code,
                 exc.status_code,
             )
-            fallback_reason = FallbackReason.PROVIDER_ERROR
-            report_fallback(
-                character_id, FallbackReason.PROVIDER_ERROR
+            from crimescene.chat.npc_required_interview_fallback import (
+                recover_required_interview,
             )
-            raise
+
+            recovered = recover_required_interview(
+                state=state,
+                character_id=character_id,
+                evidence_dialogue=evidence_dialogue,
+                resources=resources,
+                plan=contextual_plan,
+                context=context,
+                matched_topics=topics,
+                question=query,
+            )
+
+            if recovered is None:
+                fallback_reason = FallbackReason.PROVIDER_ERROR
+                report_fallback(
+                    character_id, FallbackReason.PROVIDER_ERROR
+                )
+                raise
+
+            reply = recovered
+
+            logging.getLogger(__name__).warning(
+                "NPC_REQUIRED_INTERVIEW_FALLBACK npc=%s",
+                character_id,
+            )
 
         if not reply.grounded:
             fallback_reason = FallbackReason.GROUNDING_REJECTED

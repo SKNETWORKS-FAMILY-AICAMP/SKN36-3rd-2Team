@@ -34,12 +34,6 @@ export default function TypingText({ text, onTick, onDone }: { text: string; onT
   return (
     <span onClick={() => setN(text.length)} title={done ? undefined : '눌러서 바로 보기'} style={done ? undefined : { cursor: 'pointer' }}>
       {text.slice(0, n)}
-      {/* 타이핑 중에만 보이는 넘기기 안내. 누르면 바로 전체(위 onClick) */}
-      {!done && (
-        <em aria-hidden="true" style={{ marginLeft: 8, fontStyle: 'normal', fontSize: 11, opacity: 0.6, whiteSpace: 'nowrap' }}>
-          ▶ 누르면 전체 보기
-        </em>
-      )}
     </span>
   )
 }

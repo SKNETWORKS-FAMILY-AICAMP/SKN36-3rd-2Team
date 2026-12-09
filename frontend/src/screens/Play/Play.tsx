@@ -35,6 +35,13 @@ import { onPlayOpen } from '../embed'
 import ChapterAdvance from '../../components/ChapterAdvance'
 import styles from './Play.module.css'
 
+// 목표 창 챕터 이름(타임라인·다음 챕터와 같은 이름). 모르는 값이면 코드 그대로
+const CHAPTER_NAME: Record<string, string> = {
+  CH00: '프롤로그', CH01: '초기 수사', CH02: '2016년 기록 조사',
+  CH03: '2026년 사건 밤 조사', CH04: '최종 추리',
+}
+const chapterName = (code?: string | null) => (code ? CHAPTER_NAME[code.trim()] ?? code : '')
+
 function Panel({ title, kind, children, onClose }: { title: string; kind: Modal['kind']; children: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -1334,7 +1341,7 @@ export default function Play() {
             <button type="button" onClick={() => navigate('/')}>메인으로 돌아가기</button>
           </div>}
           {goalOpen && <section id="play-goals" className={`${styles.notice} ${styles.goalNotice}`} aria-label="현재 목표">
-            <strong>현재 목표{chapter ? ` · ${chapter}` : ''}</strong>
+            <strong>현재 목표{chapter ? ` · ${chapterName(chapter)}` : ''}</strong>
 
           {!sessionId ? <p>게임을 시작하면 현재 수사 목표를 확인할 수 있습니다.</p>
             : !currentObjectives ? <p role="status">목표를 불러오는 중입니다.</p>
@@ -1342,7 +1349,7 @@ export default function Play() {
             : objectiveItems.length === 0 ? <p>{goalStatusText}</p>
             : <ul className={styles.objectiveList}>{objectiveItems.map((item) => <li key={item.objectiveId} className={styles.objectiveItem}>
                 <div className={styles.objectiveHead}>
-                  {item.chapter?.trim() && <small>{item.chapter}</small>}
+                  {item.chapter?.trim() && <small>{chapterName(item.chapter)}</small>}
                   <strong>{objectiveTitle(item)}</strong>
                   <span className={objectiveStatusLabel(item.status) === '완료' ? styles.objectiveDone : styles.objectiveActive}>{objectiveStatusLabel(item.status)}</span>
                 </div>

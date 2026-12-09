@@ -1,4 +1,4 @@
-﻿"""Issue #165 - objective and inference API tests."""
+"""Issue #165 - objective and inference API tests."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -371,10 +371,10 @@ def test_objective_unlocked_previous_chapter_visible(runtime):
 
     app.state.approved_objective_rules += (
         ObjectiveRule(
-            objective_id="OBJ_FIND_STUDENT_RECORD",
+            objective_id="OBJ_CHECK_DRAFT_EMAIL",
             chapter="CH01",
             required_evidence=frozenset(),
-            target_evidence=frozenset({"E12"}),
+            target_evidence=frozenset({"E20"}),
         ),
     )
 
@@ -389,11 +389,11 @@ def test_objective_unlocked_previous_chapter_visible(runtime):
         for item in response.json()["items"]
     }
 
-    previous = items["OBJ_FIND_STUDENT_RECORD"]
+    previous = items["OBJ_CHECK_DRAFT_EMAIL"]
 
     assert previous["chapter"] == "CH01"
     assert previous["status"] == "ACTIVE"
-    assert previous["title"] == "학생 기록 조사"
+    assert previous["title"] == "신기범의 일정 확인"
 
 
 def test_objective_unknown_display_uses_safe_fallback(runtime):

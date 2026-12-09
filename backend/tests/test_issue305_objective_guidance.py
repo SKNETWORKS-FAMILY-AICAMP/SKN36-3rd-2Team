@@ -80,7 +80,17 @@ def test_ch01_initial_guidance():
         items = client.get(url).json()["items"]
 
         assert len(items) == 1
+        assert items[0]["objectiveId"] == "GUIDANCE_CH01_INITIAL"
+
+        # E11 alone must not expose the CH02 records-room goal in CH01.
+        state = state.model_copy(update={
+            "current_chapter": "CH02",
+            "unlocked_chapters": ["CH00", "CH01", "CH02"],
+        })
+        items = client.get(url).json()["items"]
+        assert len(items) == 1
         assert items[0]["objectiveId"] == rule.objective_id
+        assert items[0]["chapter"] == "CH02"
         assert items[0]["status"] == "ACTIVE"
 
         state = state.model_copy(update={
@@ -94,6 +104,7 @@ def test_ch01_initial_guidance():
 
         assert len(items) == 1
         assert items[0]["status"] == "COMPLETED"
+        assert items[0]["chapter"] == "CH02"
 
         state = state.model_copy(update={"evidence": {}})
         app.state.approved_objective_rules = ()

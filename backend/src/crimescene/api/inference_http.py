@@ -1,6 +1,7 @@
 """Issue #165 - owner-scoped objective and inference API."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from types import MappingProxyType
 
 from fastapi import APIRouter, Cookie, HTTPException, Request, Response
@@ -178,6 +179,15 @@ def create_inference_router(
         items = []
 
         for rule in rules:
+            # The approved source labels the student-record objective CH01,
+            # but the approved E12 investigation is in CH02. Correct only
+            # this exact public projection; never rewrite the signed manifest.
+            if (
+                rule.objective_id == "OBJ_FIND_STUDENT_RECORD"
+                and rule.chapter == "CH01"
+                and rule.target_evidence == frozenset({"E12"})
+            ):
+                rule = replace(rule, chapter="CH02")
             status = objective_status(state, rule)
 
             if status == "LOCKED":

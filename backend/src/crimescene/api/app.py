@@ -88,6 +88,7 @@ from crimescene.scenario.case_truth import CaseTruth
 from crimescene.scenario.chapter_progress import (
     ChapterUnlockRule,
     advance_chapter_atomic,
+    advanceable_chapters,
     can_revisit_investigation_chapter,
     chapter_blocked_detail,
     next_chapter_choices,
@@ -157,6 +158,7 @@ class GameResponse(BaseModel):
 
     currentChapter: str
     unlockedChapters: list[str]
+    advanceableChapters: list[str] = Field(default_factory=list)
 
     activeCharacterId: str
     unlockedCharacters: list[str]
@@ -810,6 +812,12 @@ def create_app(
             events=events if events is not None else [],
             currentChapter=state.current_chapter,
             unlockedChapters=list(state.unlocked_chapters),
+            advanceableChapters=list(advanceable_chapters(
+                state,
+                rules=getattr(app.state, "chapter_unlock_rules", None),
+                dialogue_enabled=getattr(app.state, "dialogue_driven_enabled", False),
+                interview_approved=getattr(app.state, "dialogue_interview_gate", False),
+            )),
             e30ConsentAvailable=e30_consent_available(
                 state,
                 getattr(app.state, "e30_approval_check", None), review_key=getattr(app.state, "e30_consent_review_key", None)),

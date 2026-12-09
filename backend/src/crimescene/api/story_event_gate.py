@@ -21,6 +21,10 @@ def select_releasable_story_event(
     if not isinstance(state, GameState):
         raise TypeError("GameState가 필요합니다.")
 
+    # Interludes require the separate transition queue and digest gate.
+    if event.trigger_type != "EVIDENCE_COLLECTED":
+        return None
+
     if state.case_id != "CASE-001":
         return None
 

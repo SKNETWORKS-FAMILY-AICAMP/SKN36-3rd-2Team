@@ -33,6 +33,10 @@ def queue_story_event_atomic(
     if not isinstance(conditions, StoryEventConditions):
         raise TypeError("StoryEventConditions required")
 
+    from crimescene.scenario.chapter_interlude import interlude_scene_contract
+    if interlude_scene_contract(conditions.story_id) is not None:
+        raise PermissionError("Interlude requires verified chapter transition")
+
     state = repository.load_state(session_id)
 
     # A previously queued event remains available for recovery.

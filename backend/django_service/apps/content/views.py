@@ -265,8 +265,17 @@ class InternalApprovedStoryEventView(APIView):
         if not is_runtime_approved(event):
             raise Http404
 
-        # 아직 계약이 없는 이벤트 유형은 런타임에서 차단합니다.
-        if event.trigger_type != StoryEvent.TriggerType.EVIDENCE_COLLECTED:
+        if event.trigger_type == StoryEvent.TriggerType.CHAPTER_STARTED:
+            from apps.content.chapter_interlude_contract import approved_interlude_response
+
+            result = approved_interlude_response(event)
+            if result is None:
+                raise Http404
+            return Response(result)
+
+        # Other trigger types remain unpublished. Reserve 201-225 for interludes.
+        if (event.trigger_type != StoryEvent.TriggerType.EVIDENCE_COLLECTED
+            or event.event_key[-3:] in {str(i) for i in range(201, 226)}):
             raise Http404
 
         conditions = event.conditions

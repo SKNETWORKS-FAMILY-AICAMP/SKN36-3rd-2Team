@@ -153,6 +153,7 @@ RUNTIME_ATTRIBUTES = (
     "chapter_unlock_rules",
     "story_event_bindings",
     "story_event_conditions",
+    "chapter_interludes_enabled",
 )
 
 
@@ -249,6 +250,10 @@ async def _load_expanded_lifespan(
                 manifest=manifest,
                 release_version=RELEASE_VERSION,
             )
+
+            from crimescene.api.chapter_interlude_runtime import configure_chapter_interludes
+            configure_chapter_interludes(app=app, manifest=manifest,
+                release_root=RELEASE_ROOT, release_version=RELEASE_VERSION)
 
             app.state.fund_gap_puzzle_ready = (
                 configure_expanded_puzzle(

@@ -300,6 +300,9 @@ def advance_chapter_atomic(
     rule: ChapterUnlockRule | None,
     expected_revision: int | None = None,
     stage_events: Callable[[GameState], GameState] | None = None,
+    stage_interlude: (
+        Callable[[GameState, GameState, str], GameState] | None
+    ) = None,
 ) -> GameState:
     """챕터 전환과 이벤트 큐를 원자적으로 저장합니다."""
 
@@ -321,6 +324,21 @@ def advance_chapter_atomic(
         raise ValueError("GameState revision이 일치하지 않습니다.")
 
     updated = advance_chapter(current, rule=rule)
+
+    # Select only after the original chapter rules have passed.
+    if stage_interlude is not None:
+        from crimescene.scenario.chapter_interlude import (
+            select_chapter_interlude,
+        )
+
+        episode = select_chapter_interlude(current, updated)
+
+        if episode is not None:
+            updated = stage_interlude(
+                current,
+                updated,
+                episode,
+            )
 
     # 새 챕터에서 허용되는 이벤트만 평가합니다.
     if stage_events is not None:

@@ -122,9 +122,14 @@ def select_approved_queued_story_event(
     if binding.source_story_id not in state.queued_story_events:
         return None
 
+    from crimescene.scenario.chapter_interlude import interlude_scene_contract
+
+    # An earned interlude may remain unread when the player changes chapters.
+    # Evidence stories keep the original current-chapter restriction.
+    interlude = interlude_scene_contract(binding.source_story_id)
     if (
-        binding.chapter != state.current_chapter
-        or binding.chapter not in state.unlocked_chapters
+        binding.chapter not in state.unlocked_chapters
+        or (interlude is None and binding.chapter != state.current_chapter)
     ):
         return None
 
@@ -156,6 +161,23 @@ def select_approved_queued_story_event(
             != story_event_payload_sha256(approved_event)
     ):
         return None
+
+    from crimescene.scenario.chapter_interlude import interlude_story_ids
+
+    if interlude is not None:
+        episode, key, chapter, flag = interlude
+        if (state.content_version != "case001_1120"
+            or binding.event_key != key or binding.chapter != chapter
+            or approved_event.trigger_type != "CHAPTER_STARTED"
+            or approved_event.required_evidence_ids
+            or flag not in state.flags
+            or not set(interlude_story_ids(episode)).issubset(state.queued_story_events)
+            or not isinstance(binding.payload_sha256, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", binding.payload_sha256)
+            or not isinstance(binding.image_sha256, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", binding.image_sha256)):
+            return None
+        return approved_event
 
     # Reuse the existing server-side evidence and chapter policy.
     if not select_releasable_story_event(approved_event, state):

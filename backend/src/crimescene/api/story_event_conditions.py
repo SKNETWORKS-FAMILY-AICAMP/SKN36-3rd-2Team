@@ -84,6 +84,15 @@ class StoryEventConditions:
         elif not self.required_flags:
             raise ValueError("A verified server action is required")
 
+        from crimescene.scenario.chapter_interlude import interlude_scene_contract
+
+        interlude = interlude_scene_contract(self.story_id)
+        if interlude is not None and (
+            self.chapter != interlude[2] or self.all_evidence or self.any_evidence
+            or self.required_flags != frozenset({interlude[3]})
+        ):
+            raise ValueError("Invalid chapter interlude conditions")
+
 
 def matches_story_event_prerequisites(
     conditions: StoryEventConditions,

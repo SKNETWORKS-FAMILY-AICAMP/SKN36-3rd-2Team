@@ -201,7 +201,9 @@ export default function Play() {
   const bothPanels = dockOpen && notePanelOpen
 
   const toggleTool = (kind: DockTool) => {
-    setExpandedTool(false)
+    // 넓게 보기가 되는 도구(증거·인물) 사이를 오갈 때는 넓게 보기 유지. 닫거나 다른 도구로 가면 작게
+    const keepExpanded = dockTool !== kind && (kind === 'evidence' || kind === 'relations')
+    if (!keepExpanded) setExpandedTool(false)
     setDockTool((old) => old === kind ? null : kind)
   }
   const closeTool = () => { setExpandedTool(false); setDockTool(null) }

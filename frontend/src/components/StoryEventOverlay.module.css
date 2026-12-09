@@ -369,3 +369,18 @@
 .noticeInline { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--paper-200); }
 .noticeInline > span { color: var(--brass-400); white-space: nowrap; }
 .noticeInline button { white-space: nowrap; }
+
+/* 챕터 전환 시네마틱: 이미지 중심, 넓은 창 (색은 기존 세피아·녹색 변수 그대로) */
+.cinematic {
+  width: min(1100px, calc(100vw - 24px));
+  padding: clamp(16px, 3vw, 32px);
+  background: linear-gradient(180deg, var(--ink-900, #0d0c0b), var(--ink-800));
+}
+.cinematic .kicker { margin: 18px 0 8px; }
+.cinematic .title { text-align: center; }
+.cinematic .rule { margin: 16px auto; }
+.cinematic .storyFigure { margin: 0 0 18px; }
+.cinematic .storyText { font-family: var(--font-serif); line-height: 1.9; }
+@media (max-width: 640px) {
+  .cinematic { width: calc(100vw - 12px); padding: 14px; }
+}

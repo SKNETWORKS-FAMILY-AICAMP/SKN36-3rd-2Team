@@ -8,6 +8,12 @@ export interface PendingStoryEvent {
   hasImage?: boolean
 }
 
+/** 챕터 전환 시네마틱 장면인지(서버 eventKey 번호 201~225). 본문·순서는 서버 응답 그대로 쓴다 */
+export function isInterludeEvent(event: Pick<PendingStoryEvent, 'eventKey'>): boolean {
+  const n = Number(event.eventKey.slice(-3))
+  return n >= 201 && n <= 225
+}
+
 export interface StoryEventAck {
   eventKey: string
   acknowledged: boolean

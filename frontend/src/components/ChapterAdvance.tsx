@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { ApiHttpError } from '../api/httpApi'
+import { getPendingStoryEvents, isInterludeEvent } from '../api/storyEventApi'
 import { isExpandedSession } from '../api/types'
 import { useGameStore } from '../store/gameStore'
 import TypingText from './TypingText'
@@ -122,7 +123,10 @@ export default function ChapterAdvance() {
       // 서버 전환 성공 뒤에만, 이 판에서 처음 들어온 챕터면 도입 화면
       if (INTRO[target] && !introSeen(session.sessionId, target)) {
         markIntroSeen(session.sessionId, target)
-        setIntro(target)
+        // 서버가 이 챕터의 전환 시네마틱을 대기열에 넣었으면 짧은 도입은 띄우지 않는다(기능이 꺼져 있거나 조회 실패면 기존 도입)
+        const hasInterlude = await getPendingStoryEvents(session.sessionId)
+          .then((items) => items.some((item) => item.chapter === target && isInterludeEvent(item)), () => false)
+        if (!hasInterlude && useGameStore.getState().session?.sessionId === session.sessionId) setIntro(target)
       }
     } catch (error: unknown) {
       const stale = error instanceof ApiHttpError && error.message.includes('게임 상태가 변경')

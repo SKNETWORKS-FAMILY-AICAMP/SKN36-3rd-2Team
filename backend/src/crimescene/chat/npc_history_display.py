@@ -124,6 +124,13 @@ def is_valid_stored_display(
     ):
         return True
 
+    # Deterministic interview projection removes only scoped card headings.
+    from crimescene.chat.npc_interview_display import interview_display_fallback
+
+    cleaned = interview_display_fallback(message, source_ids, character_id)
+    if cleaned is not None and display_text == cleaned:
+        return True
+
     # Preserve exact quote order and content.
     body = "\n".join(
         f"“{quote}”"
@@ -206,4 +213,7 @@ def render_stored_npc_message(
     ):
         return FALLBACK_REPLY
 
-    return stored_display
+    from crimescene.chat.npc_interview_display import interview_display_fallback
+
+    cleaned = interview_display_fallback(message, source_ids, character_id)
+    return cleaned if cleaned is not None else stored_display

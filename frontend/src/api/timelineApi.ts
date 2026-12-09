@@ -5,8 +5,13 @@ import { ApiHttpError, request } from './httpApi'
 
 export interface TimelineItem {
   id: string
-  /** 사건 시각(정렬용). 없으면 시각 순에서 맨 뒤 */
+  /** 문서에 명시된 발생 시각 (사건의 진실을 확정하지 않음) */
   occurredAt?: string | null
+  /** 공개 문서에 기재된 날짜/시각. 실제 발생을 단정하지 않는다. */
+  recordedAt?: string | null
+  /** 날짜가 없는 시각끼리만 정렬할 때 사용 */
+  clockTime?: string | null
+  timeKind?: 'EVENT' | 'PLANNED' | 'RECORDED' | null
   /** 화면에 보이는 시각 */
   timeLabel?: string | null
   title: string

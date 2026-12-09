@@ -11,6 +11,9 @@ from crimescene.api.django_content_client import (
     DjangoContentClient,
 )
 from crimescene.scenario.acquisition_policy import AcquisitionPolicy
+from crimescene.api.public_evidence_projection import (
+    public_evidence_records, public_timeline_points,
+)
 
 
 EXCLUDED_IDS = frozenset({
@@ -24,6 +27,10 @@ class TimelineItem(BaseModel):
     id: str
     occurredAt: str | None = None
     timeLabel: str | None = None
+    # Source timestamp is not necessarily the actual event time.
+    recordedAt: str | None = None
+    clockTime: str | None = None
+    timeKind: str | None = None
     title: str
     description: str
     chapterId: str | None = None
@@ -105,6 +112,7 @@ def create_timeline_router(*, repository, load_owned_request):
         }
 
         items = []
+        public_records = public_evidence_records(resources, policies, state)
 
         ordered = sorted(
             candidates,
@@ -171,6 +179,27 @@ def create_timeline_router(*, repository, load_owned_request):
                     record["discovered_revision"] if record else None
                 ),
             ))
+
+            # Keep the existing discovery row/ID; append independently sourced
+            # time rows only after all original Django and chapter gates pass.
+            for point in public_timeline_points(eid, public_records.get(eid, ())):
+                point_id = hashlib.sha256(
+                    f"{session_id}:{eid}:{point.source_line}:{point.label}".encode("utf-8")
+                ).hexdigest()
+                items.append(TimelineItem(
+                    id=f"tl_time_{point_id}",
+                    occurredAt=point.occurred_at,
+                    recordedAt=point.recorded_at,
+                    clockTime=point.clock_time,
+                    timeKind=point.kind,
+                    timeLabel=point.label,
+                    title=rule.name,
+                    description=point.description,
+                    chapterId=record["chapter"] if record else None,
+                    sourceIds=[eid],
+                    discoveryOrder=record["discovery_order"] if record else None,
+                    discoveredRevision=record["discovered_revision"] if record else None,
+                ))
 
         if repository.load_state(session_id) != state:
             raise HTTPException(

@@ -39,6 +39,7 @@ interface BackendGameState {
   revision: number
   currentChapter?: string
   unlockedChapters?: string[]
+  advanceableChapters?: string[]
   e30ConsentAvailable?: boolean
   e30ConsentGranted?: boolean
   events: BackendEvent[]
@@ -282,6 +283,7 @@ function toSessionState(
     evidenceTotal,
     currentChapter: game.currentChapter,
     unlockedChapters: game.unlockedChapters ?? [],
+    advanceableChapters: Array.isArray(game.advanceableChapters) ? game.advanceableChapters : undefined,
     consentAvailable: game.e30ConsentAvailable ?? false,
     consentGranted: game.e30ConsentGranted ?? false,
   }

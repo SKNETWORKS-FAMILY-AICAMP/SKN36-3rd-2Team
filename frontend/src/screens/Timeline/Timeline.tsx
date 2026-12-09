@@ -8,6 +8,11 @@ import styles from './Timeline.module.css'
 
 type Order = 'found' | 'time'
 
+const chapterDisplay: Record<string, string> = {
+  CH00: '프롤로그', CH01: '초기 수사', CH02: '2016년 기록 조사',
+  CH03: '2026년 사건 밤 조사', CH04: '최종 추리',
+}
+
 const byTime = (a: TimelineItem, b: TimelineItem) =>
   a.occurredAt && b.occurredAt ? a.occurredAt.localeCompare(b.occurredAt) : a.occurredAt ? -1 : b.occurredAt ? 1 : 0
 
@@ -59,7 +64,7 @@ export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; 
         )}
         {chapters.length > 1 && ['all', ...chapters].map((c) => (
           <button key={c} type="button" aria-pressed={chapter === c} onClick={() => setChapter(c)}>
-            {c === 'all' ? '전체' : c}
+            {c === 'all' ? '전체' : chapterDisplay[c] ?? c}
           </button>
         ))}
         <input

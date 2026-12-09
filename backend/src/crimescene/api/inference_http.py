@@ -205,6 +205,40 @@ def create_inference_router(
                 )
             )
 
+        # Display-only recovery guidance. Reveal only already collected evidence IDs.
+        from crimescene.scenario.investigation_progress import collected_evidence
+
+        departure_rules = getattr(request.app.state, "approved_inference_rules", ())
+        if (
+            state.case_id == "CASE-001"
+            and state.content_version == "case001_1120"
+            and state.phase == GamePhase.INVESTIGATION
+            and state.outcome in (None, "ONGOING")
+            and "CH02" in state.unlocked_chapters
+            and "INF_2016_FORCED_DEPARTURE" not in state.flags
+            and isinstance(departure_rules, tuple)
+            and any(
+                isinstance(rule, InferenceRule)
+                and rule.inference_id == "INF_2016_FORCED_DEPARTURE"
+                and rule.chapter == "CH02"
+                and rule.evidence_ids == frozenset({"E14", "E16", "E18"})
+                and rule.required_flags.issubset(state.flags)
+                for rule in departure_rules
+            )
+        ):
+            ready = frozenset({"E14", "E16", "E18"}).issubset(collected_evidence(state))
+            items.append(ObjectiveItem(
+                objectiveId="GUIDANCE_CH02_REVIEW",
+                status="ACTIVE",
+                chapter=state.current_chapter,
+                title="2016년 기록 교차 검토",
+                description=(
+                    "확보한 E14, E16, E18을 증거 비교 화면에서 함께 선택하고 추론을 제출하세요."
+                    if ready else
+                    "2016년 기록 조사에서 남은 자료를 확인하세요. 최종 추리 단계에서도 해당 조사로 돌아갈 수 있습니다."
+                ),
+            ))
+
         # Display-only guidance must never unlock content.
         chapter = state.current_chapter
 

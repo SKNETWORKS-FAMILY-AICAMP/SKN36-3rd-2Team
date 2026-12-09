@@ -1188,7 +1188,18 @@ def create_app(
                 ContentChapterResponse(
                     code=chapter.code,
                     order=chapter.order,
-                    title=chapter.title,
+                    title=(
+                        {
+                            "CH00": "프롤로그",
+                            "CH01": "초기 수사",
+                            "CH02": "2016년 기록 조사",
+                            "CH03": "2026년 사건 밤 조사",
+                            "CH04": "최종 추리",
+                        }.get(chapter.code, chapter.title)
+                        if state.content_version == "case001_1120"
+                        and chapter.title.strip() in {"", chapter.code}
+                        else chapter.title
+                    ),
                 )
                 for chapter in overview.chapters
                 if chapter.code in state.unlocked_chapters

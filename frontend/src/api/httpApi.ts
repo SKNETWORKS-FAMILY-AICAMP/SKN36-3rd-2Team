@@ -145,6 +145,7 @@ export async function request<T>(
   path: string,
   init?: RequestInit,
   timeoutMs = TIMEOUT_MS,
+  attempt = 0,
 ): Promise<T> {
   const controller = new AbortController()
 
@@ -182,6 +183,14 @@ export async function request<T>(
   }
 
   if (!response.ok) {
+    // 조회(GET)만 429일 때 최대 2번 잠깐 쉬고 다시 보낸다. 상태를 바꾸는 POST는 revision 충돌이 날 수 있어 자동 재시도하지 않는다
+    const method = (init?.method ?? 'GET').toUpperCase()
+    if (response.status === 429 && method === 'GET' && attempt < 2) {
+      const sec = Number(response.headers.get('Retry-After'))
+      const wait = Number.isFinite(sec) && sec > 0 ? Math.min(sec, 3) * 1000 : 800 * (attempt + 1)
+      await new Promise((resolve) => setTimeout(resolve, wait))
+      return request<T>(path, init, timeoutMs, attempt + 1)
+    }
     // 요청 과다(429): 서버 원문 대신 안내 문구로 통일
     if (response.status === 429) {
       const sec = Number(response.headers.get('Retry-After'))

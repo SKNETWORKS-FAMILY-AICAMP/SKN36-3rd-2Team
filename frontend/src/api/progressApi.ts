@@ -4,9 +4,18 @@ import { investigate, type InvestigationResult } from './investigationApi'
 
 const gamePath = (sessionId: string) => `/games/${encodeURIComponent(sessionId)}`
 
+// 인물 선택(POST)은 한 번에 하나씩만 보낸다(빠르게 인물을 바꿔도 동시에 몰리지 않게). 실패해도 다음 요청은 진행
+let selectChain: Promise<unknown> = Promise.resolve()
+function selectNpc<T>(sessionId: string, npcId: string): Promise<T> {
+  const run = selectChain.catch(() => undefined).then(() =>
+    request<T>(`${gamePath(sessionId)}/characters/${encodeURIComponent(npcId)}/select`, { method: 'POST' }))
+  selectChain = run
+  return run
+}
+
 /** 면담 중 자료 확인. 서버가 「지금 revision에 선택된 인물」을 보므로 그 인물을 다시 선택한 뒤 받은 revision으로 조사한다 */
 export async function investigateWithNpc(sessionId: string, npcId: string, actionId: string): Promise<InvestigationResult> {
-  const game = await request<{ revision: number }>(`${gamePath(sessionId)}/characters/${encodeURIComponent(npcId)}/select`, { method: 'POST' })
+  const game = await selectNpc<{ revision: number }>(sessionId, npcId)
   return investigate(sessionId, actionId, game.revision)
 }
 
@@ -21,7 +30,7 @@ export const submitInference = (sessionId: string, expectedRevision: number, evi
   request<InferenceResult>(`${gamePath(sessionId)}/inferences`, post({ expectedRevision, evidenceIds }))
 /** 레거시 증거(E01~E10): 지금 인물·붙인 증거로 받을 수 있는 증거만 서버가 알려 준다. 인물을 먼저 맞춰 둔다(같은 인물이면 서버는 그대로) */
 export async function listLegacyEvidence(sessionId: string, npcId: string, presented: string[]) {
-  await request(`${gamePath(sessionId)}/characters/${encodeURIComponent(npcId)}/select`, { method: 'POST' })
+  await selectNpc(sessionId, npcId)
   const query = presented.map((id) => `presentedEvidenceIds=${encodeURIComponent(id)}`).join('&')
   return request<{ revision: number; items: { evidenceId: string }[] }>(`${gamePath(sessionId)}/legacy-evidence${query ? `?${query}` : ''}`)
 }

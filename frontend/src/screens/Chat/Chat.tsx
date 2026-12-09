@@ -156,15 +156,16 @@ export default function Chat({
     setLegacy(null)
     if (!session || !npcId || session.phase !== 'INVESTIGATION') return
     let alive = true
-    listLegacyEvidence(session.sessionId, npcId, draft)
+    // 인물을 빠르게 바꾸면 인물 선택 요청이 몰려 429가 나므로, 0.4초 멈춘 뒤에만 조회한다
+    const timer = window.setTimeout(() => listLegacyEvidence(session.sessionId, npcId, draft)
       .then((r) => {
         if (!alive) return
         setLegacy({ revision: r.revision, ids: r.items.map((i) => i.evidenceId) })
         // 다른 인물을 고르면 서버 revision이 1 오르므로 화면 상태도 맞춘다
         if (r.revision !== useGameStore.getState().session?.revision) void useGameStore.getState().refresh().catch(() => undefined)
       })
-      .catch(() => { /* 조회 실패는 버튼만 숨긴다 */ })
-    return () => { alive = false }
+      .catch(() => { /* 조회 실패는 버튼만 숨긴다 */ }), 400)
+    return () => { alive = false; window.clearTimeout(timer) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.sessionId, session?.phase, npcId, draftKey, foundCount])
   const takeLegacy = async (evidenceId: string) => {

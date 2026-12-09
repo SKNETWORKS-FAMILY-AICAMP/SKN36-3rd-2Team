@@ -9,6 +9,8 @@ import styles from './ChapterAdvance.module.css'
 
 const BRANCH = ['CH02', 'CH03']
 const DESC: Record<string, string> = {
+  CH00: '프롤로그',
+  CH01: '초기 수사',
   CH02: '2016년 기록 조사',
   CH03: '2026년 사건 밤 조사',
   CH04: '최종 추리',
@@ -41,10 +43,14 @@ function chapterOptions(current = '', unlocked: string[]): { code: string; revis
   const locked = (c: string) => !unlocked.includes(c)
   if (current === 'CH00') return [{ code: 'CH01' }]
   if (current === 'CH01') return BRANCH.filter(locked).map((code) => ({ code }))
+  if (!locked('CH04')) {
+    if (current === 'CH04' && !locked('CH02')) return [{ code: 'CH02', revisit: true }]
+    if (current === 'CH02') return [{ code: 'CH04', revisit: true }]
+    return []
+  }
   if (!BRANCH.includes(current)) return []
   const rest = BRANCH.filter(locked)
   if (rest.length) return rest.map((code) => ({ code }))
-  if (!locked('CH04')) return []
   const other = BRANCH.find((c) => c !== current)!
   return [{ code: 'CH04' }, { code: other, revisit: true }]
 }
@@ -86,7 +92,7 @@ export default function ChapterAdvance() {
   useEffect(() => {
     if (!sessionId) return
     api.getChapterTitles(sessionId).then(setTitles, () => setTitles({}))
-  }, [sessionId])
+  }, [sessionId, session?.revision])
   useEffect(() => {
     if (!intro) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIntro(null) }
@@ -144,7 +150,7 @@ export default function ChapterAdvance() {
         <div className={styles.menu} role="dialog" aria-label="챕터 이동" aria-busy={busy}>
           {options.map(({ code, revisit }) => (
             <button key={code} type="button" disabled={busy} onClick={() => void go(code)}>
-              {titles[code] && titles[code] !== code ? `${code} · ${titles[code]}` : code}
+              {titles[code] && titles[code] !== code ? titles[code] : DESC[code] ?? code}
               {DESC[code] && <small>{DESC[code]}{code === 'CH02' && !revisit ? ' · 먼저 진행 권장' : ''}</small>}
               {revisit && <small>다시 조사</small>}
             </button>

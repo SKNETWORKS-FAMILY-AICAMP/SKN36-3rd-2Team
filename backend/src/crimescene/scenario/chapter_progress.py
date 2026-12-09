@@ -96,6 +96,12 @@ def next_chapter_choices(
 
     unlocked = set(state.unlocked_chapters)
 
+    if {"CH02", "CH03", "CH04"}.issubset(unlocked):
+        if current == "CH04":
+            return ("CH02",)
+        if current == "CH02":
+            return ("CH04",)
+
     if current == "CH00":
         return ("CH01",)
 
@@ -133,11 +139,20 @@ def can_revisit_investigation_chapter(
         and state.content_version == "case001_1120"
         and state.phase == GamePhase.INVESTIGATION
         and state.outcome in (None, "ONGOING")
-        and state.current_chapter in {"CH02", "CH03"}
-        and target_chapter in {"CH02", "CH03"}
         and target_chapter != state.current_chapter
+        and target_chapter in state.unlocked_chapters
         and {"CH02", "CH03"}.issubset(state.unlocked_chapters)
-        and "CH04" not in state.unlocked_chapters
+        and (
+            (
+                "CH04" not in state.unlocked_chapters
+                and state.current_chapter in {"CH02", "CH03"}
+                and target_chapter in {"CH02", "CH03"}
+            )
+            or (
+                "CH04" in state.unlocked_chapters
+                and {state.current_chapter, target_chapter} == {"CH02", "CH04"}
+            )
+        )
     )
 
 

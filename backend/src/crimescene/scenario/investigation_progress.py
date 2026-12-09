@@ -209,8 +209,15 @@ def submit_inference(
 
         seen.add(rule.rule_id)
 
+        # Recover this previously unlocked inference without advancing or rewinding the game.
+        recover_departure = (
+            rule.inference_id == "INF_2016_FORCED_DEPARTURE"
+            and rule.chapter == "CH02"
+            and rule.evidence_ids == frozenset({"E14", "E16", "E18"})
+            and state.current_chapter in {"CH03", "CH04"}
+        )
         if (
-            rule.chapter == state.current_chapter
+            (rule.chapter == state.current_chapter or recover_departure)
             and rule.chapter in state.unlocked_chapters
             and rule.evidence_ids == evidence_ids
             and rule.required_flags.issubset(state.flags)

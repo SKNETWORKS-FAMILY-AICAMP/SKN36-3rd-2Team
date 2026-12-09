@@ -484,3 +484,6 @@
     max-height: 58dvh;
   }
 }
+
+/* 내레이션(화자 없는 줄): 기울임꼴·세피아로 대사와 구분 */
+.narration { font-style: italic; color: #d9c29a; }

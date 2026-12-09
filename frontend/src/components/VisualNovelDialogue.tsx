@@ -131,13 +131,16 @@ export default function VisualNovelDialogue({
       </div>
 
       <div className={styles.dialogue}>
-        <div className={styles.name}>
-          {investigator ? '수사관' : speaker ? speaker.name : '기록'}
-        </div>
+        {/* 프롤로그(시네마틱)는 이름표 없이 대사만. 누가 말하는지는 초상화로 보여 준다 */}
+        {!cinematic && (
+          <div className={styles.name}>
+            {investigator ? '수사관' : speaker ? speaker.name : '기록'}
+          </div>
+        )}
 
         <button
           type="button"
-          className={styles.message}
+          className={`${styles.message} ${!investigator && !speaker ? styles.narration : ''}`}
           onClick={advance}
           aria-label="대사 표시 또는 다음 대사"
         >

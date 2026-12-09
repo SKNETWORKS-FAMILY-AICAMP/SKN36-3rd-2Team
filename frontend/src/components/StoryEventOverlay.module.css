@@ -380,7 +380,24 @@
 .cinematic .title { text-align: center; }
 .cinematic .rule { margin: 16px auto; }
 .cinematic .storyFigure { margin: 0 0 18px; }
-.cinematic .storyText { font-family: var(--font-serif); line-height: 1.9; }
 @media (max-width: 640px) {
   .cinematic { width: calc(100vw - 12px); padding: 14px; }
 }
+
+/* 전환 장면 대사 칸: 화자 초상화 + 대사 한 줄, 내레이션은 기울임꼴·세피아 */
+.lineBox {
+  display: flex; align-items: center; gap: 16px;
+  min-height: 92px; padding: 14px 18px;
+  border: 1px solid rgba(191, 157, 93, .45); border-radius: 8px;
+  background: rgba(11, 10, 9, .85);
+}
+.speaker {
+  flex: 0 0 auto; box-sizing: border-box; width: 64px; height: 64px; border-radius: 50%;
+  object-fit: cover; object-position: center top;
+  border: 1px solid var(--brass-500); background: var(--ink-900);
+}
+.partner { display: inline-flex; align-items: center; justify-content: center; color: var(--brass-400); }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.lineText { margin: 0; font-family: var(--font-serif); font-size: clamp(16px, 1.6vw, 20px); line-height: 1.8; color: var(--paper-100); }
+.narration .lineText { font-style: italic; color: #d9c29a; }
+@media (max-width: 640px) { .speaker { width: 48px; height: 48px; } }

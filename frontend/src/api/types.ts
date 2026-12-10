@@ -7,6 +7,7 @@ export type GameEventType = 'evidence_found' | 'npc_unlocked' | 'note_added'
 export interface GameEvent {
   type: GameEventType
   id: string
+  acquiredBy?: 'consent'
 }
 
 export interface Collection {
@@ -66,6 +67,7 @@ export interface AvailableEvidence {
   evidenceId: string
   name: string
   score: number
+  acquiredBy?: 'consent'
 }
 
 export interface EvidenceDetail {

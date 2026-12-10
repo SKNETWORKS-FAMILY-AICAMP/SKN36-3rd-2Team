@@ -351,6 +351,7 @@ class EvidenceAvailableItemResponse(BaseModel):
     evidenceId: str
     name: str
     score: int
+    acquiredBy: str | None = None
 
 
 class EvidenceAvailableResponse(BaseModel):
@@ -2077,6 +2078,7 @@ def create_app(
                 events.append({
                     "type": "EVIDENCE_COLLECTED",
                     "evidenceId": evidence_id,
+                    "acquiredBy": "consent",
                 })
 
             response = EvidenceCollectResponse(
@@ -2355,6 +2357,7 @@ def create_app(
                         evidenceId="E30",
                         name=rule.name,
                         score=rule.score,
+                        acquiredBy="consent",
                     )
                 )
 
@@ -2485,7 +2488,7 @@ def create_app(
             result = EvidenceAvailableResponse(items=items)
 
             return JSONResponse(
-                content=result.model_dump(mode="json"),
+                content=result.model_dump(mode="json", exclude_none=True),
                 headers={"Cache-Control": "private, no-store"},
             )
 
@@ -2496,7 +2499,7 @@ def create_app(
                 )
 
                 return JSONResponse(
-                    content=result.model_dump(mode="json"),
+                    content=result.model_dump(mode="json", exclude_none=True),
                     headers={"Cache-Control": "private, no-store"},
                 )
 
@@ -2530,7 +2533,7 @@ def create_app(
         result = EvidenceAvailableResponse(items=items)
 
         return JSONResponse(
-            content=result.model_dump(mode="json"),
+            content=result.model_dump(mode="json", exclude_none=True),
             headers={"Cache-Control": "private, no-store"},
         )
 

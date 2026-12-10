@@ -679,7 +679,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           add.push({
             id: toastSeq++,
             kind: 'evidence',
-            text: event.id === 'E30'
+            text: event.acquiredBy === 'consent' || detail.acquiredBy === 'consent'
               ? '보호된 진술을 확보했습니다'
               : `새 증거를 확보했습니다 · ${detail.title}`,
             to: '/evidence',
@@ -689,7 +689,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           add.push({
             id: toastSeq++,
             kind: 'evidence',
-            text: event.id === 'E30'
+            text: event.acquiredBy === 'consent'
               ? '보호된 진술을 확보했습니다'
               : name ? `새 증거를 확보했습니다 · ${name}` : '새 증거를 확보했습니다',
             to: '/evidence',

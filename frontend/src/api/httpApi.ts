@@ -22,6 +22,7 @@ interface BackendEvent {
   type: string
   characterId?: string
   evidenceId?: string
+  acquiredBy?: 'consent'
 }
 
 interface BackendGameState {
@@ -62,7 +63,7 @@ interface BackendEvidenceDetail {
   title: string
   body: string | null
   holderId: string
-  acquiredBy: 'question' | 'present' | 'initial' | null
+  acquiredBy: 'question' | 'present' | 'initial' | 'consent' | null
   confirmedRelations: { id: string; label: string }[]
 }
 
@@ -302,6 +303,7 @@ function toGameEvents(
       result.push({
         type: 'evidence_found',
         id: event.evidenceId,
+        ...(event.acquiredBy === 'consent' ? { acquiredBy: 'consent' as const } : {}),
       })
     }
 

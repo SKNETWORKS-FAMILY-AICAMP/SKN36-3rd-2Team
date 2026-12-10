@@ -630,8 +630,8 @@ export default function Chat({
                 >
                   <FileSearch size={15} />
 
-                  {item.evidenceId === 'E30'
-                    ? item.name.replace(/^E30\s*[·:–—-]?\s*/, '').trim() || '보호된 진술'
+                  {item.acquiredBy === 'consent'
+                    ? item.name.replace(/^\s*E\d+\b\s*[·:–—-]?\s*/, '').trim() || '보호된 진술'
                     : `${item.evidenceId} · ${item.name}`}
                   {' '}확보 (+{item.score}점)
                 </button>

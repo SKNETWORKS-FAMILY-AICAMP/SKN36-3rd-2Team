@@ -125,11 +125,16 @@ def is_valid_stored_display(
         return True
 
     # Deterministic interview projection removes only scoped card headings.
-    from crimescene.chat.npc_interview_display import interview_display_fallback
+    from crimescene.chat.npc_interview_display import (
+        interview_display_fallback, legacy_interview_display_fallback,
+    )
 
-    cleaned = interview_display_fallback(message, source_ids, character_id)
-    if cleaned is not None and display_text == cleaned:
-        return True
+    # Accept previous valid title-only projections as well as the new reviewed
+    # presentation. No existing saved reply or signed display is invalidated.
+    for project in (interview_display_fallback, legacy_interview_display_fallback):
+        cleaned = project(message, source_ids, character_id)
+        if cleaned is not None and display_text == cleaned:
+            return True
 
     # Preserve exact quote order and content.
     body = "\n".join(

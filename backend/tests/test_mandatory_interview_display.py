@@ -32,6 +32,44 @@ def test_title_only_does_not_become_case_fact():
     assert display == "그 자료의 제목만으로는 자세한 내용을 말씀드리기 어렵습니다."
 
 
+@pytest.mark.parametrize("npc, source, quote, spoken", [
+    ("C05", "K-C05-05", '2020년 동아리 학생으로, 친구에게서 "걱정된다"는 말을 들었다.',
+     '저는 2020년 동아리 학생이었어요. 친구에게서 "걱정된다"는 말을 들었어요.'),
+    ("C06", "K-C06-02", "18:00쯤까지 로비에서 동료와 함께 있었고, 그 뒤 동료가 곁을 떠났다.",
+     "18:00쯤까지 로비에서 동료와 함께 있었어요. 그 뒤 동료가 곁을 떠났어요."),
+])
+def test_reviewed_speech_preserves_all_companion_quotes(monkeypatch, npc, source, quote, spoken):
+    import hashlib
+    from crimescene.chat import npc_interview_display as module
+
+    # Synthetic test data only. Production digests are not changed by tests.
+    monkeypatch.setitem(module._REVIEWED_QUOTE_HASHES, (npc, source),
+                        hashlib.sha256(quote.encode("utf-8")).hexdigest())
+    other = "자료에는 예정 시각만 기재되어 있습니다."
+    extra_source = "DOC-TEST"
+    sources = (extra_source, source)
+    message = canonical(extra_source, other) + f"\n“{quote}” (근거: {source})"
+    original = message
+    display = interview_display_fallback(message, sources, npc)
+    assert display == spoken + "\n함께 확인한 내용:\n" + other
+    assert is_valid_stored_display(message, sources, npc, display)
+    assert not is_valid_stored_display(message, sources, npc, display + " 실제 만났습니다.")
+    from crimescene.chat.npc_natural_reply import EXPANDED_NEUTRAL_OPENERS
+    legacy = f"{EXPANDED_NEUTRAL_OPENERS[npc]}\n“{other}”\n“{quote}”"
+    assert is_valid_stored_display(message, sources, npc, legacy)
+    assert render_stored_npc_message(message, sources, character_id=npc, stored_display=legacy) == display
+    assert render_stored_npc_message(message, sources, character_id=npc, stored_display=display) == display
+    assert message == original
+    assert interview_display_fallback(canonical(source, quote + " 추가 내용"), (source,), npc) is None
+    assert interview_display_fallback(canonical(source, quote), (source,), "C01") is None
+
+
+def test_reviewed_quote_digest_is_scoped():
+    import re
+    from crimescene.chat.npc_interview_display import _REVIEWED_QUOTE_HASHES
+    assert set(_REVIEWED_QUOTE_HASHES) == {("C05", "K-C05-05"), ("C06", "K-C06-02")}
+    assert all(re.fullmatch(r"[0-9a-f]{64}", value) for value in _REVIEWED_QUOTE_HASHES.values())
+
 def test_title_inside_body_not_removed():
     source = "K-C05-05"
     assert interview_display_fallback(canonical(source, "문서 「상담 기록」을 확인했습니다."), (source,), "C05") is None

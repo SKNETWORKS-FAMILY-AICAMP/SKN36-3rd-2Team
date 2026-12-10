@@ -3871,4 +3871,8 @@ def create_app(
             )
         }
 
+    from crimescene.api.visit_analytics import install_visit_analytics
+
+    install_visit_analytics(app, secret)
+
     return app

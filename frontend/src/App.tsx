@@ -21,6 +21,7 @@ function OpenNotes() {
 import NotesPanel from './components/NotesPanel'
 import StoryEventOverlay from './components/StoryEventOverlay'
 import GameEffects from './components/GameEffects'
+import VisitorAnalytics from './components/VisitorAnalytics'
 
 export default function App() {
   return (
@@ -29,6 +30,7 @@ export default function App() {
       <AnimatedRoutes />
       <NotesPanel />
       <GameEffects />
+      <VisitorAnalytics />
       <StoryEventOverlay />
       <div className="fx-grain" aria-hidden="true" />
       <div className="fx-vignette" aria-hidden="true" />

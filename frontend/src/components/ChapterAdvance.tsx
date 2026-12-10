@@ -186,18 +186,11 @@ export default function ChapterAdvance() {
       </button>
       {open && (
         <div className={styles.menu} role="dialog" aria-label="챕터 이동" aria-busy={busy}>
-          {options.map(({ code, revisit }) => (
-            <button key={code} type="button" disabled={busy} onClick={() => void go(code)}>
-              {titles[code] && titles[code] !== code ? titles[code] : DESC[code] ?? code}
-              {DESC[code] && <small>{DESC[code]}{code === 'CH02' && !revisit ? ' · 먼저 진행 권장' : ''}</small>}
-              {revisit && <small>다시 조사</small>}
-            </button>
-          ))}
           {options.map(({ code, revisit }) => {
             const blocked = advanceable ? !advanceable.includes(code) : false
             return (
               <button key={code} type="button" disabled={busy || blocked} onClick={() => void go(code)}>
-                {titles[code] && titles[code] !== code ? `${code} · ${titles[code]}` : code}
+                {titles[code] && titles[code] !== code ? titles[code] : DESC[code] ?? code}
                 {DESC[code] && <small>{DESC[code]}{code === 'CH02' && !revisit && !blocked ? ' · 먼저 진행 권장' : ''}</small>}
                 {blocked ? <small className={styles.blocked}>조건 미충족 · 「목표」·「힌트」 확인</small> : newlyOpen.includes(code) ? <small className={styles.open}>새로 열림</small> : revisit && <small>다시 조사</small>}
               </button>

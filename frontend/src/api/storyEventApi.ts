@@ -1,4 +1,4 @@
-﻿import { request } from './httpApi'
+﻿import { ApiHttpError, request } from './httpApi'
 
 export interface PendingStoryEvent {
   eventKey: string
@@ -71,10 +71,13 @@ export async function acknowledgeStoryEvent(
     throw new Error('올바르지 않은 이벤트 ID입니다.')
   }
 
-  const response = await request<StoryEventAck>(
-    `/games/${encodeURIComponent(sessionId)}/story-events/${encodeURIComponent(eventKey)}/ack`,
-    { method: 'POST' },
-  )
+  // 확인 처리는 같은 기록을 여러 번 보내도 결과가 같아서, 요청 과다(429)일 때만 1초 뒤 한 번 다시 보낸다
+  const path = `/games/${encodeURIComponent(sessionId)}/story-events/${encodeURIComponent(eventKey)}/ack`
+  const response = await request<StoryEventAck>(path, { method: 'POST' }).catch(async (error) => {
+    if (!(error instanceof ApiHttpError) || error.status !== 429) throw error
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    return request<StoryEventAck>(path, { method: 'POST' })
+  })
 
   if (
     response.acknowledged !== true ||

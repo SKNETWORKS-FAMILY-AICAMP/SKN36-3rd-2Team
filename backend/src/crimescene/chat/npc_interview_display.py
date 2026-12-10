@@ -1,4 +1,5 @@
 """Presentation-only NPC speech: preserve canonical evidence and progress."""
+import hashlib
 import json
 import logging
 import re
@@ -15,7 +16,7 @@ _TITLE = re.compile(r"^「[^」\r\n]{1,160}」(?:[ \t]*[:：][ \t]*|[ \t]*)")
 logger = logging.getLogger(__name__)
 
 
-def interview_display_fallback(message, source_ids, character_id):
+def legacy_interview_display_fallback(message, source_ids, character_id):
     """Only remove a leading card heading from the two scoped card sources.
 
     Preserve body and quotation attribution; do not paraphrase in fallback.
@@ -38,6 +39,51 @@ def interview_display_fallback(message, source_ids, character_id):
     if not changed:
         return None
     return "\n".join(parts) or "그 자료의 제목만으로는 자세한 내용을 말씀드리기 어렵습니다."
+
+
+# Exact digests of the two QA-confirmed canonical quotes. Keep the private
+# source content out of the repository. New or changed wording fails closed.
+_REVIEWED_QUOTE_HASHES = {
+    ("C05", "K-C05-05"): "9a418e525bcbacb2bbc5ec1bdfe40a8655a0381f6700be8b0c11e8b2cfce4e6c",
+    ("C06", "K-C06-02"): "3230ebe220b94109bbd1af9d50ed9155be85099da23f6ed63498f0187effba99",
+}
+
+
+def _reviewed_interview_line(character_id, item):
+    expected = _REVIEWED_QUOTE_HASHES.get((character_id, item.source_id))
+    if expected is None or hashlib.sha256(item.quote.encode("utf-8")).hexdigest() != expected:
+        return None
+    # These grammatical transformations apply only after the exact digest
+    # matches. Do not convert arbitrary character claims into personal facts.
+    if character_id == "C05":
+        match = re.fullmatch(r"(\d{4}년) ([^,]+)으로, (.+)는 말을 들었다\.", item.quote)
+        if match:
+            year, role, reported = match.groups()
+            return f"저는 {year} {role}이었어요. {reported}는 말을 들었어요."
+    elif character_id == "C06":
+        match = re.fullmatch(r"(.+)있었고, (.+)떠났다\.", item.quote)
+        if match:
+            before, after = match.groups()
+            return f"{before}있었어요. {after}떠났어요."
+    return None
+
+
+def interview_display_fallback(message, source_ids, character_id):
+    """Use reviewed, exact-source speech when available; preserve all other facts."""
+    quotes = parse_canonical_quotes(message, source_ids)
+    if not quotes:
+        return None
+    spoken = [_reviewed_interview_line(character_id, item) for item in quotes]
+    if not any(line is not None for line in spoken):
+        return legacy_interview_display_fallback(message, source_ids, character_id)
+
+    # The original reply and source list remain unchanged. Unreviewed companion
+    # excerpts are preserved verbatim, never converted to first-person claims.
+    main = [line for line in spoken if line is not None]
+    companion = [item.quote for item, line in zip(quotes, spoken) if line is None]
+    if companion:
+        main.append("함께 확인한 내용:\n" + "\n".join(companion))
+    return "\n".join(main)
 
 
 def verified_interview_display(*, state, character_id, query, evidence_dialogue,

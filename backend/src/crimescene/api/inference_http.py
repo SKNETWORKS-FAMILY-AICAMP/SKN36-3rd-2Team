@@ -239,6 +239,70 @@ def create_inference_router(
                 ),
             ))
 
+        # CH03 final-entry guidance: use only an existing approved rule.
+        # Never grant an inference, action, evidence, or chapter here.
+        from crimescene.scenario.e26_section_policy import (
+            can_access_e26_section_for_state,
+        )
+        from crimescene.api.investigation_http import ACTION_CANDIDATES
+
+        acquired = collected_evidence(state)
+        approved_actions = getattr(
+            request.app.state, "approved_investigation_actions", frozenset(),
+        )
+        if (
+            state.case_id == "CASE-001"
+            and state.content_version == "case001_1120"
+            and state.phase == GamePhase.INVESTIGATION
+            and state.outcome in (None, "ONGOING")
+            and state.current_chapter == "CH03"
+            and "CH03" in state.unlocked_chapters
+            and "CH04" not in state.unlocked_chapters
+            and isinstance(approved_actions, frozenset)
+            and "inspect-e27-a" in approved_actions
+            and can_access_e26_section_for_state(
+                "A", state,
+                section_a_approved=getattr(
+                    request.app.state, "e26_section_a_approved", False,
+                ),
+            )
+            and isinstance(departure_rules, tuple)
+            and any(
+                isinstance(rule, InferenceRule)
+                and rule.inference_id == "INF_POST_EVENT_DELETE"
+                and rule.chapter == "CH03"
+                and rule.evidence_ids == frozenset({"E20", "E26"})
+                and rule.required_flags.issubset(state.flags)
+                and rule.evidence_ids.issubset(acquired)
+                for rule in departure_rules
+            )
+        ):
+            followup = ACTION_CANDIDATES["inspect-e27-a"]
+            if "INF_POST_EVENT_DELETE" not in state.flags:
+                items.insert(0, ObjectiveItem(
+                    objectiveId="GUIDANCE_CH03_AUDIT_COMPARE",
+                    status="ACTIVE", chapter="CH03",
+                    title="감사 기록 교차 검토",
+                    description=(
+                        "확보한 E20과 E26을 증거 비교 화면에서 함께 선택하고 "
+                        "추론을 제출하세요."
+                    ),
+                ))
+            elif (
+                followup.evidence_id not in acquired
+                and followup.required_evidence.issubset(acquired)
+                and followup.required_flags.issubset(state.flags)
+            ):
+                items.insert(0, ObjectiveItem(
+                    objectiveId="GUIDANCE_CH03_RECORDS_COMPARE",
+                    status="ACTIVE", chapter="CH03",
+                    title="보관 문서 대조",
+                    description=(
+                        "2층 기록실의 문서 보관함에서 보관 문서 대조를 진행하세요. "
+                        "확보한 기록을 비교한 뒤 다음 챕터 조건을 확인하세요."
+                    ),
+                ))
+
         # Display-only guidance must never unlock content.
         chapter = state.current_chapter
 

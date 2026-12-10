@@ -1,4 +1,5 @@
 import json
+import re
 
 from crimescene.chat.npc_evidence_dialogue import EvidenceDialogueContext
 from crimescene.chat.npc_input_security import history_question_allowed
@@ -114,3 +115,70 @@ def recover_required_interview(
         return None
 
     return reply
+
+
+# Explicit, equivalent counseling questions only. No arbitrary length gate,
+# substring matching, general small talk, or change to evidence access.
+_SHORT_COUNSELING_QUESTIONS = frozenset({
+    "상담내용", "상담내용은", "상담내용이뭔가요", "상담내용이뭐예요",
+    "상담내용알려주세요", "상담내용을알려주세요", "상담내용말해주세요",
+    "상담내용을말해주세요", "상담내용설명해주세요", "상담내용을설명해주세요",
+    "어떤상담이었나요", "어떤상담을했나요", "무슨상담을했나요",
+    "당시상담내용", "당시상담내용은", "당시상황을말해주세요",
+    "당시어떤상황이었나요", "그때어떤상황이었나요", "무슨일이있었나요",
+    "이증거에대해설명해주세요", "이자료에대해설명해주세요",
+    "이기록에대해설명해주세요", "이상담기록에대해설명해주세요",
+})
+
+
+def complete_short_counseling_reply(*, reply, state, character_id,
+                                    evidence_dialogue, resources, plan, context,
+                                    matched_topics=(), question):
+    """Supplement a missing required quote only for an explicit counseling ask.
+
+    Preserve all existing verified excerpts and their order. No new source may
+    enter the context. The normal output guard must verify the combined result.
+    A failed recovery leaves the original reply unchanged.
+    """
+    from crimescene.chat.npc_verified_quotes import parse_canonical_quotes
+    from crimescene.retriever.npc_output_guard import MAX_QUOTES
+
+    if (
+        character_id != "C05" or state.current_chapter != "CH02"
+        or not isinstance(question, str) or not history_question_allowed(question)
+        or re.sub(r"[\s?!.,。？！]+", "", question) not in _SHORT_COUNSELING_QUESTIONS
+        or "K-C05-05" in reply.source_ids
+        or "K-C05-05" in state.disclosed_cards
+    ):
+        return reply
+
+    recovered = recover_required_interview(
+        state=state, character_id=character_id,
+        evidence_dialogue=evidence_dialogue, resources=resources,
+        plan=plan, context=context, matched_topics=matched_topics,
+        question=question,
+    )
+    if recovered is None:
+        return reply
+    if not reply.grounded:
+        # Existing guard-rejected or empty answer: use the same scoped recovery
+        # already used for provider failure. No additional provider call.
+        return recovered
+
+    original = parse_canonical_quotes(reply.text, reply.source_ids)
+    extra = parse_canonical_quotes(recovered.text, recovered.source_ids)
+    if not original or not extra or len(original) + len(extra) > MAX_QUOTES:
+        return reply
+    output = json.dumps({"quotes": [
+        {"source_id": item.source_id, "quote": item.quote}
+        for item in (*original, *extra)
+    ]}, ensure_ascii=False)
+    combined = run_grounded_npc_response(
+        plan, context, generate=lambda _messages: output,
+        retry_empty_quotes=False,
+    )
+    if not combined.grounded or "K-C05-05" not in combined.source_ids:
+        return reply
+    if parse_canonical_quotes(combined.text, combined.source_ids) != (*original, *extra):
+        return reply
+    return combined

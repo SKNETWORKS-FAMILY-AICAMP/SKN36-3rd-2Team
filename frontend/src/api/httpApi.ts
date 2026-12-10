@@ -22,6 +22,7 @@ interface BackendEvent {
   type: string
   characterId?: string
   evidenceId?: string
+  acquiredBy?: 'consent'
 }
 
 interface BackendGameState {
@@ -62,7 +63,7 @@ interface BackendEvidenceDetail {
   title: string
   body: string | null
   holderId: string
-  acquiredBy: 'question' | 'present' | 'initial' | null
+  acquiredBy: 'question' | 'present' | 'initial' | 'consent' | null
   confirmedRelations: { id: string; label: string }[]
 }
 
@@ -243,7 +244,7 @@ function gamePath(sessionId: string): string {
 /** 서버 증거 사진 주소. 획득한 증거만 서버가 내려주고(아니면 404), 세션 쿠키로 확인한다 */
 export function endingImageUrl(
   sessionId: string,
-  kind: 'card' | 'scene',
+  kind: 'card' | 'scene' | 'images/1' | 'images/2',
 ): string {
   return `${BASE.replace(/\/+$/, '')}${gamePath(sessionId)}/ending/${kind}`
 }
@@ -302,6 +303,7 @@ function toGameEvents(
       result.push({
         type: 'evidence_found',
         id: event.evidenceId,
+        ...(event.acquiredBy === 'consent' ? { acquiredBy: 'consent' as const } : {}),
       })
     }
 

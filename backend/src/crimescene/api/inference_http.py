@@ -303,6 +303,43 @@ def create_inference_router(
                     ),
                 ))
 
+        # Optional DEEP guidance only for the already registered, approved rule.
+        # Never change an inference, ending condition, or protected evidence gate.
+        from crimescene.api.responsibility_inference_runtime import (
+            CHAPTER as RESPONSIBILITY_CHAPTER,
+            EVIDENCE_IDS as RESPONSIBILITY_EVIDENCE,
+            INFERENCE_ID as RESPONSIBILITY_INFERENCE,
+        )
+
+        if (
+            state.case_id == "CASE-001"
+            and state.content_version == "case001_1120"
+            and state.phase == GamePhase.INVESTIGATION
+            and state.outcome in (None, "ONGOING")
+            and state.current_chapter == RESPONSIBILITY_CHAPTER
+            and RESPONSIBILITY_CHAPTER in state.unlocked_chapters
+            and RESPONSIBILITY_INFERENCE not in state.flags
+            and RESPONSIBILITY_EVIDENCE.issubset(acquired)
+            and isinstance(departure_rules, tuple)
+            and any(
+                isinstance(rule, InferenceRule)
+                and rule.inference_id == RESPONSIBILITY_INFERENCE
+                and rule.chapter == RESPONSIBILITY_CHAPTER
+                and rule.evidence_ids == RESPONSIBILITY_EVIDENCE
+                and rule.required_flags.issubset(state.flags)
+                for rule in departure_rules
+            )
+        ):
+            items.insert(0, ObjectiveItem(
+                objectiveId="GUIDANCE_CH04_RESPONSIBILITY_COMPARE",
+                status="ACTIVE", chapter=RESPONSIBILITY_CHAPTER,
+                title="2016년 기록의 책임 관계 비교",
+                description=(
+                    "확보한 E14와 E17을 증거 비교 화면에서 함께 선택하고 "
+                    "추론을 제출하세요."
+                ),
+            ))
+
         # Display-only guidance must never unlock content.
         chapter = state.current_chapter
 

@@ -281,9 +281,16 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                 <div>
                   <dt>보유 인물</dt>
                   <dd>
-                    <button type="button" className={styles.who} onClick={() => (onNpcSelect ? onNpcSelect(detail.holderId) : navigate(`/chat/${detail.holderId}`))}>
+                    <button
+                      type="button"
+                      className={styles.who}
+                      disabled={!session?.unlockedNpcs.includes(detail.holderId)}
+                      title={session?.unlockedNpcs.includes(detail.holderId) ? undefined : '아직 면담할 수 없는 인물입니다'}
+                      onClick={() => (onNpcSelect ? onNpcSelect(detail.holderId) : navigate(`/chat/${detail.holderId}`))}
+                    >
                       <CharacterPortrait id={detail.holderId} alt="" className={styles.mini} />
                       {npcName(detail.holderId)}
+                      {!session?.unlockedNpcs.includes(detail.holderId) && <small> (아직 면담 불가)</small>}
                     </button>
                   </dd>
                 </div>

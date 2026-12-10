@@ -1,11 +1,13 @@
 ﻿import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  acknowledgeStoryEvent,
   getPendingStoryEvents,
   getStoryHistory,
   type PendingStoryEvent,
 } from '../api/storyEventApi'
 import { storyEventImageUrl } from '../api/httpApi'
+import { useGameStore } from '../store/gameStore'
 import styles from './StoryEventOverlay.module.css'
 import StorySceneImage from './StorySceneImage'
 
@@ -67,6 +69,23 @@ export default function StoryHistory({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
+  // 보관함에서 미확인 기록을 읽고 바로 확인 처리
+  const [acking, setAcking] = useState(false)
+  const [ackError, setAckError] = useState<string | null>(null)
+  const ackSelected = async (eventKey: string) => {
+    if (acking) return
+    setAcking(true)
+    setAckError(null)
+    try {
+      await acknowledgeStoryEvent(sessionId, eventKey)
+      await useGameStore.getState().refresh().catch(() => undefined)
+      setRetry((value) => value + 1)
+    } catch {
+      setAckError('확인 처리에 실패했습니다. 다시 시도해 주세요.')
+    } finally {
+      setAcking(false)
+    }
+  }
 
   const items =
     snapshot?.sessionId === sessionId &&
@@ -222,7 +241,7 @@ export default function StoryHistory({
 
               {selected.unread && (
                 <p className={styles.hint}>
-                  아직 확인 처리되지 않은 기록입니다. 스토리 창에서 「확인하고 계속」을 눌러야 열람 완료가 됩니다.
+                  아직 확인 처리되지 않은 기록입니다. 다 읽은 뒤 아래 「확인 처리」를 누르면 열람 완료가 됩니다.
                 </p>
               )}
 
@@ -244,6 +263,15 @@ export default function StoryHistory({
               <div className={styles.archiveText}>
                 {selected.text}
               </div>
+
+              {selected.unread && (
+                <p className={styles.hint}>
+                  <button type="button" className={styles.secondary} disabled={acking} onClick={() => void ackSelected(selected.eventKey)}>
+                    {acking ? '확인 중…' : '읽었어요 · 확인 처리'}
+                  </button>
+                  {ackError && <span role="alert"> {ackError}</span>}
+                </p>
+              )}
             </>
           ) : items.length === 0 ? (
             <p>아직 확인한 사건 기록이 없습니다.</p>

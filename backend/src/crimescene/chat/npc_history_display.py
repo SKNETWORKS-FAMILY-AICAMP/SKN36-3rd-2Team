@@ -136,6 +136,13 @@ def is_valid_stored_display(
         if cleaned is not None and display_text == cleaned:
             return True
 
+    # Accept only exact source-bound reviewed projections; retain all prior formats.
+    from crimescene.chat.npc_reviewed_dialogue_display import reviewed_dialogue_display
+
+    reviewed = reviewed_dialogue_display(message, source_ids, character_id)
+    if reviewed is not None and display_text == reviewed:
+        return True
+
     # Preserve exact quote order and content.
     body = "\n".join(
         f"“{quote}”"
@@ -220,5 +227,10 @@ def render_stored_npc_message(
 
     from crimescene.chat.npc_interview_display import interview_display_fallback
 
+    from crimescene.chat.npc_reviewed_dialogue_display import reviewed_dialogue_display
+
+    reviewed = reviewed_dialogue_display(message, source_ids, character_id)
+    if reviewed is not None and stored_display != FALLBACK_REPLY:
+        return reviewed
     cleaned = interview_display_fallback(message, source_ids, character_id)
     return cleaned if cleaned is not None else stored_display

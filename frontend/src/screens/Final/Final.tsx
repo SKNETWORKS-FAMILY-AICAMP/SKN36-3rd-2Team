@@ -378,8 +378,17 @@ export default function Final() {
   const finishedSession = session && session.sessionId === sessionId && session.phase === 'FINISHED' ? session : null
   const protectedMedia = Boolean(finishedSession && isExpandedSession(finishedSession))
   const cardUrl = protectedMedia ? endingImageUrl(sessionId, 'card') : ''
-  const sceneUrl = protectedMedia && final && endingKeyOf(final.response) === 'NO_EVIDENCE'
-    ? endingImageUrl(sessionId, 'scene') : ''
+  // Only finished, expanded sessions request server-owned ending media.
+  const sceneKind = final ? endingKeyOf(final.response) : null
+  const protectedSceneUrl = !protectedMedia ? ''
+    : sceneKind === 'NO_EVIDENCE' ? endingImageUrl(sessionId, 'scene')
+    : sceneKind === 'DEEP' || sceneKind === 'UNSOLVED' ? endingImageUrl(sessionId, 'images/1')
+    : ''
+  // The filled DEEP album remains in the existing result gallery.
+  // A non-spoiler, already-public background covers missing scene art.
+  const sceneUrl = !protectedMedia || !final ? ''
+    : protectedSceneUrl && !failedImages.includes(protectedSceneUrl) ? protectedSceneUrl
+    : `${import.meta.env.BASE_URL}assets/backgrounds/bg_corridor.webp`
 
   // 같은 세션은 엔딩 진행 위치를 복원합니다.
   useEffect(() => {
@@ -546,7 +555,7 @@ export default function Final() {
       <div className={`${styles.page} ${styles.cinematicPage}`}>
         <div className={styles.cinematicBackdrop} aria-hidden="true" />
         {sceneUrl && !failedImages.includes(sceneUrl) && (
-          <img className={styles.cinematicImage} src={sceneUrl} alt="" onError={() => setFailedImages((old) => [...old, sceneUrl])} />
+          <img key={sceneUrl} className={styles.cinematicImage} src={sceneUrl} alt="" onError={() => setFailedImages((old) => [...old, sceneUrl])} />
         )}
 
         <GameSettingsButton className={styles.cinematicSettings} />

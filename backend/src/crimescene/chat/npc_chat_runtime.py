@@ -1840,6 +1840,25 @@ def run_npc_chat(
                 character_id,
             )
 
+        # S2: same explicit interview, same approved card, independent of
+        # whether the player used a short or long formulation. Preserve the
+        # existing output guard and successful responses.
+        if character_id == "C05" and evidence_dialogue is not None:
+            from crimescene.chat.npc_required_interview_fallback import (
+                complete_short_counseling_reply,
+            )
+            previous_reply = reply
+            reply = complete_short_counseling_reply(
+                reply=reply, state=state, character_id=character_id,
+                evidence_dialogue=evidence_dialogue, resources=resources,
+                plan=contextual_plan, context=context, matched_topics=topics,
+                question=query,
+            )
+            if reply != previous_reply:
+                logging.getLogger(__name__).warning(
+                    "NPC_SHORT_COUNSELING_RECOVERY: VERIFIED"
+                )
+
         if not reply.grounded:
             fallback_reason = FallbackReason.GROUNDING_REJECTED
             report_fallback(
@@ -2130,6 +2149,19 @@ def run_npc_chat(
                 )
                 if cleaned is not None:
                     display_text = cleaned
+
+    # S3: only a reviewed, exact canonical quote set may change presentation.
+    # Never replace a signed synthesis or a refused answer.
+    if (
+        state.content_version == "case001_1120"
+        and reply.grounded and display_text != FALLBACK_REPLY
+        and stored_interview_display is None
+    ):
+        from crimescene.chat.npc_reviewed_dialogue_display import reviewed_dialogue_display
+
+        reviewed = reviewed_dialogue_display(reply.text, reply.source_ids, character_id)
+        if reviewed is not None:
+            display_text = reviewed
 
     # Keep canonical quotes for memory validation.
     # Persist presentation separately for expanded grounded turns.

@@ -13,6 +13,9 @@ const chapterDisplay: Record<string, string> = {
   CH03: '2026년 사건 밤 조사', CH04: '최종 추리',
 }
 
+// 서버 원문에 섞인 마크다운 강조 기호(**, __, `)만 지우고 글은 그대로 보여 준다
+const plain = (text?: string | null) => (text ?? '').replace(/\*\*|__|`/g, '')
+
 const byTime = (a: TimelineItem, b: TimelineItem) => {
   const at = a.occurredAt ?? a.recordedAt
   const bt = b.occurredAt ?? b.recordedAt
@@ -52,7 +55,7 @@ export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; 
   const filtered = items.filter((item) =>
     (chapter === 'all' || item.chapterId === chapter) &&
     (!onlyMarked || marks.includes(item.id)) &&
-    (!q || [item.title, item.description, item.timeLabel].some((t) => t?.toLowerCase().includes(q))))
+    (!q || [plain(item.title), plain(item.description), item.timeLabel].some((t) => t?.toLowerCase().includes(q))))
   const shown = order === 'time' ? [...filtered].sort(byTime) : filtered
   // 시각 순에서 같은 시각에 알게 된 사실이 여럿이면 첫 항목에 개수를 보여 준다(모순 판단은 하지 않는다)
   const sameTime = (label?: string | null) => (label ? shown.filter((i) => i.timeLabel === label).length : 0)
@@ -97,8 +100,8 @@ export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; 
               </span>
               <p>
                 {item.discoveredRevision > seen && <em className={styles.new}>새로 알게 됨</em>}
-                <b>{item.title}</b>
-                {item.description && <span className={styles.desc}>{item.description}</span>}
+                <b>{plain(item.title)}</b>
+                {item.description && <span className={styles.desc}>{plain(item.description)}</span>}
               </p>
               {canMark && (
                 <button type="button" className={styles.mark} aria-pressed={marked} onClick={() => toggleMark(item.id)}>

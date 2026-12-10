@@ -23,7 +23,7 @@ import {
   useNoteStore,
 } from '../../store/noteStore'
 import { api } from '../../api/client'
-import { endingImageUrl } from '../../api/httpApi'
+import { ApiHttpError, endingImageUrl } from '../../api/httpApi'
 import { isExpandedSession, type EvidenceDetail, type SessionState } from '../../api/types'
 import styles from './Final.module.css'
 
@@ -400,7 +400,8 @@ export default function Final() {
     setFailedImages([])
     api.getEndingImages(sessionId).then(
       (urls) => { if (alive) setGallery({ sessionId, urls, status: 'ready' }) },
-      () => { if (alive) setGallery({ sessionId, urls: [], status: 'error' }) },
+      // 404 = 이 엔딩은 장면 이미지가 없음. 오류가 아니라 빈 목록으로 본다(다시 불러와도 같은 답)
+      (error) => { if (alive) setGallery({ sessionId, urls: [], status: error instanceof ApiHttpError && error.status === 404 ? 'ready' : 'error' }) },
     )
     return () => { alive = false }
   }, [canLoadGallery, sessionId, imageRetry])
@@ -594,9 +595,10 @@ export default function Final() {
         </div>
 
         <header className={styles.resultHeader}>
-          <p className={styles.verdict}>판정 · {endingLabel}</p>
+          {/* 같은 이름이 판정·제목·본문에 반복되지 않게 한 번만 */}
+          <p className={styles.verdict}>{ending.title === endingLabel ? '판정' : `판정 · ${endingLabel}`}</p>
           <h1 className="serif">{ending.title}</h1>
-          <p className={styles.ending}>{ending.text}</p>
+          {ending.text && ending.text !== ending.title && <p className={styles.ending}>{ending.text}</p>}
         </header>
 
         {cardUrl && failedCardUrl !== cardUrl && (
@@ -652,7 +654,8 @@ export default function Final() {
               : foundIds.length ? <ul>{foundIds.map((id) => <li key={id}><span>{id}</span> {finishedSession?.evidenceNames?.[id] ?? evidence[id]?.title ?? final.evidenceTitles?.[id] ?? '제목 미확인'}</li>)}</ul>
                 : <p>확보한 증거가 없습니다.</p>}
             <h3>놓친 단서</h3>
-            <p>{missedIds === null ? '전체 증거 목록을 확인할 수 없습니다.' : missedIds.length ? `${missedIds.length}개 · ${missedIds.join(' · ')}` : '모든 단서를 확보했습니다.'}</p>
+            {/* 어떤 단서인지는 보여 주지 않고 개수만 */}
+            <p>{missedIds === null ? '전체 증거 목록을 확인할 수 없습니다.' : missedIds.length ? `${missedIds.length}개` : '모든 단서를 확보했습니다.'}</p>
           </div>
         </section>
 

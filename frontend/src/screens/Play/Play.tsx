@@ -248,8 +248,14 @@ export default function Play() {
     return () => document.removeEventListener('keydown', escape)
   }, [expandedTool])
   const [helpOpen, setHelpOpen] = useState(false)
-  const [observations, setObservations] = useState<string[]>([])
-  const [hint, setHint] = useState('')
+  const [observationState, setObservationState] = useState<{
+    sessionId: string
+    items: string[]
+  } | null>(null)
+  const [hintResult, setHintResult] = useState<{
+    key: string
+    text: string
+  } | null>(null)
   const [hintBusy, setHintBusy] = useState(false)
   const hintLock = useRef(false)
   const [fieldBusy, setFieldBusy] = useState(false)
@@ -266,6 +272,57 @@ export default function Play() {
   } | null>(null)
 
   const sessionId = session?.sessionId
+
+  const observationKey = sessionId
+    ? `serin-field-observations-v1:${sessionId}`
+    : null
+
+  const observations =
+    observationState?.sessionId === sessionId
+      ? observationState?.items ?? []
+      : []
+
+  useEffect(() => {
+    if (!sessionId || !observationKey) return
+
+    let items: string[] = []
+
+    try {
+      const raw = JSON.parse(
+        localStorage.getItem(observationKey) ?? '[]',
+      )
+
+      if (Array.isArray(raw)) {
+        items = [...new Set(
+          raw.filter(
+            (item): item is string =>
+              typeof item === 'string' && item.length <= 300,
+          ),
+        )].slice(0, 200)
+      }
+    } catch {
+      // Ignore malformed local data.
+    }
+
+    setObservationState({ sessionId, items })
+  }, [sessionId, observationKey])
+
+  useEffect(() => {
+    if (
+      !observationKey ||
+      !observationState ||
+      observationState.sessionId !== sessionId
+    ) return
+
+    try {
+      localStorage.setItem(
+        observationKey,
+        JSON.stringify(observationState.items),
+      )
+    } catch {
+      // Keep the in-memory record.
+    }
+  }, [observationKey, observationState, sessionId])
   const phase = session?.phase
 
   // 새로고침으로 Zustand 상태가 초기화되면 기존 서버 세션을 복원합니다.
@@ -379,6 +436,21 @@ export default function Play() {
 
   const revision = session?.revision
   const chapter = session?.currentChapter
+
+  const hintKey = JSON.stringify([
+    sessionId,
+    chapter,
+    revision,
+    session?.foundEvidence.length ?? 0,
+  ])
+
+  const hint = hintResult?.key === hintKey
+    ? hintResult.text
+    : ''
+
+  useEffect(() => {
+    setHintResult(null)
+  }, [hintKey])
   const [objectiveState, setObjectiveState] = useState<{
     sessionId: string
     chapter: string | undefined
@@ -498,6 +570,27 @@ export default function Play() {
     : null
 
   const accessError = accessMatches ? accessState?.error ?? '' : ''
+
+  const getInvestigationReason = (
+    actionId: string,
+  ): string | undefined => {
+    for (const location of currentAccess?.locations ?? []) {
+      const actions = [
+        ...location.actions,
+        ...location.subspaces.flatMap(
+          (space) => space.actions,
+        ),
+      ]
+
+      const action = actions.find(
+        (item) => item.actionId === actionId,
+      )
+
+      if (action) return action.reason ?? undefined
+    }
+
+    return undefined
+  }
 
   // 재조회 중에는 화면 위치를 유지하되 이동과 조사 요청은 제한합니다.
   const knownAccess = sameAccessSession ? accessState?.data ?? null : null
@@ -911,10 +1004,22 @@ export default function Play() {
       return
     }
     setFieldStatus('')
-    setObservations((old) => {
+    if (sessionId) {
       const item = `${scene.name} · ${hotspot.label} 살펴봄`
-      return old.includes(item) ? old : [...old, item]
-    })
+
+      setObservationState((previous) => {
+        const items = previous?.sessionId === sessionId
+          ? previous.items
+          : []
+
+        return {
+          sessionId,
+          items: items.includes(item)
+            ? items
+            : [...items, item].slice(-200),
+        }
+      })
+    }
     if (hotspot.zoom) setModal({ kind: 'zoom', hotspot })
   }
 
@@ -1110,7 +1215,7 @@ export default function Play() {
           if (useGameStore.getState().session?.sessionId === current.sessionId) {
             await useGameStore.getState().refresh().catch(() => undefined)
           }
-          setFieldStatus('서버가 조사를 거절했습니다. 갱신된 수사 상태와 선행 조건을 확인해 주세요.')
+          setFieldStatus('현재 조사 조건을 충족하지 않았습니다. 수사 상태와 선행 조건을 확인해 주세요.')
         } else if (error.status === 404) {
           setFieldStatus('현재 이 조사 자료를 찾을 수 없습니다. 상태를 다시 확인해 주세요.')
         } else if (error.status === 503) {
@@ -1157,13 +1262,53 @@ export default function Play() {
   }
 
   const requestHint = async () => {
-    if (!session || session.phase !== 'INVESTIGATION' || hintLock.current) return
+    const current = useGameStore.getState().session
+
+    if (
+      !current ||
+      current.phase !== 'INVESTIGATION' ||
+      hintLock.current
+    ) return
+
+    const requestKey = JSON.stringify([
+      current.sessionId,
+      current.currentChapter,
+      current.revision,
+      current.foundEvidence.length,
+    ])
+
+    const isCurrent = () => {
+      const latest = useGameStore.getState().session
+
+      return latest && requestKey === JSON.stringify([
+        latest.sessionId,
+        latest.currentChapter,
+        latest.revision,
+        latest.foundEvidence.length,
+      ])
+    }
+
     hintLock.current = true
     setHintBusy(true)
-    setHint('')
-    try { setHint(await api.getHint(session.sessionId)) }
-    catch (error) { setHint(error instanceof Error ? error.message : '힌트를 불러오지 못했습니다.') }
-    finally { hintLock.current = false; setHintBusy(false) }
+    setHintResult(null)
+
+    try {
+      const text = await api.getHint(current.sessionId)
+
+      if (isCurrent()) {
+        setHintResult({ key: requestKey, text })
+      }
+    } catch {
+      if (isCurrent()) {
+        setHintResult({
+          key: requestKey,
+          text: '힌트를 불러오지 못했습니다. 다시 확인해 주세요.',
+        })
+      }
+    } finally {
+      hintLock.current = false
+      setHintBusy(false)
+    }
   }
 
   // 서버 세션과 화면 위치가 준비되기 전에는 조사 화면을 표시하지 않습니다.
@@ -1465,6 +1610,44 @@ export default function Play() {
               </button>
             ))}
           </div>
+          {visibleScene.id === 'counsel' &&
+            session?.currentChapter === 'CH02' && (
+              <section
+                className={styles.notice}
+                aria-label="상담실 조사 안내"
+              >
+                <strong>상담 기록 조사</strong>
+
+                {!objectiveItems.some(
+                  (item) => item.objectiveId === 'OBJ_TALK_SEOMIRAN',
+                ) ? (
+                  <p>
+                    현재 공개된 수사 목표와 관련 자료를
+                    먼저 확인하세요.
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      당시 상담 경위는 관련 인물의 면담을
+                      통해 확인할 수 있습니다.
+                    </p>
+
+                    {interviewNpcs.some(
+                      (npc) => npc.id === 'C05',
+                    ) && (
+                      <button
+                        type="button"
+                        disabled={fieldBusy || !canInterview}
+                        onClick={() => selectNpc('C05')}
+                      >
+                        정유라 면담하기
+                      </button>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+
           {visibleScene.hotspots.some((h) => h.placement === 'navigation') && (
             <div className={styles.sceneNavigation} role="group" aria-label="관련 장소 이동">
               <span className={styles.navigationLabel}>관련 장소</span>
@@ -1601,11 +1784,20 @@ export default function Play() {
               >
                 {action.label}{isActionAcquired(action.id) ? ' · 확보함' : ''}
               </button>
+
+              {!isActionAcquired(action.id) &&
+                !canInvestigate(action.id) &&
+                currentAccess && (
+                  <p role="status">
+                    {getInvestigationReason(action.id) ??
+                      '관련 수사 목표를 먼저 확인하세요.'}
+                  </p>
+                )}
             </div>
           ))}
           {session?.phase === 'INVESTIGATION' &&
             modal.hotspot.actions.some((action) => !isActionAcquired(action.id) && !canInvestigate(action.id)) && (
-              <p role="status">{accessError ? '조사 가능 여부를 확인하지 못했습니다. 상태를 다시 확인해 주세요.' : !currentAccess ? '조사 가능 여부를 확인하는 중입니다.' : '비활성화된 자료는 현재 조사할 수 없습니다. 수사 목표와 다른 단서를 확인하세요.'}</p>
+              <p role="status">{accessError ? '조사 가능 여부를 확인하지 못했습니다. 상태를 다시 확인해 주세요.' : !currentAccess ? '조사 가능 여부를 확인하는 중입니다.' : '각 자료에 표시된 조사 조건을 확인하세요.'}</p>
             )}
           {session?.phase !== 'INVESTIGATION' && <p>오프닝을 완료한 실제 게임 세션에서 조사할 수 있습니다.</p>}
           {fieldStatus && <p role="status">{fieldStatus}</p>}

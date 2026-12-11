@@ -83,11 +83,22 @@ export default function Chat({
   useEffect(() => {
     useChatStore.setState({ error: null, canRetry: false })
   }, [npcId, currentChapter])
-  const [slow, setSlow] = useState(false)
+  const [waitingSeconds, setWaitingSeconds] = useState(0)
+
   useEffect(() => {
-    if (typing !== npcId) { setSlow(false); return }
-    const t = setTimeout(() => setSlow(true), 8000)
-    return () => clearTimeout(t)
+    setWaitingSeconds(0)
+
+    if (typing === null || typing !== npcId) return
+
+    const startedAt = Date.now()
+
+    const timer = window.setInterval(() => {
+      setWaitingSeconds(
+        Math.floor((Date.now() - startedAt) / 1000),
+      )
+    }, 1000)
+
+    return () => window.clearInterval(timer)
   }, [typing, npcId])
   const canRetry = useChatStore((s) => s.canRetry)
   const send = useChatStore((s) => s.send)
@@ -761,7 +772,14 @@ export default function Chat({
                     <i />
                     <i />
                   </p>
-                  {slow && <span className={styles.slowNote}>답변을 정리하고 있습니다. 조금만 기다려 주세요.</span>}
+                  {waitingSeconds >= 8 && (
+                    <span className={styles.slowNote} role="status">
+                      {waitingSeconds >= 30
+                        ? '응답이 지연되고 있습니다. 중복 질문은 전송하지 마세요.'
+                        : '관련 진술과 수사 기록을 확인하고 있습니다.'}
+                      {' · '}{waitingSeconds}초
+                    </span>
+                  )}
                 </div>
               </div>
             )}

@@ -41,6 +41,7 @@ interface BackendGameState {
   currentChapter?: string
   unlockedChapters?: string[]
   advanceableChapters?: string[]
+  chapterBlockers?: Record<string, string[]>
   e30ConsentAvailable?: boolean
   e30ConsentGranted?: boolean
   events: BackendEvent[]
@@ -285,6 +286,7 @@ function toSessionState(
     currentChapter: game.currentChapter,
     unlockedChapters: game.unlockedChapters ?? [],
     advanceableChapters: Array.isArray(game.advanceableChapters) ? game.advanceableChapters : undefined,
+    chapterBlockers: game.chapterBlockers ?? {},
     consentAvailable: game.e30ConsentAvailable ?? false,
     consentGranted: game.e30ConsentGranted ?? false,
   }
@@ -756,7 +758,27 @@ export const httpApi: GameApi = {
     const path = gamePath(sessionId)
     const ask = async () => {
       const game = await request<BackendGameState>(path)
-      return request<{ text: string }>(`${path}/agents/hint`, post({ expectedRevision: game.revision, level: 1 }))
+      const result = await request<{
+        text: string
+        chapter: string
+        revision: number
+        collectedCount: number
+      }>(
+        `${path}/agents/hint`,
+        post({ expectedRevision: game.revision, level: 1 }),
+      )
+
+      if (
+        result.revision !== game.revision ||
+        (game.currentChapter !== undefined &&
+          result.chapter !== game.currentChapter)
+      ) {
+        throw new Error(
+          '수사 상태가 변경되었습니다. 힌트를 다시 확인해 주세요.',
+        )
+      }
+
+      return result
     }
     try {
       return (await ask()).text

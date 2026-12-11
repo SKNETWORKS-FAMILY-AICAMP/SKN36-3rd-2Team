@@ -121,6 +121,21 @@ class InferenceRule:
                 raise ValueError("Invalid E26 inference contract")
 
 
+def is_sc0203_completed(state: GameState) -> bool:
+    """Verify the committed official interview without mutating state."""
+
+    return (
+        state.case_id == "CASE-001"
+        and state.content_version == "case001_1120"
+        and "CH02" in state.unlocked_chapters
+        and {"E13", "E14"}.issubset(collected_evidence(state))
+        and "C08" in state.unlocked_characters
+        and "ACT_SC0203_COMPLETED" in state.flags
+        and "E14" in state.presented.get("C08", [])
+        and state.npc_stages.get("C08", 1) >= 2
+    )
+
+
 def objective_status(
     state: GameState,
     rule: ObjectiveRule,

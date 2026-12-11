@@ -91,6 +91,7 @@ from crimescene.scenario.chapter_progress import (
     advanceable_chapters,
     can_revisit_investigation_chapter,
     chapter_blocked_detail,
+    chapter_blockers,
     next_chapter_choices,
 )
 from crimescene.scenario.document_access import select_authorized_player_documents
@@ -159,6 +160,7 @@ class GameResponse(BaseModel):
     currentChapter: str
     unlockedChapters: list[str]
     advanceableChapters: list[str] = Field(default_factory=list)
+    chapterBlockers: dict[str, list[str]] = Field(default_factory=dict)
 
     activeCharacterId: str
     unlockedCharacters: list[str]
@@ -819,6 +821,16 @@ def create_app(
                 dialogue_enabled=getattr(app.state, "dialogue_driven_enabled", False),
                 interview_approved=getattr(app.state, "dialogue_interview_gate", False),
             )),
+            chapterBlockers=chapter_blockers(
+                state,
+                rules=getattr(app.state, "chapter_unlock_rules", None),
+                dialogue_enabled=getattr(
+                    app.state, "dialogue_driven_enabled", False
+                ),
+                interview_approved=getattr(
+                    app.state, "dialogue_interview_gate", False
+                ),
+            ),
             e30ConsentAvailable=e30_consent_available(
                 state,
                 getattr(app.state, "e30_approval_check", None), review_key=getattr(app.state, "e30_consent_review_key", None)),

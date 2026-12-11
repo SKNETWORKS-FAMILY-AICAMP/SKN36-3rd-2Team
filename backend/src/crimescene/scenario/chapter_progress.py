@@ -349,6 +349,60 @@ def advanceable_chapters(
     return tuple(available)
 
 
+def chapter_blockers(
+    state: GameState,
+    *,
+    rules: Mapping | None,
+    dialogue_enabled: bool = False,
+    interview_approved: bool = False,
+) -> dict[str, list[str]]:
+    """Return spoiler-safe guidance without changing authorization."""
+
+    from crimescene.scenario.dialogue_driven_policy import (
+        final_interview_blocked,
+    )
+
+    if not isinstance(rules, Mapping):
+        return {}
+
+    available = advanceable_chapters(
+        state,
+        rules=rules,
+        dialogue_enabled=dialogue_enabled,
+        interview_approved=interview_approved,
+    )
+
+    result = {}
+
+    for target in next_chapter_choices(state):
+        if target in available:
+            continue
+
+        rule = rules.get(target)
+
+        if not isinstance(rule, ChapterUnlockRule):
+            continue
+
+        if rule.target_chapter != target:
+            continue
+
+        reasons = [chapter_blocked_detail(state, rule)]
+
+        if final_interview_blocked(
+            state,
+            target_chapter=target,
+            enabled=dialogue_enabled,
+            approved=interview_approved,
+        ):
+            reasons.append(
+                "필수 증인 면담과 관련 증거 제시를 완료하세요."
+            )
+
+        result[target] = reasons
+
+    return result
+
+
 def advance_chapter_atomic(
     repository: SQLiteCase001Repository,
     session_id: str,

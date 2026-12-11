@@ -14,6 +14,7 @@ from crimescene.scenario.investigation_progress import (
     InferenceRule,
     ObjectiveRule,
     objective_status,
+    is_sc0203_completed,
     submit_inference,
 )
 from crimescene.scenario.schemas.game_state import (
@@ -39,8 +40,9 @@ OBJECTIVE_DISPLAY_TEXT = MappingProxyType({
         "관련 승인 기록의 서명과 날짜를 확인하세요.",
     ),
     "OBJ_TALK_SEOMIRAN": (
-        "학적 변경 경위 조사",
-        "서미란에게 2016년 학적 변경 경위를 질문하세요.",
+        "2016년 학적 변경 및 후속 기록 조사",
+        "서미란에게 학적 변경 승인서를 제시하고 "
+        "학적 변경 경위 공식 면담을 확인하세요.",
     ),
     "OBJ_CHECK_2016_VIDEO": (
         "과거 영상 자료 조사",
@@ -137,6 +139,69 @@ class ObjectiveResponse(BaseModel):
     items: list[ObjectiveItem]
 
 
+def seomiran_objective_guidance(state: GameState) -> str:
+    """Guide the existing investigation without granting progression."""
+
+    from crimescene.scenario.investigation_progress import (
+        collected_evidence,
+    )
+
+    acquired = collected_evidence(state)
+
+    if state.current_chapter != "CH02":
+        return (
+            "2016년 사건 조사 단계로 돌아가 "
+            "학적 변경 관련 후속 조사를 이어가세요."
+        )
+
+    if "E13" not in acquired:
+        return (
+            "2층 기록실에서 재단 관련 기록을 "
+            "먼저 확인하세요."
+        )
+
+    if not is_sc0203_completed(state):
+        return (
+            "서미란에게 학적 변경 승인서를 제시하고 "
+            "학적 변경 경위 공식 면담을 완료하세요."
+        )
+
+    prefix = "서미란 공식 면담 완료. "
+
+    if "E15" not in acquired:
+        if "C05" in state.unlocked_characters:
+            return prefix + (
+                "정유라에게 당시 상담 경위를 질문하고 "
+                "관련 상담 기록을 확보하세요."
+            )
+
+        return prefix + (
+            "상담실 관련 조사와 공개된 인물의 "
+            "면담을 이어가세요."
+        )
+
+    if "E16" not in acquired:
+        if "E11" not in acquired:
+            return prefix + (
+                "옛 교실·졸업앨범실에서 "
+                "앨범 원본을 조사하세요."
+            )
+
+        return prefix + (
+            "확보한 상담 기록을 정유라에게 제시하고 "
+            "당시 상담 경위를 확인한 뒤 "
+            "관련 인물에게 영상 원본을 확인하세요."
+        )
+
+    if "E18" not in acquired:
+        return prefix + (
+            "2층 기록실의 행정 자료 보관 구역으로 이동하세요. "
+            "문서함에서 우편 접수 기록 조사를 진행하세요."
+        )
+
+    return "학적 변경 및 관련 후속 기록을 확인했습니다."
+
+
 def create_inference_router(
     *,
     repository: SQLiteCase001Repository,
@@ -194,6 +259,21 @@ def create_inference_router(
                 continue
 
             title, description = objective_display_text(rule)
+
+            # Read-only guidance for the exact published objective.
+            # E18 remains the completion target.
+            if (
+                rule.objective_id == "OBJ_TALK_SEOMIRAN"
+                and rule.chapter == "CH02"
+                and rule.required_evidence == frozenset({"E14"})
+                and rule.target_evidence == frozenset({"E18"})
+                and not rule.completion_flags
+                and status == "ACTIVE"
+                and state.phase == GamePhase.INVESTIGATION
+                and state.outcome in (None, "ONGOING")
+            ):
+                title = "2016년 학적 변경 및 후속 기록 조사"
+                description = seomiran_objective_guidance(state)
 
             items.append(
                 ObjectiveItem(

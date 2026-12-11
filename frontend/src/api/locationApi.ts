@@ -3,6 +3,7 @@ import { request } from './httpApi'
 export interface LocationActionAccess {
   actionId: string
   available: boolean
+  reason?: string | null
 }
 
 export interface LocationSpaceAccess {
@@ -29,7 +30,10 @@ function isAction(value: unknown): value is LocationActionAccess {
   return (
     isRecord(value) &&
     typeof value.actionId === 'string' &&
-    typeof value.available === 'boolean'
+    typeof value.available === 'boolean' &&
+    (value.reason === undefined ||
+      value.reason === null ||
+      typeof value.reason === 'string')
   )
 }
 

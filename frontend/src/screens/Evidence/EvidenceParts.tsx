@@ -96,7 +96,13 @@ export function EvidencePhotoFigure({ sessionId, id }: { sessionId?: string; id:
 
 /** Plain text plus paired **bold** markers; React escapes every text node. */
 export function EvidenceBody({ body }: { body: string }) {
-  return <p className={styles.body}>{body.split(/(\*\*[^*\r\n]+\*\*)/g).map((part, i) =>
+  // Format already-redacted server text for display only.
+  // Preserve the original evidence and grounding source.
+  const displayBody: string = body
+    .split('[비공개 참조]과 같은 서식')
+    .join('아직 확보하지 않은 다른 기록과 같은 서식')
+
+  return <p className={styles.body}>{displayBody.split(/(\*\*[^*\r\n]+\*\*)/g).map((part, i) =>
     part.startsWith('**') && part.endsWith('**') && part.length > 4
       ? <strong key={i}>{part.slice(2, -2)}</strong>
       : part
@@ -127,7 +133,9 @@ export function EvidenceCompare({ ids }: { ids: string[] }) {
                 </section>
               ))
             ) : (
-              <EvidenceBody body={d.documents?.[0]?.body ?? d.body ?? '증거 원문은 아직 서버에서 제공되지 않았습니다.'} />
+              <EvidenceBody
+                body={d.documents?.[0]?.body ?? d.body ?? '증거 원문은 아직 서버에서 제공되지 않았습니다.'}
+              />
             )}
           </article>
         ) : (

@@ -117,7 +117,7 @@ export default function DetectivePartner({
         )}
 
         <details className={styles.externalOptions}>
-          <summary>외부 AI 연동 및 수사 기록</summary>
+          <summary>추가 수사 도구 및 기록</summary>
 
           <div className={styles.externalContent}>
         <p className={styles.description}>

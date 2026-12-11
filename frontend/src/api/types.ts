@@ -37,6 +37,7 @@ export interface SessionState {
   unlockedChapters?: string[]
   /** 지금 이동할 수 있는 챕터(재방문 포함, 서버 판단). 서버가 안 주면 undefined */
   advanceableChapters?: string[]
+  chapterBlockers?: Record<string, string[]>
   /** 보유 증거 이름(GET /evidence 목록). 상세를 못 불러와도 ID 대신 보여 준다 */
   evidenceNames?: Record<string, string>
   /** 민감 기록 열람 동의를 지금 요청할 수 있는지 / 이미 동의했는지 (서버 판단). 동의만으로 기록이 열리지는 않는다 */

@@ -198,7 +198,7 @@ export default function DetectiveOllamaChat({
       aria-label="동료 형사 채팅"
     >
       <div className={styles.statusBar}>
-        <span>Qwen3 1.7B · Ollama</span>
+        <span>AI 동료 형사</span>
 
         <span
           className={

@@ -280,6 +280,7 @@ LOCATION_LAYOUT = (
 class LocationActionResponse(BaseModel):
     actionId: str
     available: bool
+    reason: str | None = None
 
 
 class LocationSubspaceResponse(BaseModel):
@@ -663,7 +664,33 @@ def create_investigation_router(
         def action_status(
             action_id: str,
         ) -> LocationActionResponse:
+            from crimescene.scenario.dialogue_driven_policy import (
+                DENIAL_DETAIL,
+                COUNSELING_INTERVIEW_DETAIL,
+            )
+
+            public_reasons = {
+                "Chapter unavailable":
+                    "관련 챕터에서 조사할 수 있습니다.",
+                "Requirements not satisfied":
+                    "관련 선행 조사 자료를 먼저 확보하세요.",
+                "Investigation requirements not satisfied":
+                    "관련 조사 또는 추론을 먼저 완료하세요.",
+                "Audit evidence access denied":
+                    "관련 기록에 대한 조사 권한이 필요합니다.",
+                "Required NPC not selected":
+                    "관련 인물의 면담을 먼저 진행하세요.",
+                "Invalid NPC selection":
+                    "수사 진행 상태를 다시 확인하세요.",
+                "Action not found":
+                    "현재 공개된 조사 대상이 아닙니다.",
+                DENIAL_DETAIL: DENIAL_DETAIL,
+                COUNSELING_INTERVIEW_DETAIL:
+                    COUNSELING_INTERVIEW_DETAIL,
+            }
+
             available = False
+            reason = "현재 조사할 수 없는 장소입니다."
 
             if accessible:
                 try:
@@ -674,6 +701,7 @@ def create_investigation_router(
                         request,
                     )
                     available = True
+                    reason = None
 
                 except HTTPException as exc:
                     # Expected access denial is represented
@@ -681,9 +709,15 @@ def create_investigation_router(
                     if exc.status_code not in (403, 404, 409):
                         raise
 
+                    reason = public_reasons.get(
+                        str(exc.detail),
+                        "관련 수사 목표와 조사 조건을 확인하세요.",
+                    )
+
             return LocationActionResponse(
                 actionId=action_id,
                 available=available,
+                reason=reason,
             )
 
         locations = [

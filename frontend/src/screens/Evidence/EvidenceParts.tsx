@@ -95,8 +95,22 @@ export function EvidencePhotoFigure({ sessionId, id }: { sessionId?: string; id:
 }
 
 /** Plain text plus paired **bold** markers; React escapes every text node. */
-export function EvidenceBody({ body }: { body: string }) {
-  return <p className={styles.body}>{body.split(/(\*\*[^*\r\n]+\*\*)/g).map((part, i) =>
+export function EvidenceBody({
+  body,
+  evidenceId,
+}: {
+  body: string
+  evidenceId?: string
+}) {
+  // E19 display only: preserve the server's spoiler redaction.
+  // Never modify the stored evidence or grounding source.
+  const displayBody: string = evidenceId === 'E19'
+    ? body
+        .split('[비공개 참조]과 같은 서식')
+        .join('아직 확보하지 않은 다른 기록과 같은 서식')
+    : body
+
+  return <p className={styles.body}>{displayBody.split(/(\*\*[^*\r\n]+\*\*)/g).map((part, i) =>
     part.startsWith('**') && part.endsWith('**') && part.length > 4
       ? <strong key={i}>{part.slice(2, -2)}</strong>
       : part
@@ -123,11 +137,14 @@ export function EvidenceCompare({ ids }: { ids: string[] }) {
               d.documents!.map((doc) => (
                 <section key={doc.id} className={styles.docBlock}>
                   <h3>{doc.label} · {doc.title}</h3>
-                  <EvidenceBody body={doc.body} />
+                  <EvidenceBody body={doc.body} evidenceId={d.id} />
                 </section>
               ))
             ) : (
-              <EvidenceBody body={d.documents?.[0]?.body ?? d.body ?? '증거 원문은 아직 서버에서 제공되지 않았습니다.'} />
+              <EvidenceBody
+                body={d.documents?.[0]?.body ?? d.body ?? '증거 원문은 아직 서버에서 제공되지 않았습니다.'}
+                evidenceId={d.id}
+              />
             )}
           </article>
         ) : (

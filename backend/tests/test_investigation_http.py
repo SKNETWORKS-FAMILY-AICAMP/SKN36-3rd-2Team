@@ -621,13 +621,44 @@ def test_location_response_does_not_expose_private_rules(runtime):
 
     payload = response.json()
 
+    allowed_reasons = {
+        "현재 조사할 수 없는 장소입니다.",
+        "관련 챕터에서 조사할 수 있습니다.",
+        "관련 선행 조사 자료를 먼저 확보하세요.",
+        "관련 조사 또는 추론을 먼저 완료하세요.",
+        "관련 기록에 대한 조사 권한이 필요합니다.",
+        "관련 인물의 면담을 먼저 진행하세요.",
+        "수사 진행 상태를 다시 확인하세요.",
+        "현재 공개된 조사 대상이 아닙니다.",
+        "먼저 이 인물에게 해당 자료와 관련된 "
+        "질문을 하여 진술을 확인하세요.",
+        "확보한 상담 연락 기록을 정유라에게 제시하고 "
+        "당시 상담 경위에 관한 진술을 먼저 확인하세요.",
+        "관련 수사 목표와 조사 조건을 확인하세요.",
+    }
+
+    def assert_public_action(action):
+        # Reject any unexpected private fields.
+        assert set(action) == {
+            "actionId", "available", "reason",
+        }
+
+        assert isinstance(action["actionId"], str)
+        assert isinstance(action["available"], bool)
+
+        if action["available"]:
+            assert action["reason"] is None
+        else:
+            # Only approved player-facing messages are allowed.
+            assert action["reason"] in allowed_reasons
+
     for location in payload["locations"]:
         assert set(location) == {
             "id", "accessible", "actions", "subspaces",
         }
 
         for action in location["actions"]:
-            assert set(action) == {"actionId", "available"}
+            assert_public_action(action)
 
         for subspace in location["subspaces"]:
             assert set(subspace) == {
@@ -635,9 +666,8 @@ def test_location_response_does_not_expose_private_rules(runtime):
             }
 
             for action in subspace["actions"]:
-                assert set(action) == {
-                    "actionId", "available",
-                }
+                assert_public_action(action)
+
 
 def test_location_exact_action_mapping(runtime):
     response = get_locations(runtime)

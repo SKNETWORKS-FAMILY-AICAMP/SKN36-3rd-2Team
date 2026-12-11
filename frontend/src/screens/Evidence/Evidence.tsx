@@ -265,7 +265,10 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                     <h2 className="serif">{cur ? cur.title : detail.title}</h2>
                     <EvidenceChips detail={detail} />
                     <EvidencePhotoFigure key={detail.id} sessionId={session?.sessionId} id={detail.id} />
-                    <EvidenceBody body={(cur ? cur.body : detail.body) ?? "증거 원문은 아직 서버에서 제공되지 않았습니다."} />
+                    <EvidenceBody
+                      body={(cur ? cur.body : detail.body) ?? "증거 원문은 아직 서버에서 제공되지 않았습니다."}
+                      evidenceId={detail.id}
+                    />
                     <button
                       type="button"
                       className={`btn btn--sm ${styles.askBtn}`}

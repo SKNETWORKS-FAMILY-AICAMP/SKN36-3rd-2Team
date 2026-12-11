@@ -148,7 +148,7 @@ export default function StoryEventOverlay() {
 
     let cancelled = false
 
-    setQueue(null)
+    // 새 목록이 올 때까지 기존 목록을 유지해 장면 사이에 게임 화면이 비치지 않게 한다
     setError(null)
 
     getPendingStoryEvents(sessionId)
@@ -193,11 +193,10 @@ export default function StoryEventOverlay() {
     }
   }, [enabled, sessionId, revision, pathname, retry])
 
-  // 현재 세션 및 revision과 일치하는 이벤트만 표시합니다.
+  // 현재 세션의 이벤트만 표시합니다. revision이 바뀐 직후에는 새 목록이 올 때까지 직전 목록을 씁니다.
   const items =
     queue &&
-    queue.sessionId === sessionId &&
-    queue.revision === revision
+    queue.sessionId === sessionId
       ? queue.items
       : []
 
@@ -352,9 +351,13 @@ export default function StoryEventOverlay() {
         return
       }
 
-      // ACK 이후 기존 이벤트 목록은 무효화합니다.
+      // 확인한 장면만 목록에서 빼서 다음 장면이 바로 이어지게 한다. 서버 목록은 아래에서 다시 받는다
       setReading(null)
-      setQueue(null)
+      setQueue((previous) =>
+        previous && previous.sessionId === activeSession
+          ? { ...previous, items: previous.items.filter((item) => item.eventKey !== eventKey) }
+          : previous,
+      )
 
       try {
         await useGameStore.getState().refresh()

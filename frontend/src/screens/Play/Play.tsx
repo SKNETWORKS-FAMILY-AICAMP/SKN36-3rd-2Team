@@ -1618,10 +1618,12 @@ export default function Play() {
               >
                 <strong>상담 기록 조사</strong>
 
-                {!session.foundEvidence.includes('E14') ? (
+                {!objectiveItems.some(
+                  (item) => item.objectiveId === 'OBJ_TALK_SEOMIRAN',
+                ) ? (
                   <p>
-                    현재 공개된 학적 변경 관련 자료를
-                    먼저 조사하세요.
+                    현재 공개된 수사 목표와 관련 자료를
+                    먼저 확인하세요.
                   </p>
                 ) : (
                   <>

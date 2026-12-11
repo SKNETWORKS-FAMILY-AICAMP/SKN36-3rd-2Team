@@ -267,7 +267,6 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                     <EvidencePhotoFigure key={detail.id} sessionId={session?.sessionId} id={detail.id} />
                     <EvidenceBody
                       body={(cur ? cur.body : detail.body) ?? "증거 원문은 아직 서버에서 제공되지 않았습니다."}
-                      evidenceId={detail.id}
                     />
                     <button
                       type="button"

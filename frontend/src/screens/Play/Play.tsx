@@ -176,6 +176,9 @@ function readPlayLocation(sessionId: string): Partial<SavedPlayLocation> | null 
   }
 }
 
+// 목표 창에서 바로 펼쳐 보여 줄 진행 중 목표 수
+const GOAL_SHOWN = 3
+
 export default function Play() {
   const navigate = useNavigate()
   const session = useGameStore((s) => s.session)
@@ -411,6 +414,17 @@ export default function Play() {
   const objectiveItems = (currentObjectives?.items ?? []).filter(
     (item) => !item.chapter?.trim() || item.chapter.trim() === chapter,
   )
+
+  // 목표 창: 진행 중/완료를 나눠 진행 중은 몇 개만 바로 보여 준다
+  const goalActive = objectiveItems.filter((item) => objectiveStatusLabel(item.status) !== '완료')
+  const goalDone = objectiveItems.filter((item) => objectiveStatusLabel(item.status) === '완료')
+  const renderGoal = (item: ObjectiveItem) => <li key={item.objectiveId} className={styles.objectiveItem}>
+                <div className={styles.objectiveHead}>
+                  <strong>{objectiveTitle(item)}</strong>
+                  <span className={objectiveStatusLabel(item.status) === '완료' ? styles.objectiveDone : styles.objectiveActive}>{objectiveStatusLabel(item.status)}</span>
+                </div>
+                <p>{objectiveDescription(item)}</p>
+              </li>
 
   const activeGoal = objectiveItems.find(
     (item) => objectiveStatusLabel(item.status) === '진행 중',
@@ -1351,14 +1365,18 @@ export default function Play() {
             : !currentObjectives ? <p role="status">목표를 불러오는 중입니다.</p>
             : currentObjectives.error ? <p role="alert">{goalStatusText}</p>
             : objectiveItems.length === 0 ? <p>{goalStatusText}</p>
-            : <ul className={styles.objectiveList}>{objectiveItems.map((item) => <li key={item.objectiveId} className={styles.objectiveItem}>
-                <div className={styles.objectiveHead}>
-                  {item.chapter?.trim() && <small>{chapterName(item.chapter)}</small>}
-                  <strong>{objectiveTitle(item)}</strong>
-                  <span className={objectiveStatusLabel(item.status) === '완료' ? styles.objectiveDone : styles.objectiveActive}>{objectiveStatusLabel(item.status)}</span>
-                </div>
-                <p>{objectiveDescription(item)}</p>
-              </li>)}</ul>}
+            : <>
+              {/* 진행 중 목표는 앞의 3개만 펼치고, 나머지와 완료한 목표는 접어 둔다(면담 화면이 가려지지 않게) */}
+              {goalActive.length > 0
+                ? <ul className={styles.objectiveList}>{goalActive.slice(0, GOAL_SHOWN).map(renderGoal)}</ul>
+                : <p>{goalStatusText}</p>}
+              {goalActive.length > GOAL_SHOWN && <details className={styles.goalDetail}><summary>진행 중인 목표 {goalActive.length - GOAL_SHOWN}개 더 보기</summary>
+                <ul className={styles.objectiveList}>{goalActive.slice(GOAL_SHOWN).map(renderGoal)}</ul>
+              </details>}
+              {goalDone.length > 0 && <details className={styles.goalDetail}><summary>완료한 목표 {goalDone.length}개</summary>
+                <ul className={styles.objectiveList}>{goalDone.map(renderGoal)}</ul>
+              </details>}
+            </>}
           {sessionId && <button type="button" disabled={fieldBusy} onClick={() => setObjectiveRetry((n) => n + 1)}>목표 다시 확인</button>}
            <details className={styles.goalDetail}><summary>다음 행동 · 수사관의 혼잣말</summary><p>{nextActionText}</p></details>
           </section>}

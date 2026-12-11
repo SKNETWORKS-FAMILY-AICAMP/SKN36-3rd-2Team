@@ -1010,6 +1010,8 @@ export default function Play() {
       if (error instanceof ApiHttpError) {
         message = error.status === 409
           ? '수사 상태가 변경되었습니다. 상태를 확인한 후 다시 면담해 주세요.'
+          : error.status === 403 && error.message === 'Missing evidence'
+            ? '아직 이 면담을 할 단계가 아닙니다. 이번 챕터의 다른 인물과 장소를 먼저 조사해 단서를 모은 뒤 다시 시도해 주세요.'
           : error.status === 403
             ? '현재 면담 조건을 충족하지 못했습니다. 수사 목표를 확인해 주세요.'
             : error.status === 404 || error.status === 503

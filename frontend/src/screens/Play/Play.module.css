@@ -521,6 +521,8 @@
 .dockSection:not(.expandedTool) .wideContent > div > main > section[aria-label="증거 목록"] :global(.btn) { white-space: normal; }
 /* 목표/힌트는 기본 접힘. 서버 목표와 다음 행동은 기존 데이터 그대로 표시합니다. */
 .goalNotice .objectiveList { margin: 4px 0; }
+/* 목표가 많아도 면담 화면을 밀어내지 않게 높이를 제한하고 안에서 스크롤 */
+.main > .goalNotice { max-height: min(38vh, 360px); overflow-y: auto; }
 .goalNotice > button { justify-self: start; }
 .goalDetail summary { cursor: pointer; color: #e4c89d; }
 .goalDetail p { margin: 5px 0; }

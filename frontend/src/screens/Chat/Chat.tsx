@@ -72,8 +72,8 @@ export default function Chat({
   const lastNpcIdx = embedded ? messages.map((m) => m.role).lastIndexOf('npc') : -1
   const allMessages = useChatStore((s) => s.messages)
   const typing = useChatStore((s) => s.typing)
-  const isLoaded = useChatStore(
-    (s) => (npcId ? !!s.loaded[npcId] : true),
+  const historyLoadState = useChatStore(
+    (s) => (npcId ? s.loadState[npcId] ?? 'idle' : 'loaded'),
   )
   const error = useChatStore((s) => s.error)
   const load = useChatStore((s) => s.load)
@@ -666,7 +666,7 @@ export default function Chat({
             ref={listRef}
           >
             {messages.length === 0 &&
-              !isLoaded && (
+              historyLoadState === 'loading' && (
                 <p
                   className={styles.hint}
                   role="status"
@@ -676,7 +676,22 @@ export default function Chat({
               )}
 
             {messages.length === 0 &&
-              isLoaded &&
+              historyLoadState === 'error' &&
+              !busy && (
+                <p className={styles.hint} role="alert">
+                  대화 기록을 불러오지 못했습니다.
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    onClick={() => { if (npcId) void load(npcId) }}
+                  >
+                    다시 불러오기
+                  </button>
+                </p>
+              )}
+
+            {messages.length === 0 &&
+              historyLoadState === 'loaded' &&
               !busy && (
                 <p className={styles.hint}>
                   {npc.name}에게 자유롭게 질문해 보세요.
@@ -1012,7 +1027,7 @@ export default function Chat({
                   <EvidenceCompare ids={draft} />
                   <footer className={styles.modalFoot}>
                     <button type="button" className="btn" onClick={() => setSideBySide(false)}>목록으로</button>
-                    <button type="button" className="btn btn--primary" onClick={closePick}>제시</button>
+                    <button type="button" className="btn btn--primary" onClick={closePick}>입력창에 붙이기</button>
                   </footer>
                 </>
               ) : found.length === 0 ? (
@@ -1024,9 +1039,9 @@ export default function Chat({
                 <>
                   <p className={styles.none} aria-live="polite">{SERVER_PRESENT_MAX < MAX_DRAFT ? `나란히 보기는 ${MAX_DRAFT}개, 제시는 ${SERVER_PRESENT_MAX}개까지 됩니다` : `한 번에 최대 ${MAX_DRAFT}개까지 고를 수 있습니다`} · {draft.length} / {MAX_DRAFT}</p>
                   <p className={styles.none}>
-                    추가 자료가 필요한 면담에서는 관련 자료를
-                    먼저 개별 제시한 뒤 다른 자료를 함께 제시해 보세요.
-                    모든 조합이 새로운 진술로 이어지는 것은 아닙니다.
+                    증거를 고르면 입력창 위에 붙습니다. 먼저 한 개를 제시한 뒤,
+                    필요하면 두 번째 증거를 함께 선택하세요. 모든 조합이 새로운
+                    진술로 이어지는 것은 아닙니다.
                   </p>
                   {pickNotice && <p className={styles.none} role="alert">{pickNotice}</p>}
                   <ul>
@@ -1054,7 +1069,7 @@ export default function Chat({
                   </ul>
                   <footer className={styles.modalFoot}>
                     <button type="button" className="btn" disabled={draft.length < 2} title={draft.length < 2 ? '증거 2개를 고르면 나란히 볼 수 있습니다.' : undefined} onClick={() => { draft.forEach((id) => void loadEvidence(id)); setSideBySide(true) }}>나란히 보기</button>
-                    <button type="button" className="btn btn--primary" disabled={!draft.length} onClick={closePick}>제시</button>
+                    <button type="button" className="btn btn--primary" disabled={!draft.length} onClick={closePick}>입력창에 붙이기</button>
                   </footer>
                 </>
               )}

@@ -263,6 +263,9 @@ export default function Play() {
   const [fieldStatus, setFieldStatus] = useState('')
   const fieldLock = useRef(false)
   const chatTyping = useChatStore((s) => s.typing)
+  const chatMessages = useChatStore((s) => s.messages)
+  const chatLoaded = useChatStore((s) => s.loaded)
+  const chatLoadState = useChatStore((s) => s.loadState)
   const interviewPanelRef = useRef<HTMLDivElement>(null)
   // #351: 승인된 면담 결과는 일반 채팅 기록과 구분해서 표시합니다.
   const [sc0203Result, setSc0203Result] = useState<{
@@ -673,6 +676,22 @@ export default function Play() {
     : undefined)
   const interviewNpcs = NPC_PUBLIC.filter((npc) => session?.unlockedNpcs.includes(npc.id))
   const canInterview = phase === 'INVESTIGATION' && interviewNpcs.length > 0
+  const hasInterviewHistory = (id: string) => (chatMessages[id]?.length ?? 0) > 0
+  const hasPresentedEvidence = (id: string) =>
+    (chatMessages[id] ?? []).some(
+      (message) => (message.presentedEvidenceIds?.length ?? 0) > 0,
+    )
+  const interviewStatus = (id: string) => {
+    const state = chatLoadState[id] ?? (chatLoaded[id] ? 'loaded' : 'idle')
+    if (state === 'loading' || state === 'idle') return '기록 확인 중'
+    if (state === 'error') return '기록 확인 실패'
+    if (hasPresentedEvidence(id)) return '증거 제시 기록 있음'
+    return hasInterviewHistory(id) ? '면담 기록 있음' : '아직 확인하지 않음'
+  }
+  const nextNpc = interviewNpcs.find((npc) => {
+    const state = chatLoadState[npc.id] ?? (chatLoaded[npc.id] ? 'loaded' : 'idle')
+    return state === 'loaded' && !hasInterviewHistory(npc.id)
+  })
 
   // Issue #243: 서버 세션이 준비된 이후에만 화면 위치를 복원합니다.
   const locationEnabled = Boolean(sessionId && phase === 'INVESTIGATION' && !starting && !final)
@@ -791,6 +810,13 @@ export default function Play() {
     ) ?? availableFieldRoutes.find((route) => route.placeId === place.id)) ??
     availableFieldRoutes[0]
   const selectedNpcName = interviewNpcs.find((npc) => npc.id === selectedNpc)?.name
+  const nextRecommendedText = nextFieldRoute
+    ? `현장 조사: ${nextFieldRoute.path}`
+    : nextNpc
+      ? `${nextNpc.name} 면담 기록을 확인해 보세요.`
+      : canInterview
+        ? '면담실에서 관련 인물의 후속 질문과 증거 제시를 확인하세요.'
+        : '목표와 힌트를 다시 확인해 남은 진행 조건을 살펴보세요.'
 
   const allObjectivesCompleted =
     objectiveItems.length > 0 &&
@@ -825,7 +851,7 @@ export default function Play() {
             : session?.canAccuse
               ? '최종 추리 또는 남은 수사 목표를 확인하세요.'
               : allObjectivesCompleted
-                ? '현재 공개된 목표는 모두 완료했습니다. 다음 챕터 버튼이 표시되면 이동 조건을 확인하세요.'
+                ? `현재 공개된 목표는 모두 완료했습니다. ${nextRecommendedText}`
                 : inInterview && canCompleteSc0203 && !visibleSc0203Result?.dialogue.length
                   ? '학적 변경 경위 면담 버튼으로 공식 면담 기록을 확인할 수 있습니다.'
                   : inInterview && selectedNpcName
@@ -1500,7 +1526,7 @@ export default function Play() {
           <button type="button" data-tutorial="field-interview" disabled={!canInterview} className={inInterview ? styles.active : ''} aria-pressed={inInterview} onClick={() => selectPlace('interview')}>면담실<small>2층</small></button>
           {inInterview && <section data-tutorial="interview-npc-list" className={styles.interviewList}>
             <h3>면담 대상</h3>
-            {interviewNpcs.map((npc) => <button key={npc.id} type="button" disabled={fieldBusy} className={selectedNpc === npc.id ? styles.active : ''} aria-pressed={selectedNpc === npc.id} onClick={() => selectNpc(npc.id)}>{npc.name}<small>{npc.title}</small></button>)}
+            {interviewNpcs.map((npc) => <button key={npc.id} type="button" disabled={fieldBusy} className={selectedNpc === npc.id ? styles.active : ''} aria-pressed={selectedNpc === npc.id} onClick={() => selectNpc(npc.id)}>{npc.name}<small>{npc.title} · {interviewStatus(npc.id)}</small></button>)}
           </section>}
         </aside>
         <main className={styles.main}>
@@ -1537,6 +1563,16 @@ export default function Play() {
                 <ul className={styles.objectiveList}>{goalDone.map(renderGoal)}</ul>
               </details>}
             </>}
+          {sessionId && !session.canAccuse && allObjectivesCompleted && (
+            <section className={styles.progressGuide} aria-label="다음 진행 추천">
+              <strong>다음 진행 추천</strong>
+              <p>{nextRecommendedText}</p>
+              <div className={styles.progressGuideActions}>
+                {nextFieldRoute && <button type="button" disabled={fieldBusy} onClick={() => selectPlace(nextFieldRoute.placeId)}>현장 조사로 이동</button>}
+                {nextNpc && <button type="button" disabled={fieldBusy || !canInterview} onClick={() => selectNpc(nextNpc.id)}>{nextNpc.name} 면담 열기</button>}
+              </div>
+            </section>
+          )}
           {sessionId && <button type="button" disabled={fieldBusy} onClick={() => setObjectiveRetry((n) => n + 1)}>목표 다시 확인</button>}
            <details className={styles.goalDetail}><summary>다음 행동 · 수사관의 혼잣말</summary><p>{nextActionText}</p></details>
           </section>}

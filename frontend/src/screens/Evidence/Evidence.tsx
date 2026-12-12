@@ -30,6 +30,7 @@ const ROUTE_FILTERS: { key: RouteFilter; label: string }[] = [
   { key: 'present', label: '제시' },
   { key: 'consent', label: '동의' },
 ]
+const LOCKED_EVIDENCE_LABEL = '잠김 · 목표 또는 면담의 후속 행동 필요'
 
 // onClose: 통합 화면 팝업을 닫는 함수(「이 증거로 질문」 뒤에 부른다)
 export default function Evidence({ embedded = false, onNpcSelect, onClose }: EmbedProps & { onClose?: () => void } = {}) {
@@ -185,7 +186,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                     className={`${styles.item} ${has ? styles.have : styles.lost} ${(compareMode ? picks.includes(id) : selected === id) ? styles.sel : ''}`}
                     onClick={() => pickItem(id)}
                     aria-pressed={compareMode ? picks.includes(id) : undefined}
-                    aria-label={has ? `${evidenceName(id, cache, session)}${seen.includes(id) ? '' : ' · 새로'}` : '아직 확보하지 못한 증거'}
+                    aria-label={has ? `${evidenceName(id, cache, session)}${seen.includes(id) ? '' : ' · 새로'}` : LOCKED_EVIDENCE_LABEL}
                   >
                     <span className={styles.no}>{id}</span>
                     {compareMode && picks.includes(id) && <i className={styles.pickNo}>{picks.indexOf(id) + 1}</i>}
@@ -193,7 +194,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
                     {photo ? (
                       <EvidenceThumb key={photo.thumb} src={photo.thumb} />
                     ) : has ? <FileText size={28} /> : <Lock size={24} />}
-                    <span className={styles.name}>{has ? (d?.title ?? session?.evidenceNames?.[id] ?? (failed[id] ? id : '불러오는 중…')) : '잠김 · 조사하거나 대화해 단서 찾기'}</span>
+                    <span className={styles.name}>{has ? (d?.title ?? session?.evidenceNames?.[id] ?? (failed[id] ? id : '불러오는 중…')) : LOCKED_EVIDENCE_LABEL}</span>
                   </button>
                 </li>
               )

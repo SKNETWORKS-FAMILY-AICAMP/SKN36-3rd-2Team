@@ -57,6 +57,8 @@ export interface Message {
   role: 'player' | 'npc'
   text: string
   at: number
+  /** 서버가 확인한 실제 증거 제시 기록. 일반 메시지에는 없다. */
+  presentedEvidenceIds?: string[]
 }
 
 export interface ChatReply {

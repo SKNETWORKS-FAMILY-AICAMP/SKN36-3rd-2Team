@@ -597,20 +597,35 @@ export const httpApi: GameApi = {
     // 백엔드가 메시지 시각을 제공하지 않으므로 임시 표시 시각 사용
     const now = Date.now()
 
-    return history.messages.flatMap((item, index): Message[] => [
-      {
-        id: `${npcId}-${index}-player`,
-        role: 'player',
-        text: restorePlayerMessage(item),
-        at: now + index * 2,
-      },
-      {
-        id: `${npcId}-${index}-npc`,
-        role: 'npc',
-        text: item.displayText,
-        at: now + index * 2 + 1,
-      },
-    ])
+    return history.messages.flatMap((item, index): Message[] => {
+      const presentedEvidenceIds = Array.isArray(item.presentedEvidenceIds)
+        ? [...new Set(
+            item.presentedEvidenceIds.filter(
+              (id): id is string =>
+                typeof id === 'string' &&
+                /^E(?:0[1-9]|[1-2][0-9]|30)$/.test(id),
+            ),
+          )].slice(0, 2)
+        : []
+
+      return [
+        {
+          id: `${npcId}-${index}-player`,
+          role: 'player',
+          text: restorePlayerMessage(item),
+          at: now + index * 2,
+          ...(presentedEvidenceIds.length > 0
+            ? { presentedEvidenceIds }
+            : {}),
+        },
+        {
+          id: `${npcId}-${index}-npc`,
+          role: 'npc',
+          text: item.displayText,
+          at: now + index * 2 + 1,
+        },
+      ]
+    })
   },
 
   // ----------------------------------------------------------

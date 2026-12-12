@@ -526,6 +526,13 @@
 .goalNotice > button { justify-self: start; }
 .goalDetail summary { cursor: pointer; color: #e4c89d; }
 .goalDetail p { margin: 5px 0; }
+.progressGuide { display: grid; gap: 4px; margin: 4px 0 2px; padding: 9px 10px; background: #2a2118; border: 1px solid #80633d; border-radius: 7px; }
+.progressGuide strong { color: #f0cf91; font-size: 12px; }
+.progressGuide p { margin: 0; color: #eadfcd; font-size: 12px; line-height: 1.5; }
+.progressGuideActions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.progressGuideActions button { padding: 5px 9px; color: #f5e2bd; background: #35291e; border: 1px solid #a6814b; border-radius: 5px; cursor: pointer; font: inherit; font-size: 11px; }
+.progressGuideActions button:hover:not(:disabled) { background: #493622; }
+.progressGuideActions button:disabled { opacity: .55; cursor: default; }
 .hintAnchor { position: relative; }
 .hintPopover { position: absolute; top: calc(100% + 8px); right: 0; z-index: 25; width: min(320px, 90vw); max-height: 60dvh; overflow: auto; background: #211c16; border: 1px solid #80633d; border-radius: 8px; padding: 10px; box-shadow: 0 10px 32px #0009; }
 .hintPopover p { font-size: 13px; line-height: 1.5; margin: 9px 0; overflow-wrap: anywhere; }

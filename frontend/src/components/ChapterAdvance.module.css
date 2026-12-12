@@ -1,6 +1,7 @@
 .wrap { position: relative; }
 .menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: flex; flex-direction: column; gap: 6px; width: max-content; min-width: 200px; max-width: 280px; padding: 10px; background: #18151a; border: 1px solid #80633d; border-radius: 10px; box-shadow: 0 10px 24px rgb(0 0 0 / .45); }
 .menu button { text-align: left; }
+.menu button > strong { display: block; color: #f1dcb3; font-size: 13px; }
 .menu small { display: block; margin-top: 2px; font-size: 11px; color: #a29b90; }
 .menu p { margin: 2px 0 0; font-size: 12px; line-height: 1.45; color: #f0c9a0; white-space: normal; }
 
@@ -23,7 +24,9 @@
 /* 이동 가능 챕터 표시(서버 advanceableChapters) */
 .ready { border-color: #d6b16f; box-shadow: 0 0 0 1px #d6b16f55; }
 .badge { margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: #c9a46a; color: #1a140d; font-size: 10px; font-weight: 700; vertical-align: middle; }
-.menu small.blocked { color: #b79a8a; }
+.menu .blocked { display: block; color: #b79a8a; }
+.blockerList { display: grid; gap: 3px; margin-top: 4px; color: #f0c9a0; white-space: normal; }
+.blockerList span { display: block; font-size: 11px; line-height: 1.45; }
 .menu small.open { color: #e4c27d; }
 .menu p.note { color: #a29b90; }
 .toast { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 80; display: flex; flex-direction: column; gap: 4px; max-width: min(460px, calc(100vw - 32px)); padding: 12px 16px; background: #18151a; border: 1px solid #c9a46a; border-radius: 10px; box-shadow: 0 10px 24px rgb(0 0 0 / .45); color: #e6ddd0; font-size: 13px; line-height: 1.5; animation: menuReveal .2s ease-out; }

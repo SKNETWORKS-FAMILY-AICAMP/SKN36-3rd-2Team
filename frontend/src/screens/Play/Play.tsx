@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import GameHelp from '../../components/GameHelp'
 import DetectivePartner from '../../components/DetectivePartner'
+import type { DetectiveNavigationTarget } from '../../components/DetectiveOllamaChat'
 import FieldTutorial, { isInterviewTutorial, nextInterviewTutorial, previousInterviewTutorial, type FieldTutorialStep } from '../../components/FieldTutorial'
 import Toasts from '../../components/Toasts'
 import NotesPanel from '../../components/NotesPanel'
@@ -997,6 +998,19 @@ export default function Play() {
     }
   }
 
+  const navigateToDetectiveGuide = (target: DetectiveNavigationTarget) => {
+    if (fieldLock.current || phase !== 'INVESTIGATION') return
+
+    if (target.characterId) {
+      selectNpc(target.characterId)
+      return
+    }
+
+    if (target.locationId) {
+      selectPlace(target.locationId)
+    }
+  }
+
   const inspect = (hotspot: Hotspot) => {
     if (fieldLock.current || !canInspect(hotspot)) return
     if (hotspot.subview) {
@@ -1397,6 +1411,7 @@ export default function Play() {
               <DetectivePartner
                 key={sessionId}
                 sessionId={sessionId}
+                onNavigate={navigateToDetectiveGuide}
               />
             )
           )}
@@ -1587,6 +1602,7 @@ export default function Play() {
                       sessionId={sessionId}
                       inline
                       onClose={() => setDetectiveSession(null)}
+                      onNavigate={navigateToDetectiveGuide}
                     />
                   ) : undefined
                 }

@@ -323,6 +323,33 @@ class ChatHistoryResponse(BaseModel):
     messages: list[ChatMessageResponse]
 
 
+class DetectiveGuidanceRequest(BaseModel):
+    """LLM 없이 현재 공개 상태의 다음 행동을 묻는 요청."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    question: str = Field(min_length=1, max_length=300)
+
+    @field_validator("question")
+    @classmethod
+    def validate_question(cls, value: str) -> str:
+        question = value.strip()
+
+        if not question:
+            raise ValueError("질문이 비어 있습니다.")
+
+        return question
+
+
+class DetectiveGuidanceResponse(BaseModel):
+    answer: str
+    evidenceIds: list[str] = Field(default_factory=list)
+    model: str = "rules"
+    nextLocationId: str | None = None
+    nextCharacterId: str | None = None
+    nextActionLabel: str | None = None
+
+
 # ============================================================
 # FastAPI Application Factory
 # ============================================================
@@ -3708,6 +3735,111 @@ def create_app(
             raise HTTPException(409, "Game state changed")
 
         return result
+
+
+    @app.post(
+        "/api/games/{session_id}/detective/guidance",
+        response_model=DetectiveGuidanceResponse,
+    )
+    def get_rule_based_detective_guidance(
+        session_id: str,
+        body: DetectiveGuidanceRequest,
+        request: Request,
+        response: Response,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> DetectiveGuidanceResponse:
+        """현재 세션 상태만으로 다음 조사 행동을 안내한다."""
+
+        before = load_owned_request(
+            session_id, request, case001_owner
+        )
+
+        if before.phase != GamePhase.INVESTIGATION:
+            raise HTTPException(409, "Investigation unavailable")
+
+        context = build_detective_context(
+            session_id,
+            request,
+            response,
+            case001_owner,
+            internal_partner=True,
+        )
+
+        from crimescene.chat.detective_investigation import (
+            build_investigation_guide,
+            rule_based_guidance,
+        )
+        from crimescene.api.inference_http import objective_display_text
+        from crimescene.api.investigation_http import ACTION_CANDIDATES
+
+        resources = getattr(request.app.state, "dialogue_resources", None)
+        personas = getattr(resources, "personas", {})
+        npc_names = {}
+        if isinstance(personas, Mapping):
+            npc_names = {
+                character_id: getattr(persona, "name", "")
+                for character_id, persona in personas.items()
+                if character_id in before.unlocked_characters
+            }
+
+        objective_rules = tuple(
+            getattr(request.app.state, "approved_objective_rules", ())
+        )
+        objective_labels = {
+            rule.objective_id: objective_display_text(rule)[0]
+            for rule in objective_rules
+        }
+        context["investigationGuide"] = build_investigation_guide(
+            before,
+            objective_rules=objective_rules,
+            inference_rules=tuple(
+                getattr(request.app.state, "approved_inference_rules", ())
+            ),
+            action_candidates=ACTION_CANDIDATES,
+            approved_action_ids=frozenset(
+                getattr(
+                    request.app.state,
+                    "approved_investigation_actions",
+                    (),
+                )
+            ),
+            dialogue_only_actions=frozenset(
+                getattr(
+                    request.app.state,
+                    "dialogue_only_actions",
+                    (),
+                )
+            ),
+            dialogue_mode=(
+                getattr(
+                    request.app.state,
+                    "dialogue_driven_enabled",
+                    False,
+                ) is True
+            ),
+            npc_names=npc_names,
+            objective_labels=objective_labels,
+        )
+
+        result = rule_based_guidance(context, body.question)
+
+        # Planning is read-only. Recheck the authoritative snapshot before
+        # returning so a concurrent mutation cannot be presented as current.
+        if repository.load_state(session_id) != before:
+            raise HTTPException(
+                409,
+                "수사 상태가 변경되었습니다. 다시 질문해 주세요.",
+            )
+
+        response.headers["Cache-Control"] = "private, no-store"
+
+        return DetectiveGuidanceResponse(
+            answer=result["answer"],
+            evidenceIds=list(result["evidenceIds"]),
+            nextLocationId=result.get("nextLocationId"),
+            nextCharacterId=result.get("nextCharacterId"),
+            nextActionLabel=result.get("nextActionLabel"),
+        )
 
 
     from crimescene.chat.detective_jobs import DetectiveJobStore

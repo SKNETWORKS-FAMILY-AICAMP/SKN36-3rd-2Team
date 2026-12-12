@@ -75,7 +75,9 @@ _PUBLIC_SCENE_LABELS = {
     "SC-0306": "2층 기록실",
     "SC-0308": "내부 계단",
     "SC-0309": "보안 통제실",
-    "SC-0402": "공개된 조사 장소",
+    # E29/SC-0402 is rendered by the existing office computer hotspot.
+    # Keep the guide's navigation target aligned with that public UI route.
+    "SC-0402": "2층 신기범 사무실",
 }
 
 _PUBLIC_SCENE_LOCATION_IDS = {
@@ -94,7 +96,7 @@ _PUBLIC_SCENE_LOCATION_IDS = {
     "SC-0306": "records",
     "SC-0308": "stairs",
     "SC-0309": "security",
-    "SC-0402": "lobby",
+    "SC-0402": "office",
 }
 
 

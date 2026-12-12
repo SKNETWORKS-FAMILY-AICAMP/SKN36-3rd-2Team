@@ -190,17 +190,15 @@ export default function ChapterAdvance() {
             const blocked = advanceable ? !advanceable.includes(code) : false
             return (
               <button key={code} type="button" disabled={busy || blocked} onClick={() => void go(code)}>
-                {titles[code] && titles[code] !== code ? titles[code] : DESC[code] ?? code}
-                {DESC[code] && <small>{DESC[code]}{code === 'CH02' && !revisit && !blocked ? ' · 먼저 진행 권장' : ''}</small>}
+                <strong>{titles[code] && titles[code] !== code ? titles[code] : DESC[code] ?? code}</strong>
+                {DESC[code] && !blocked && <small>{DESC[code]}{code === 'CH02' && !revisit ? ' · 먼저 진행 권장' : ''}</small>}
                 {blocked ? <span className={styles.blocked}>
-                  <small>조건 미충족</small>
-                  {(session.chapterBlockers?.[code] ?? [
-                    '현재 목표와 힌트를 확인하세요.',
-                  ]).map((reason) => (
-                    <small key={reason} style={{ display: 'block' }}>
-                      {reason}
-                    </small>
-                  ))}
+                  <small>아직 잠겨 있습니다</small>
+                  <span className={styles.blockerList}>
+                    {(session.chapterBlockers?.[code] ?? [
+                      '현재 목표와 힌트를 확인하세요.',
+                    ]).map((reason) => <span key={reason}>{reason}</span>)}
+                  </span>
                 </span> : newlyOpen.includes(code) ? <small className={styles.open}>새로 열림</small> : revisit && <small>다시 조사</small>}
               </button>
             )

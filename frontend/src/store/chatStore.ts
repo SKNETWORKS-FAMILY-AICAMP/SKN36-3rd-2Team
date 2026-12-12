@@ -8,6 +8,8 @@ import { useGameStore } from './gameStore'
 interface ChatStore {
   messages: Record<string, Message[]>
   loaded: Record<string, boolean>
+  /** 서버 대화 기록 조회 상태. 실패를 빈 대화 기록과 구분한다. */
+  loadState: Record<string, 'idle' | 'loading' | 'loaded' | 'error'>
   typing: string | null
   error: string | null
   canRetry: boolean
@@ -54,6 +56,7 @@ type Pending = {
   npcId: string
   playerText: string
   call: (sid: string) => ReturnType<typeof api.sendMessage>
+  presentedEvidenceIds?: string[]
 }
 
 let last: Pending | null = null
@@ -63,6 +66,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
     npcId: string,
     playerText: string,
     call: Pending['call'],
+    presentedEvidenceIds: string[] = [],
     isRetry = false,
   ) => {
     const sid = useGameStore.getState().session?.sessionId
@@ -82,12 +86,18 @@ export const useChatStore = create<ChatStore>((set, get) => {
       currentRun === activeRunEpoch &&
       useGameStore.getState().session?.sessionId === sid
 
-    last = { npcId, playerText, call }
+    last = { npcId, playerText, call, presentedEvidenceIds }
 
     const current = get().messages[npcId] ?? []
-    const outgoing = isRetry
-      ? current
-      : [...current, local('player', playerText)]
+    const outgoing = isRetry ? current : [
+      ...current,
+      {
+        ...local('player', playerText),
+        ...(presentedEvidenceIds.length > 0
+          ? { presentedEvidenceIds }
+          : {}),
+      },
+    ]
 
     set({
       messages: {
@@ -115,6 +125,14 @@ export const useChatStore = create<ChatStore>((set, get) => {
             ...saved,
             local('npc', reply.reply),
           ],
+        },
+        loadState: {
+          ...get().loadState,
+          [npcId]: 'loaded',
+        },
+        loaded: {
+          ...get().loaded,
+          [npcId]: true,
         },
         canRetry: false,
       })
@@ -158,6 +176,10 @@ export const useChatStore = create<ChatStore>((set, get) => {
             loaded: {
               ...get().loaded,
               [npcId]: true,
+            },
+            loadState: {
+              ...get().loadState,
+              [npcId]: 'loaded',
             },
           })
 
@@ -212,6 +234,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
   return {
     messages: {},
     loaded: {},
+    loadState: {},
     typing: null,
     error: null,
     canRetry: false,
@@ -243,6 +266,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
       set({
         messages: {},
         loaded: {},
+        loadState: {},
         typing: null,
         error: null,
         canRetry: false,
@@ -256,6 +280,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
           last.npcId,
           last.playerText,
           last.call,
+          last.presentedEvidenceIds,
           true,
         )
       }
@@ -264,6 +289,19 @@ export const useChatStore = create<ChatStore>((set, get) => {
     async load(npcId) {
       const sid = useGameStore.getState().session?.sessionId
       if (!sid) return
+
+      if (get().loadState[npcId] === 'loading') return
+
+      set({
+        loadState: {
+          ...get().loadState,
+          [npcId]: 'loading',
+        },
+        loaded: {
+          ...get().loaded,
+          [npcId]: false,
+        },
+      })
 
       const epoch = messageEpoch
       const currentSession = sessionEpoch
@@ -283,19 +321,33 @@ export const useChatStore = create<ChatStore>((set, get) => {
               ...get().messages,
               [npcId]: history,
             },
-          })
-        }
-      } catch {
-        // 기록 조회 실패만으로 새 대화를 차단하지 않습니다.
-      } finally {
-        if (isCurrent()) {
-          set({
+            loadState: {
+              ...get().loadState,
+              [npcId]: 'loaded',
+            },
             loaded: {
               ...get().loaded,
               [npcId]: true,
             },
           })
         }
+      } catch {
+        // 기록 조회 실패만으로 새 대화를 차단하지 않되,
+        // 빈 기록과 구분할 수 있도록 실패 상태를 보존합니다.
+        if (isCurrent()) {
+          set({
+            loadState: {
+              ...get().loadState,
+              [npcId]: 'error',
+            },
+            loaded: {
+              ...get().loaded,
+              [npcId]: false,
+            },
+          })
+        }
+      } finally {
+        // 성공 시에만 loaded=true가 된다. 실패를 미면담으로 표시하지 않는다.
       }
     },
 
@@ -311,6 +363,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
         npcId,
         question ? `[증거 제시] ${title}\n${question}` : `[증거 제시] ${title}`,
         (sid) => api.presentEvidence(sid, npcId, evidenceIds, question),
+        evidenceIds,
       ),
   }
 })

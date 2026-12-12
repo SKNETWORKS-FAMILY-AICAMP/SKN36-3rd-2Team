@@ -183,3 +183,32 @@ def test_comparison_requires_its_approved_flags():
     )
 
     assert result["comparisons"] == []
+
+
+def test_e29_guide_navigates_to_existing_office_hotspot():
+    rule = ObjectiveRule(
+        objective_id="OBJ_E29_FOLLOWUP",
+        chapter="CH04",
+        required_evidence=frozenset({"E26", "E28"}),
+        target_evidence=frozenset({"E29"}),
+    )
+    state = make_state("E20", "E26", "E28", unlocked=("C01", "C06"))
+    state = GameState.model_validate({
+        **state.model_dump(),
+        "current_chapter": "CH04",
+        "unlocked_chapters": ["CH00", "CH01", "CH02", "CH03", "CH04"],
+        "flags": ["ACT_AUDIT_LOG_ACCESS_VERIFIED", "INF_POST_EVENT_DELETE"],
+    })
+
+    result = build_investigation_guide(
+        state,
+        objective_rules=(rule,),
+        inference_rules=(),
+        action_candidates=ACTION_CANDIDATES,
+        approved_action_ids=frozenset({"inspect-e29-a"}),
+        objective_labels={"OBJ_E29_FOLLOWUP": "보존 자료 확인"},
+    )
+
+    assert result["step"]["actionLabel"] == "보존 자료 확인"
+    assert result["step"]["location"] == "2층 신기범 사무실"
+    assert result["step"]["locationId"] == "office"

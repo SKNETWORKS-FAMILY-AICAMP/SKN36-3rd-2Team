@@ -21,6 +21,8 @@ from crimescene.agents.mcp_orchestrator import (
 )
 from crimescene.agents.orchestrator import AgentExecutionTimeout
 from crimescene.api.django_content_client import DjangoContentClient
+from crimescene.api.inference_http import objective_display_text
+from crimescene.api.investigation_http import ACTION_CANDIDATES
 from crimescene.chat.npc_rag_service import NPCRAGResources
 from crimescene.mcp.client import (
     MCPToolError,
@@ -251,6 +253,54 @@ def create_agent_router(
             load_state=repository.load_state,
             evidence_rules=resources.evidence_rules,
             **version_options,
+            objective_rules=tuple(
+                getattr(
+                    request.app.state,
+                    "approved_objective_rules",
+                    (),
+                )
+            ),
+            inference_rules=tuple(
+                getattr(
+                    request.app.state,
+                    "approved_inference_rules",
+                    (),
+                )
+            ),
+            action_candidates=ACTION_CANDIDATES,
+            approved_action_ids=frozenset(
+                getattr(
+                    request.app.state,
+                    "approved_investigation_actions",
+                    (),
+                )
+            ),
+            dialogue_only_actions=frozenset(
+                getattr(
+                    request.app.state,
+                    "dialogue_only_actions",
+                    (),
+                )
+            ),
+            dialogue_mode=(
+                getattr(
+                    request.app.state,
+                    "dialogue_driven_enabled",
+                    False,
+                ) is True
+            ),
+            objective_labels={
+                rule.objective_id: (
+                    objective_display_text(rule)[0]
+                )
+                for rule in tuple(
+                    getattr(
+                        request.app.state,
+                        "approved_objective_rules",
+                        (),
+                    )
+                )
+            },
         )
 
         workflow = MCPAgentOrchestrator(

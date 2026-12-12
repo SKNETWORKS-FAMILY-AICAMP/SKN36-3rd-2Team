@@ -14,13 +14,21 @@ import {
 
 import {
   getDetectiveConversation,
+  getDetectiveGuidance,
   startDetectiveJob,
   type DetectiveConversation,
+  type DetectiveGuidance,
 } from '../api/httpApi'
 
 import styles from './DetectiveOllamaChat.module.css'
 
 const MAX_QUESTION = 300
+
+export interface DetectiveNavigationTarget {
+  locationId?: string | null
+  characterId?: string | null
+  actionLabel?: string | null
+}
 
 const QUICK_QUESTIONS = [
   {
@@ -45,8 +53,10 @@ function errorMessage(error: unknown): string {
 
 export default function DetectiveOllamaChat({
   sessionId,
+  onNavigate,
 }: {
   sessionId: string
+  onNavigate?: (target: DetectiveNavigationTarget) => void
 }) {
   const [snapshot, setSnapshot] =
     useState<DetectiveConversation | null>(null)
@@ -55,6 +65,7 @@ export default function DetectiveOllamaChat({
   const [submitting, setSubmitting] = useState(false)
   const [readError, setReadError] = useState('')
   const [sendError, setSendError] = useState('')
+  const [ruleGuidance, setRuleGuidance] = useState<DetectiveGuidance | null>(null)
   const [refresh, setRefresh] = useState(0)
 
   const sending = useRef(false)
@@ -68,7 +79,12 @@ export default function DetectiveOllamaChat({
   const failed = job?.status === 'failed'
 
   const available = snapshot?.enabled === true
+  const canAsk = snapshot !== null && !readError
   const busy = submitting || running
+
+  useEffect(() => {
+    setRuleGuidance(null)
+  }, [sessionId])
 
   // Poll only while the detective panel is mounted.
   // Slow down polling when no inference job is running.
@@ -153,7 +169,7 @@ export default function DetectiveOllamaChat({
     if (
       sending.current ||
       busy ||
-      !available ||
+      !canAsk ||
       readError ||
       !question ||
       question.length > MAX_QUESTION
@@ -166,6 +182,7 @@ export default function DetectiveOllamaChat({
 
     setSubmitting(true)
     setSendError('')
+    setRuleGuidance(null)
 
     try {
       const nextJob = await startDetectiveJob(
@@ -182,7 +199,14 @@ export default function DetectiveOllamaChat({
 
       setDraft('')
     } catch (error) {
-      setSendError(errorMessage(error))
+      // Ollama 장애/비활성화 시에도 동일한 질문을 서버의 읽기 전용
+      // 규칙 플래너로 처리해 다음 행동을 잃지 않게 한다.
+      try {
+        const fallback = await getDetectiveGuidance(sessionId, question)
+        setRuleGuidance(fallback)
+      } catch {
+        setSendError(errorMessage(error))
+      }
     } finally {
       sending.current = false
       setSubmitting(false)
@@ -302,7 +326,7 @@ export default function DetectiveOllamaChat({
                   type="button"
                   className="btn btn--sm"
                   onClick={() => setDraft(job.question)}
-                  disabled={busy || !available}
+                  disabled={busy || !canAsk}
                 >
                   질문 다시 작성
                 </button>
@@ -331,6 +355,28 @@ export default function DetectiveOllamaChat({
         <p className={styles.error} role="alert">
           {sendError}
         </p>
+      )}
+
+      {ruleGuidance && (
+        <div className={styles.notice} role="status">
+          <strong>규칙 기반 조사 안내</strong>
+          <p>{ruleGuidance.answer}</p>
+          {onNavigate && (ruleGuidance.nextLocationId || ruleGuidance.nextCharacterId) && (
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => onNavigate({
+                locationId: ruleGuidance.nextLocationId,
+                characterId: ruleGuidance.nextCharacterId,
+                actionLabel: ruleGuidance.nextActionLabel,
+              })}
+            >
+              {ruleGuidance.nextCharacterId
+                ? `${ruleGuidance.nextActionLabel ?? '관련 면담'}으로 이동`
+                : `${ruleGuidance.nextActionLabel ?? '다음 조사 장소'} 보기`}
+            </button>
+          )}
+        </div>
       )}
 
       <details className={styles.hypothesisPanel}>
@@ -434,7 +480,7 @@ export default function DetectiveOllamaChat({
           maxLength={MAX_QUESTION}
           aria-label="동료 형사에게 질문"
           placeholder="동료 형사에게 질문하기..."
-          disabled={busy || !available || Boolean(readError)}
+          disabled={busy || !canAsk}
           onChange={event => setDraft(event.target.value)}
           onKeyDown={event => {
             if (
@@ -457,7 +503,7 @@ export default function DetectiveOllamaChat({
             aria-label="질문 전송"
             disabled={
               busy ||
-              !available ||
+              !canAsk ||
               Boolean(readError) ||
               !draft.trim()
             }

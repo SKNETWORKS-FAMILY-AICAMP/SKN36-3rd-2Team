@@ -1,6 +1,7 @@
 import pytest
 
 from crimescene.chat.detective_investigation import (
+    rule_based_guidance,
     try_verified_dialogue_reply,
 )
 from crimescene.scenario.dialogue_driven_policy import (
@@ -180,3 +181,13 @@ def test_plan_does_not_add_conflict_report_heading():
 
     assert "검증된 교차 면담 불일치: 1건" in result["answer"]
     assert "별도 분석:" not in result["answer"]
+
+
+def test_rule_based_guidance_handles_player_wording_without_llm():
+    result = rule_based_guidance(
+        context("WITNESS_INTERVIEW_PENDING"),
+        "사진 속 인물 조사 어떻게 완료해?",
+    )
+
+    assert "주청" in result["answer"]
+    assert result["evidenceIds"] == ["E28"]

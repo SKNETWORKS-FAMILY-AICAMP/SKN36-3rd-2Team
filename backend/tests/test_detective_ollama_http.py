@@ -10,6 +10,10 @@ def endpoint(sid):
     return f"/api/games/{sid}/detective/chat"
 
 
+def guidance_endpoint(sid):
+    return f"/api/games/{sid}/detective/guidance"
+
+
 @pytest.fixture
 def prepared(runtime, monkeypatch):
     prepare(runtime, full=False)
@@ -102,6 +106,47 @@ def test_disabled(prepared, monkeypatch):
     )
 
     assert result.status_code == 503
+
+
+def test_rule_guidance_survives_ollama_disabled(prepared, monkeypatch):
+    _, client, repository, sid, _ = prepared
+
+    monkeypatch.setenv(
+        "CRIMESCENE_DETECTIVE_OLLAMA_ENABLED", "0"
+    )
+
+    before = repository.load_state(sid)
+    result = client.post(
+        guidance_endpoint(sid),
+        json={"question": "이제 뭐 해야 해?"},
+    )
+
+    assert result.status_code == 200
+    assert result.json()["model"] == "rules"
+    assert result.json()["answer"]
+    assert repository.load_state(sid) == before
+
+
+def test_rule_guidance_rejects_extra_fields(prepared):
+    _, client, _, sid, _ = prepared
+
+    result = client.post(
+        guidance_endpoint(sid),
+        json={"question": "힌트 줘", "model": "openai"},
+    )
+
+    assert result.status_code == 422
+
+
+def test_rule_guidance_rejects_blank_question(prepared):
+    _, client, _, sid, _ = prepared
+
+    result = client.post(
+        guidance_endpoint(sid),
+        json={"question": "   "},
+    )
+
+    assert result.status_code == 422
 
 
 def test_context_limit():

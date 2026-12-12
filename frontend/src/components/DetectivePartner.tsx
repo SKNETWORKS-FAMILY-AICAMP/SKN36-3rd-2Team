@@ -7,17 +7,20 @@ import {
 import styles from './DetectivePartner.module.css'
 import RemoteDetectiveConnection from './RemoteDetectiveConnection'
 import DetectiveOllamaChat from './DetectiveOllamaChat'
+import type { DetectiveNavigationTarget } from './DetectiveOllamaChat'
 
 interface Props {
   sessionId: string
   inline?: boolean
   onClose?: () => void
+  onNavigate?: (target: DetectiveNavigationTarget) => void
 }
 
 export default function DetectivePartner({
   sessionId,
   inline = false,
   onClose,
+  onNavigate,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const preview = useRef<HTMLTextAreaElement>(null)
@@ -113,6 +116,7 @@ export default function DetectivePartner({
           <DetectiveOllamaChat
             key={sessionId}
             sessionId={sessionId}
+            onNavigate={onNavigate}
           />
         )}
 

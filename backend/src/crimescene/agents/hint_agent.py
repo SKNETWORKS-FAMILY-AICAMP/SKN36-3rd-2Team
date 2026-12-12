@@ -23,6 +23,12 @@ from crimescene.retriever.versioned_retrieval import (
 )
 from crimescene.scenario.evidence_collection import get_collection_progress
 from crimescene.scenario.game_progress import CASE_ID
+from crimescene.scenario.investigation_progress import (
+    InferenceRule,
+    ObjectiveRule,
+    collected_evidence,
+    objective_status,
+)
 from crimescene.scenario.schemas.evidence import EvidenceRule
 from crimescene.scenario.schemas.game_state import (
     ChapterCode,
@@ -79,6 +85,13 @@ class HintAgent:
         load_state: Callable[[str], GameState],
         evidence_rules: Mapping[str, EvidenceRule],
         content_version: str = "case001_v7_1",
+        objective_rules: tuple[ObjectiveRule, ...] = (),
+        inference_rules: tuple[InferenceRule, ...] = (),
+        action_candidates: Mapping[str, object] | None = None,
+        approved_action_ids: frozenset[str] = frozenset(),
+        dialogue_only_actions: frozenset[str] = frozenset(),
+        dialogue_mode: bool = False,
+        objective_labels: Mapping[str, str] | None = None,
     ) -> None:
         if not callable(load_state):
             raise TypeError("GameState 조회 함수가 필요합니다.")
@@ -105,6 +118,39 @@ class HintAgent:
         self._content_version = content_version
         self._load_state = load_state
         self._rules = MappingProxyType(validated)
+        if not isinstance(objective_rules, tuple) or any(
+            not isinstance(rule, ObjectiveRule)
+            for rule in objective_rules
+        ):
+            raise TypeError("유효한 목표 규칙이 필요합니다.")
+        self._objective_rules = objective_rules
+        if not isinstance(inference_rules, tuple) or any(
+            not isinstance(rule, InferenceRule)
+            for rule in inference_rules
+        ):
+            raise TypeError("유효한 추론 규칙이 필요합니다.")
+        if action_candidates is not None and not isinstance(
+            action_candidates, Mapping
+        ):
+            raise TypeError("유효한 조사 행동이 필요합니다.")
+        if not isinstance(approved_action_ids, frozenset):
+            raise TypeError("승인된 조사 행동 목록이 필요합니다.")
+        if not isinstance(dialogue_only_actions, frozenset):
+            raise TypeError("대화 전용 조사 행동 목록이 필요합니다.")
+        if not isinstance(dialogue_mode, bool):
+            raise TypeError("대화 기반 모드 값이 필요합니다.")
+        if objective_labels is not None and not isinstance(
+            objective_labels, Mapping
+        ):
+            raise TypeError("목표 표시 문구가 필요합니다.")
+        self._inference_rules = inference_rules
+        self._action_candidates = action_candidates or {}
+        self._approved_action_ids = approved_action_ids
+        self._dialogue_only_actions = dialogue_only_actions
+        self._dialogue_mode = dialogue_mode
+        self._objective_labels = MappingProxyType(
+            dict(objective_labels or {})
+        )
 
     @property
     def agent_type(self) -> AgentType:
@@ -176,17 +222,69 @@ class HintAgent:
         return state, level, progress
 
     def _build_result(self, state, level, progress) -> HintResult:
-        collected = tuple(sorted(state.evidence))
+        acquired = collected_evidence(state)
+        collected = tuple(sorted(acquired))
         unlocked = tuple(sorted(state.unlocked_characters))
 
+        active_objectives = tuple(
+            rule for rule in self._objective_rules
+            if rule.chapter == state.current_chapter
+            and objective_status(state, rule) == "ACTIVE"
+        )
+
+        # 목표에 직접 연결된 공개 증거를 먼저 사용한다. 목표 규칙의
+        # 미획득 target/required ID는 응답에 넣지 않고 우선순위 계산에만 쓴다.
+        objective_evidence = {
+            evidence_id
+            for rule in active_objectives
+            for evidence_id in (rule.required_evidence | rule.target_evidence)
+            if evidence_id in acquired
+        }
+        prioritized = tuple(
+            sorted(
+                collected,
+                key=lambda evidence_id: (
+                    0 if evidence_id in objective_evidence else 1,
+                    evidence_id,
+                ),
+            )
+        )
+
+        guide = None
+        if self._objective_rules and self._action_candidates:
+            from crimescene.chat.detective_investigation import (
+                build_investigation_guide,
+            )
+
+            guide = build_investigation_guide(
+                state,
+                objective_rules=self._objective_rules,
+                inference_rules=self._inference_rules,
+                action_candidates=self._action_candidates,
+                approved_action_ids=self._approved_action_ids,
+                dialogue_only_actions=self._dialogue_only_actions,
+                dialogue_mode=self._dialogue_mode,
+                objective_labels=self._objective_labels,
+            )
+
         if level == 1:
-            return HintResult(
-                agent_type=AgentType.HINT,
-                text=(
+            if guide is not None and guide.get("step"):
+                step = guide["step"]
+                title = guide.get("objectiveTitle") or "현재 수사 목표"
+                text = (
+                    f"현재 목표는 {title}입니다. "
+                    f"{step.get('location') or '공개된 조사 장소'}에서 "
+                    "관련 조사를 이어가세요."
+                )
+            else:
+                text = (
                     f"현재 {state.current_chapter} 챕터를 조사 중입니다. "
                     "지금까지 공개된 대화와 기록을 다시 확인하고, "
                     "아직 확인하지 않은 질문이 있는지 살펴보세요."
-                ),
+                )
+            return HintResult(
+                agent_type=AgentType.HINT,
+                text=text,
                 source_ids=(),
                 level=1,
                 status=HintStatus.READY,
@@ -195,6 +293,24 @@ class HintAgent:
             )
 
         if level == 2:
+            if guide is not None and guide.get("step"):
+                step = guide["step"]
+                title = guide.get("objectiveTitle") or "현재 수사 목표"
+                text = (
+                    f"{title}: {step.get('location') or '공개된 조사 장소'}에서 "
+                    f"{step.get('actionLabel') or '관련 조사'}을(를) 진행하세요."
+                )
+                sources = tuple(guide.get("sourceEvidenceIds") or ())
+                return HintResult(
+                    agent_type=AgentType.HINT,
+                    text=text,
+                    source_ids=sources,
+                    level=2,
+                    status=HintStatus.READY,
+                    chapter=state.current_chapter,
+                    collected_count=progress.collected_count,
+                )
+
             if not collected:
                 return HintResult(
                     agent_type=AgentType.HINT,
@@ -210,7 +326,7 @@ class HintAgent:
                 )
 
             # 두 증거 사이의 관계를 만들어내지 않고 비교만 권유합니다.
-            selected = collected[:2]
+            selected = prioritized[:2]
 
             if len(selected) == 1:
                 text = (
@@ -235,6 +351,37 @@ class HintAgent:
             )
 
         # 3단계: 이미 해금된 NPC와 수집한 증거만 사용합니다.
+        if guide is not None:
+            from crimescene.chat.detective_investigation import (
+                render_investigation_guide,
+            )
+
+            rendered = render_investigation_guide({
+                "investigationGuide": guide,
+            })
+            if rendered is not None:
+                selected_ids = tuple(
+                    rendered.get("evidenceIds") or ()
+                )
+                suggested = (
+                    (guide.get("step") or {}).get("characterId")
+                    or None
+                )
+                return HintResult(
+                    agent_type=AgentType.HINT,
+                    text=rendered["answer"],
+                    source_ids=selected_ids,
+                    level=3,
+                    status=(
+                        HintStatus.READY
+                        if collected
+                        else HintStatus.NO_EVIDENCE
+                    ),
+                    chapter=state.current_chapter,
+                    collected_count=progress.collected_count,
+                    suggested_character_id=suggested,
+                )
+
         if not unlocked:
             return HintResult(
                 agent_type=AgentType.HINT,
@@ -254,7 +401,7 @@ class HintAgent:
             )
 
         # 보유 증거의 서버 규칙에 등록된 인물이 해금되어 있다면 우선 안내
-        selected_evidence = collected[0] if collected else None
+        selected_evidence = prioritized[0] if prioritized else None
         character_id = unlocked[0]
 
         if selected_evidence is not None:

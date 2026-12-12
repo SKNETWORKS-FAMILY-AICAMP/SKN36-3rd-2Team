@@ -1,6 +1,7 @@
 """Player-scoped investigation planning and hypothesis lifecycle."""
 
 from dataclasses import dataclass
+from collections.abc import Mapping
 from hashlib import sha256
 from itertools import combinations
 import re
@@ -31,6 +32,343 @@ class Action:
     instruction: str
     status: str
     priority: int
+
+
+_PUBLIC_ACTION_LABELS = {
+    "inspect-e11-a": "앨범 원본 조사",
+    "inspect-e12-a": "학생회 회람 자료 조사",
+    "inspect-e12-b": "관련 진술 확인",
+    "inspect-e13-a": "재단 기록 열람",
+    "inspect-e14-a": "학적 관련 기록 조사",
+    "inspect-e14-b": "학적 기록 진술 확인",
+    "inspect-e15-a": "상담 기록 면담",
+    "inspect-e16-a": "영상 원본 확인",
+    "inspect-e17-a": "회계 자료 조사",
+    "inspect-e18-a": "우편 접수 기록 조사",
+    "inspect-e19-a": "접수 기록 조사",
+    "inspect-e20-a": "사무실 자료 조사",
+    "inspect-e21-a": "출입카드 기록 조사",
+    "inspect-e22-a": "보안 질문 확인",
+    "inspect-e24-a": "행사 촬영본 확인",
+    "inspect-e25-b": "통합 관제 기록 조회",
+    "inspect-e26-a": "파일 기록 조회",
+    "inspect-e27-a": "보관 문서 대조",
+    "inspect-e28-a": "관련 인물 알리바이 면담",
+    "inspect-e29-a": "보존 자료 확인",
+    "inspect-emergency-door-record": "비상문 기록 조회",
+    "inspect-sensor-record": "시설 센서 기록 조회",
+}
+
+_PUBLIC_SCENE_LABELS = {
+    "SC-0102": "1층 안내데스크",
+    "SC-0103": "2층 신기범 사무실",
+    "SC-0104": "1층 로비의 행사 자료",
+    "SC-0201": "학생회 자료 구역",
+    "SC-0202": "2층 기록실",
+    "SC-0203": "2층 행정 자료 보관 구역",
+    "SC-0204": "면담실",
+    "SC-0205": "행정 자료 보관 구역",
+    "SC-0302": "보안 통제실",
+    "SC-0303": "보안 통제실",
+    "SC-0304": "1층 로비의 행사 촬영 자료",
+    "SC-0305": "면담실",
+    "SC-0306": "2층 기록실",
+    "SC-0308": "내부 계단",
+    "SC-0309": "보안 통제실",
+    "SC-0402": "공개된 조사 장소",
+}
+
+_PUBLIC_SCENE_LOCATION_IDS = {
+    "SC-0102": "lobby",
+    "SC-0103": "office",
+    "SC-0104": "lobby",
+    "SC-0201": "album",
+    "SC-0202": "records",
+    "SC-0203": "records",
+    "SC-0204": "interview",
+    "SC-0205": "records",
+    "SC-0302": "security",
+    "SC-0303": "security",
+    "SC-0304": "lobby",
+    "SC-0305": "interview",
+    "SC-0306": "records",
+    "SC-0308": "stairs",
+    "SC-0309": "security",
+    "SC-0402": "lobby",
+}
+
+
+def _public_action_label(action_id, action):
+    return _PUBLIC_ACTION_LABELS.get(
+        action_id,
+        "관련 조사 자료 확인" if action is not None
+        else "관련 조사",
+    )
+
+
+def _public_scene_label(action):
+    return _PUBLIC_SCENE_LABELS.get(
+        getattr(action, "scene_id", ""),
+        "현재 공개된 조사 장소",
+    )
+
+
+def _public_scene_location_id(action):
+    return _PUBLIC_SCENE_LOCATION_IDS.get(
+        getattr(action, "scene_id", ""),
+    )
+
+
+def _public_npc_name(character_id, npc_names):
+    if not character_id:
+        return "관련 인물"
+
+    name = (npc_names or {}).get(character_id)
+    return name if isinstance(name, str) and name.strip() else "관련 인물"
+
+
+def build_investigation_guide(
+    state,
+    *,
+    objective_rules=(),
+    inference_rules=(),
+    action_candidates=None,
+    approved_action_ids=frozenset(),
+    dialogue_only_actions=frozenset(),
+    dialogue_mode=False,
+    npc_names=None,
+    objective_labels=None,
+):
+    """Build a safe, release-bound next-action projection.
+
+    The projection contains only public labels and already collected evidence
+    IDs. It never returns an uncollected target ID or a private release row.
+    Objective, inference, acquisition, and dialogue rules are supplied by the
+    approved runtime instead of being reimplemented here.
+    """
+
+    from crimescene.scenario.investigation_progress import (
+        collected_evidence,
+        objective_status,
+    )
+
+    if state is None:
+        raise TypeError("state가 필요합니다.")
+
+    acquired = set(collected_evidence(state))
+    flags = set(state.flags)
+    unlocked = set(state.unlocked_characters)
+    candidates = action_candidates or {}
+    approved = set(approved_action_ids)
+    if not approved:
+        approved = set(candidates)
+
+    actions = {
+        action_id: action
+        for action_id, action in candidates.items()
+        if action_id in approved
+        and getattr(action, "chapter", None) == state.current_chapter
+    }
+
+    rules = tuple(
+        rule for rule in objective_rules
+        if getattr(rule, "chapter", None) == state.current_chapter
+    )
+
+    objective_rows = [
+        (rule, objective_status(state, rule))
+        for rule in rules
+    ]
+    active_rows = [
+        item for item in objective_rows
+        if item[1] == "ACTIVE"
+    ]
+    incomplete_rows = [
+        item for item in objective_rows
+        if item[1] != "COMPLETED"
+    ]
+    selected = (active_rows or incomplete_rows or objective_rows)
+    selected = sorted(
+        selected,
+        key=lambda item: (
+            0 if item[1] == "ACTIVE" else 1,
+            getattr(item[0], "objective_id", ""),
+        ),
+    )
+    selected_rule, selected_status = selected[0] if selected else (None, None)
+
+    visited = set()
+
+    def find_action_for_evidence(evidence_id, trail=()):
+        options = [
+            (action_id, action)
+            for action_id, action in actions.items()
+            if getattr(action, "evidence_id", None) == evidence_id
+            and action_id not in trail
+        ]
+        options.sort(key=lambda item: item[0])
+
+        for action_id, action in options:
+            step = resolve_action(action_id, action, (*trail, action_id))
+            if step is not None:
+                return step
+
+        return None
+
+    def resolve_action(action_id, action, trail=()):
+        if action_id in visited:
+            return None
+
+        if getattr(action, "evidence_id", None) in acquired:
+            return None
+
+        missing_required = sorted(
+            set(getattr(action, "required_evidence", ())) - acquired
+        )
+        for evidence_id in missing_required:
+            prerequisite = find_action_for_evidence(
+                evidence_id,
+                trail,
+            )
+            if prerequisite is not None:
+                return prerequisite
+
+        any_evidence = set(getattr(action, "any_evidence", ()))
+        if any_evidence and not any_evidence.intersection(acquired):
+            for evidence_id in sorted(any_evidence):
+                prerequisite = find_action_for_evidence(
+                    evidence_id,
+                    trail,
+                )
+                if prerequisite is not None:
+                    return prerequisite
+
+        missing_flags = sorted(
+            set(getattr(action, "required_flags", ())) - flags
+        )
+        if missing_flags:
+            return {
+                "kind": "BLOCKED",
+                "reason": "선행 조사 또는 추론을 먼저 완료하세요.",
+                "actionLabel": _public_action_label(action_id, action),
+                "location": _public_scene_label(action),
+                "locationId": _public_scene_location_id(action),
+                "characterId": None,
+                "characterName": None,
+                "sourceEvidenceIds": sorted(
+                    acquired.intersection(
+                        set(getattr(action, "required_evidence", ()))
+                    )
+                ),
+            }
+
+        character_id = getattr(action, "required_character", None)
+        if character_id and character_id not in unlocked:
+            return {
+                "kind": "BLOCKED",
+                "reason": "관련 인물의 공개 조건을 먼저 확인하세요.",
+                "actionLabel": _public_action_label(action_id, action),
+                "location": "면담실",
+                "locationId": "interview",
+                "characterId": None,
+                "characterName": None,
+                "sourceEvidenceIds": sorted(
+                    acquired.intersection(
+                        set(getattr(action, "required_evidence", ()))
+                    )
+                ),
+            }
+
+        visited.add(action_id)
+        is_dialogue = (
+            dialogue_mode is True
+            and action_id in set(dialogue_only_actions)
+        )
+
+        return {
+            "kind": "NPC_DIALOGUE" if is_dialogue else (
+                "NPC_ACTION" if character_id else "FIELD"
+            ),
+            "reason": None,
+            "actionLabel": _public_action_label(action_id, action),
+            "location": "면담실" if character_id else _public_scene_label(action),
+            "locationId": (
+                "interview" if character_id
+                else _public_scene_location_id(action)
+            ),
+            "characterId": character_id,
+            "characterName": (
+                _public_npc_name(character_id, npc_names)
+                if character_id else None
+            ),
+            "sourceEvidenceIds": sorted(
+                acquired.intersection(
+                    set(getattr(action, "required_evidence", ()))
+                    | set(getattr(action, "any_evidence", ()))
+                )
+            ),
+        }
+
+    step = None
+    if selected_rule is not None:
+        targets = sorted(
+            set(getattr(selected_rule, "target_evidence", ())) - acquired
+        )
+        for target in targets:
+            step = find_action_for_evidence(target)
+            if step is not None:
+                break
+
+    comparisons = []
+    for rule in inference_rules:
+        if getattr(rule, "chapter", None) != state.current_chapter:
+            continue
+        inference_id = getattr(rule, "inference_id", None)
+        if inference_id in flags:
+            continue
+        evidence_ids = set(getattr(rule, "evidence_ids", ()))
+        required_flags = set(getattr(rule, "required_flags", ()))
+        if (
+            evidence_ids
+            and evidence_ids.issubset(acquired)
+            and required_flags.issubset(flags)
+        ):
+            comparisons.append(tuple(sorted(evidence_ids)))
+
+    e28_acquired = "E28" in acquired
+    followup_interview = (
+        e28_acquired
+        and "C06" in unlocked
+        and (
+            "E28" not in state.presented.get("C06", [])
+            or "K-C06-02" not in state.disclosed_cards
+        )
+    )
+
+    objective_id = (
+        getattr(selected_rule, "objective_id", None)
+        if selected_rule is not None else None
+    )
+    objective_title = (
+        (objective_labels or {}).get(objective_id)
+        or "현재 수사 목표"
+    )
+
+    return {
+        "objectiveId": objective_id,
+        "objectiveTitle": objective_title,
+        "objectiveStatus": selected_status,
+        "step": step,
+        "comparisons": comparisons,
+        "followupInterview": followup_interview,
+        "objectiveCompleted": selected_status == "COMPLETED",
+        "sourceEvidenceIds": sorted(
+            set(
+                item
+                for item in (step or {}).get("sourceEvidenceIds", [])
+            )
+        ),
+    }
 
 
 def stable_id(*parts):
@@ -502,6 +840,163 @@ def render_plan(context):
     return reply(parts, ids)
 
 
+def _guide_question(text):
+    if text in {
+        "수사계획",
+        "수사진행",
+        "수사진행상태",
+        "조사계획",
+        "수사계획세워줘",
+        "다음조사행동을추천해줘",
+        "이미확인한질문은제외하고지금해야할조사를추천해줘",
+        "지금무엇을조사해야해",
+        "다음에뭘해야해",
+        "이제어떻게할까",
+        "다음조사",
+        "힌트줘",
+        "다음에어디로가야해",
+        "누구에게물어봐야해",
+        "사진속인물조사어떻게완료해",
+        "사진을찾았는데왜목표가안끝나",
+        "사진속인물조사가안끝나",
+        "주청에게이미물어봤는데",
+        "누구에게질문해야해",
+        "어떤증거를제시해야해",
+        "어떤자료를비교해야해",
+        "왜비교해도새로운결과가없어",
+        "왜진행이안돼",
+        "더구체적으로알려줘",
+    }:
+        return True
+
+    return (
+        "비교" in text
+        and ("증거" in text or "자료" in text or "E" in text)
+        and ("어떤" in text or "왜" in text or "안" in text)
+    )
+
+
+def render_investigation_guide(context):
+    """Render only the safe projection built from approved runtime rules."""
+
+    guide = context.get("investigationGuide")
+    if not isinstance(guide, dict):
+        return None
+
+    title = guide.get("objectiveTitle") or "현재 수사 목표"
+    status = guide.get("objectiveStatus")
+    step = guide.get("step")
+    ids = list(guide.get("sourceEvidenceIds") or ())
+    parts = [f"현재 목표: {title}"]
+
+    if status == "COMPLETED" or guide.get("objectiveCompleted"):
+        parts.append(
+            "이 목표에 연결된 공개 자료 조사는 완료되었습니다. "
+            "공개된 기록을 교차 검증하고 다음 미완료 목표를 확인하세요."
+        )
+    elif isinstance(step, dict):
+        kind = step.get("kind")
+        label = step.get("actionLabel") or "관련 조사"
+        location = step.get("location") or "현재 공개된 조사 장소"
+        character = step.get("characterName") or "관련 인물"
+
+        if kind == "NPC_DIALOGUE":
+            parts.append(
+                f"다음 행동: {location}에서 {character}에게 "
+                "관련 자료에 대해 질문하고, 확보한 자료를 제시해 "
+                "승인된 진술을 확인하세요."
+            )
+            parts.append(
+                "직접 자료 확인 버튼이 막히면 같은 면담 화면에서 "
+                "질문 또는 증거 제시 경로를 이용하세요."
+            )
+        elif kind == "NPC_ACTION":
+            parts.append(
+                f"다음 행동: {location}에서 {character}를 선택하고 "
+                f"{label}을(를) 진행하세요."
+            )
+        elif kind == "BLOCKED":
+            parts.append(
+                f"현재는 {label}을(를) 바로 진행할 수 없습니다. "
+                f"{step.get('reason') or '공개된 선행 조건을 먼저 확인하세요.'}"
+            )
+        else:
+            parts.append(
+                f"다음 행동: {location}에서 {label}을(를) 진행하세요."
+            )
+    else:
+        parts.append(
+            "현재 공개된 조사 상태에서 바로 수행할 다음 행동을 찾지 못했습니다. "
+            "목표와 장소 접근 상태를 다시 확인하세요."
+        )
+
+    comparisons = [
+        tuple(item) for item in guide.get("comparisons", ())
+        if isinstance(item, (list, tuple))
+    ]
+    if comparisons:
+        ids.extend(
+            evidence_id
+            for comparison in comparisons[:3]
+            for evidence_id in comparison
+            if evidence_id not in ids
+        )
+        parts.append(
+            "확보한 자료 중 승인된 비교 조합이 있습니다: "
+            + ", ".join(" + ".join(item) for item in comparisons[:3])
+            + ". 증거 비교 화면에서 하나씩 검토하세요."
+        )
+
+    if guide.get("followupInterview"):
+        parts.append(
+            "사진 자료 조사는 완료되어도 주청의 승인된 후속 진술 확인이 "
+            "남아 있을 수 있습니다. 이미 확인한 면담을 반복하지 말고 "
+            "확보한 알리바이 자료를 제시해 후속 진술을 확인하세요."
+        )
+
+    rendered = reply(parts, ids)
+    if isinstance(step, dict):
+        rendered["nextLocationId"] = step.get("locationId")
+        rendered["nextCharacterId"] = step.get("characterId")
+        rendered["nextActionLabel"] = step.get("actionLabel")
+    else:
+        rendered["nextLocationId"] = None
+        rendered["nextCharacterId"] = None
+        rendered["nextActionLabel"] = None
+
+    return rendered
+
+
+def rule_based_guidance(context, question):
+    """Return a deterministic plan without invoking an LLM.
+
+    The same verified dialogue/action planners used by the detective agent are
+    used here so an Ollama outage does not remove the player's only route to a
+    next-action explanation.
+    """
+
+    if not isinstance(context, dict) or not isinstance(question, str):
+        raise TypeError("context와 question이 필요합니다.")
+
+    normalized = compact(question).rstrip(".?!")
+    if _guide_question(normalized):
+        guided = render_investigation_guide(context)
+        if guided is not None:
+            return guided
+
+    verified = try_verified_dialogue_reply(context, question)
+
+    if verified is not None:
+        return verified
+
+    planned = try_reply(context, question, [])
+
+    if planned is not None:
+        return planned
+
+    return render_plan(context)
+
+
 def render_conflicts(context):
     reviews = event_reviews(context)
     parts = ["예정 기록과 현재까지의 진술을 비교했습니다."]
@@ -658,6 +1153,12 @@ def try_verified_dialogue_reply(context, question):
         "다음에뭘해야해",
         "이제어떻게할까",
         "다음조사",
+        "힌트줘",
+        "다음에어디로가야해",
+        "누구에게물어봐야해",
+        "사진속인물조사어떻게완료해",
+        "어떤증거를비교해야해",
+        "왜진행이안돼",
     }
 
     conflict_questions = {

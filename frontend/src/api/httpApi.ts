@@ -904,3 +904,23 @@ export function startDetectiveJob(
     post({ question }),
   )
 }
+
+export interface DetectiveGuidance {
+  answer: string
+  evidenceIds: string[]
+  model: 'rules'
+  nextLocationId?: string | null
+  nextCharacterId?: string | null
+  nextActionLabel?: string | null
+}
+
+/** Ollama가 꺼져 있어도 현재 세션의 공개 상태만으로 다음 행동을 안내한다. */
+export function getDetectiveGuidance(
+  sessionId: string,
+  question: string,
+): Promise<DetectiveGuidance> {
+  return request<DetectiveGuidance>(
+    `${gamePath(sessionId)}/detective/guidance`,
+    post({ question }),
+  )
+}

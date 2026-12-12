@@ -146,6 +146,11 @@ FINAL_INTERVIEW_RELEASE_CHECKSUM = (
     "c4d2053a6a498b6aa62b3a80c66b2"
 )
 
+INTERVIEW_RELEASE_CHECKSUMS = frozenset({
+    FINAL_INTERVIEW_RELEASE_CHECKSUM,
+    "sha256:bd551c61d3b9f6099d31d26f65567b840d26e9c5ffc71089bca6485136545c27",
+})
+
 FINAL_INTERVIEW_NPC = "C06"
 FINAL_INTERVIEW_EVIDENCE = "E28"
 FINAL_INTERVIEW_CARD = "K-C06-02"
@@ -163,7 +168,7 @@ def approved_final_interview(manifest: Mapping) -> bool:
         manifest_checksum,
     )
 
-    if manifest_checksum(manifest) != FINAL_INTERVIEW_RELEASE_CHECKSUM:
+    if manifest_checksum(manifest) not in INTERVIEW_RELEASE_CHECKSUMS:
         return False
 
     if (
@@ -396,7 +401,7 @@ def approved_counseling_interview(manifest: Mapping) -> bool:
         manifest_checksum,
     )
 
-    if manifest_checksum(manifest) != FINAL_INTERVIEW_RELEASE_CHECKSUM:
+    if manifest_checksum(manifest) not in INTERVIEW_RELEASE_CHECKSUMS:
         return False
 
     cards = manifest.get("approved_npc_cards", {})

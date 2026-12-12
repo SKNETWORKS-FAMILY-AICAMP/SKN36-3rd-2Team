@@ -274,6 +274,153 @@ def run_npc_chat(
             display_text=display_text,
         )
 
+    # Approved public fact: independent of RAG ranking and
+    # previous evidence conversation restoration.
+    if (
+        not evidence_turn
+        and semantic_state_allowed(state)
+        and session_store.get_active_npc(state) == "C05"
+    ):
+        from crimescene.chat.npc_approved_responses import (
+            FIELD_RECORD_PUBLIC_ID,
+            is_field_record_question,
+            authorized_responses,
+            bind_approved_responses,
+            approved_response_fallback,
+        )
+
+        if is_field_record_question(query):
+            permitted = authorized_responses(
+                getattr(resources, "approved_responses", ()),
+                state,
+                "C05",
+                topics,
+            )
+
+            selected = tuple(
+                response
+                for response in permitted
+                if response.source_id == FIELD_RECORD_PUBLIC_ID
+            )
+
+            if len(selected) > 1:
+                raise PermissionError(
+                    "Ambiguous public field record"
+                )
+
+            if selected:
+                fixed_plan = bind_approved_responses(
+                    NPCReplyPlan(
+                        False, FALLBACK_REPLY, (), ()
+                    ),
+                    selected,
+                    question=query,
+                    system_prompt="Approved NPC speech",
+                )
+
+                verified = approved_response_fallback(
+                    fixed_plan, selected, query
+                )
+
+                if (
+                    verified is None
+                    or verified.display_text != selected[0].text
+                ):
+                    raise PermissionError(
+                        "Invalid public field record"
+                    )
+
+                if not signing_key_configured():
+                    raise LLMProviderError(
+                        "NPC 대화 서비스 설정을 확인해 주세요.",
+                        status_code=503,
+                    )
+
+                if (
+                    state.revision != initial_revision
+                    or session_store.get_active_npc(state) != "C05"
+                ):
+                    raise RuntimeError("NPC state changed")
+
+                reply = verified.canonical_reply
+
+                stored = pack_verified_display(
+                    verified,
+                    character_id="C05",
+                    binding=(
+                        state.session_id,
+                        state.revision,
+                        query.strip(),
+                    ),
+                )
+
+                exchange = session_store.append_verified_exchange(
+                    state,
+                    "C05",
+                    user_message=query,
+                    reply=reply,
+                    display_text=stored,
+                )
+
+                return NPCChatTurn(
+                    character_id="C05",
+                    reply=reply,
+                    exchange=exchange,
+                    display_text=verified.display_text,
+                )
+
+    # Only enable the combination reaction on a release that
+    # contains the new explicitly approved departure speech.
+    if (
+        evidence_dialogue is not None
+        and semantic_state_allowed(state)
+        and any(
+            item.intent == "DEPARTURE_INTERVIEW"
+            for item in getattr(
+                resources, "approved_responses", ()
+            )
+        )
+    ):
+        from crimescene.chat.npc_fallback import (
+            academic_combination_refusal,
+        )
+
+        refusal = academic_combination_refusal(
+            state, evidence_dialogue
+        )
+
+        if refusal is not None:
+            character_id = evidence_dialogue.character_id
+            evidence_dialogue.validate(state, character_id)
+
+            if (
+                state.revision != initial_revision
+                or session_store.get_active_npc(state)
+                != character_id
+            ):
+                raise RuntimeError("NPC state changed")
+
+            reply = NPCGroundedReply(
+                text=FALLBACK_REPLY,
+                source_ids=(),
+                grounded=False,
+            )
+
+            exchange = session_store.append_verified_exchange(
+                state,
+                character_id,
+                user_message=query,
+                reply=reply,
+                display_text=refusal,
+            )
+
+            return NPCChatTurn(
+                character_id=character_id,
+                reply=reply,
+                exchange=exchange,
+                display_text=refusal,
+            )
+
     # ==================================================
     # 2. 안전한 일상 대화 처리
     # ==================================================
@@ -547,7 +694,20 @@ def run_npc_chat(
             )
 
             if selected_fixed:
-                if len(selected_fixed) != 1:
+                from crimescene.chat.npc_approved_responses import (
+                    COUNSELING_PUBLIC_IDS,
+                )
+
+                selected_ids = tuple(
+                    item.source_id for item in selected_fixed
+                )
+
+                if fixed_intent == "COUNSELING_INTERVIEW":
+                    if selected_ids != COUNSELING_PUBLIC_IDS:
+                        raise PermissionError(
+                            "Incomplete counseling speech contract"
+                        )
+                elif len(selected_fixed) != 1:
                     raise PermissionError(
                         "Ambiguous fixed speech contract"
                     )
@@ -2078,6 +2238,30 @@ def run_npc_chat(
                 )
             ),
         )
+
+    # An already presented document may receive a character-specific
+    # refusal. This never constitutes a grounded disclosure.
+    if (
+        not reply.grounded
+        and state.content_version == "case001_1120"
+        and evidence_dialogue is not None
+        and not evidence_dialogue.comparison_only
+        and not protected_request(query)
+        and fallback_reason in {
+            FallbackReason.NO_AUTHORIZED_CONTEXT,
+            FallbackReason.GROUNDING_REJECTED,
+            FallbackReason.RELEVANCE_REJECTED,
+        }
+    ):
+        from crimescene.chat.npc_fallback import evidence_refusal
+
+        specific = evidence_refusal(
+            character_id,
+            evidence_dialogue.evidence_ids,
+        )
+
+        if specific is not None:
+            display_text = specific
 
     # Natural speech never changes canonical evidence.
     source_speech = None

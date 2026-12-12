@@ -78,6 +78,32 @@ def build_e30_consent_review_key(
     ).hexdigest()
 
 
+def resolve_inherited_e30_review_key(
+    release_version: str,
+    release_checksum: str,
+    review_version: str,
+    *,
+    equivalence_verified: bool,
+) -> str:
+    """Preserve consent only for one verified immutable transition."""
+
+    if (
+        release_version != "v0.23.0"
+        or release_checksum != "sha256:bd551c61d3b9f6099d31d26f65567b840d26e9c5ffc71089bca6485136545c27"
+        or review_version != "v0.23.1"
+        or equivalence_verified is not True
+    ):
+        raise PermissionError(
+            "Unverified consent contract inheritance"
+        )
+
+    return build_e30_consent_review_key(
+        "v0.22.0",
+        "sha256:9a78e6720b754c673e70d147362c079b644c4d2053a6a498b6aa62b3a80c66b2",
+        "v0.22.1",
+    )
+
+
 def is_e30_consent_current(
     state: GameState,
     review_key: str | None = None,

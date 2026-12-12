@@ -212,7 +212,10 @@ def public_timeline_points(eid, records):
                 label = f"{schedule_day or '날짜 미상'} {clock} · 예정"
                 point = PublicTime(line, label, description + " (실제 수행 미확인)",
                                    "PLANNED", recorded_at=stamp, clock_time=clock)
-            elif eid == "E20" and line == E20_SCHEDULE:
+            elif eid == "E20" and line in {
+                E20_SCHEDULE,
+                "일정 알림: 20시대 이사장 면담 예정.",
+            }:
                 point = PublicTime(line, "20시대 · 예정", "이사장 면담 예정 (실제 수행 및 정확한 시각 미확인)", "PLANNED")
             else:
                 dates, clocks = _dates(line), _clocks(line)

@@ -9,6 +9,7 @@ LEGACY_COLLECTION = "case001_rag_v1"
 EXPANDED_COLLECTION = "case001_rag_1120_staging"
 REVISION1_COLLECTION = "case001_rag_1120_revision1"
 REVISION2_COLLECTION = "case001_rag_1120_revision2"
+REVISION3_COLLECTION = "case001_rag_1120_revision3"
 
 LEGACY_IDS = frozenset(
     f"E{i:02d}" for i in range(1, 11)
@@ -62,6 +63,7 @@ def retrieval_options(
             EXPANDED_COLLECTION,
             REVISION1_COLLECTION,
             REVISION2_COLLECTION,
+            REVISION3_COLLECTION,
         }:
             raise PermissionError("Expanded collection mismatch")
 

@@ -150,6 +150,7 @@ class NPCAgent:
             )
 
             contact_route_approved = False
+            ordinary_ch02_comparison = False
 
             if is_contact_pair(active_npc, pair_ids):
                 state = self._repository.load_state(
@@ -159,12 +160,34 @@ class NPCAgent:
                 if state.revision != context.revision:
                     raise ValueError("Game state changed")
 
-                contact_route_approved = approve_contact_route(
-                    state,
-                    character_id=active_npc,
-                    evidence_ids=pair_ids,
-                    approval_check=self._e30_contact_approval,
+                # The same pair also occurs during the ordinary
+                # historical investigation. Do not interpret an earlier
+                # read-only discussion as a protected contact request.
+                ordinary_ch02_comparison = (
+                    state.current_chapter == "CH02"
+                    and set(pair_ids).issubset(
+                        state.presented.get(active_npc, [])
+                    )
                 )
+
+                contact_route_approved = (
+                    approve_contact_route(
+                        state,
+                        character_id=active_npc,
+                        evidence_ids=pair_ids,
+                        approval_check=self._e30_contact_approval,
+                    )
+                    if state.current_chapter == "CH04"
+                    else False
+                )
+
+                if (
+                    state.current_chapter == "CH04"
+                    and not contact_route_approved
+                ):
+                    raise PermissionError(
+                        "Protected contact approval required"
+                    )
 
                 recipients = contact_pair_recipients(
                     state,
@@ -218,7 +241,10 @@ class NPCAgent:
                     # Ordinary comparison never grants presentation rights.
                     if (
                         not request.allow_unrelated_evidence
-                        or is_contact_pair(active_npc, pair_ids)
+                        or (
+                            is_contact_pair(active_npc, pair_ids)
+                            and not ordinary_ch02_comparison
+                        )
                     ):
                         raise PermissionError("Evidence pair denied")
 

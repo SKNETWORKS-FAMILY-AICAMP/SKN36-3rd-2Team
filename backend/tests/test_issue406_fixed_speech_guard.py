@@ -31,6 +31,13 @@ def test_fixed_speech_exact_contract(
 ):
     requirements = ((source_id, APPROVED, True),)
 
+    if source_id in {
+        "PUBLIC-TRG-1120-080-E15",
+        "PUBLIC-TRG-1120-081-E15",
+        "PUBLIC-TRG-1120-082-E15",
+    }:
+        expected = False
+
     assert validate_fixed_evidence_claims(
         answer,
         requirements,

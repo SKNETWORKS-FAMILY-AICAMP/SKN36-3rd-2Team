@@ -53,12 +53,76 @@ REASON_VARIANTS = {'NO_AUTHORIZED_CONTEXT': {'C01': ('제가 확인해 드릴 �
                         'C09': ('실례지만 어떤 부분에 대한 질문인지 다시 말씀해 주시겠습니까?',),
                         'C10': ('구체적으로 무엇을 묻는 겁니까?',)}}
 
+EVIDENCE_REFUSALS = {
+    ("C05", "E15"): "확실하지 않은 말은 하지 않겠습니다.",
+    ("C08", "E18"): "우편 접수증 한 장으로는 말씀드릴 게 없습니다.",
+}
+
+
+COMBINATION_REFUSAL = (
+    "이 자료들만으로는 그 경위를 말씀드리기 어렵습니다. "
+    "관련된 기록을 더 확인해 주세요."
+)
+
+
+def academic_combination_refusal(state, evidence_dialogue):
+    if (
+        state.content_version != "case001_1120"
+        or state.current_chapter != "CH02"
+        or evidence_dialogue is None
+        or evidence_dialogue.character_id != "C08"
+        or len(evidence_dialogue.evidence_ids) != 2
+    ):
+        return None
+
+    selected = set(evidence_dialogue.evidence_ids)
+    required = {"E14", "E16", "E18"}
+
+    if not selected.issubset(required):
+        return None
+
+    presented = set(state.presented.get("C08", ()))
+
+    if (
+        selected != {"E14", "E18"}
+        or not required.issubset(presented)
+    ):
+        return COMBINATION_REFUSAL
+
+    return None
+
+
+def evidence_refusal(
+    character_id: str,
+    evidence_ids: tuple[str, ...],
+) -> str | None:
+    if not isinstance(evidence_ids, tuple):
+        return None
+
+    if len(evidence_ids) != 1:
+        return None
+
+    return EVIDENCE_REFUSALS.get(
+        (character_id, evidence_ids[0])
+    )
+
+
 def contextual_refusals(character_id: str) -> frozenset[str]:
     refusal = natural_refusal(character_id)
     return frozenset({
         refusal,
         *(f"{ack} {refusal}" for ack in CONTEXT_ACKNOWLEDGEMENTS),
         *REFUSAL_VARIANTS.get(character_id, ()),
+        *(
+            (COMBINATION_REFUSAL,)
+            if character_id == "C08"
+            else ()
+        ),
+        *(
+            line
+            for (npc_id, _), line in EVIDENCE_REFUSALS.items()
+            if npc_id == character_id
+        ),
         *(
             line
             for pool in REASON_VARIANTS.values()

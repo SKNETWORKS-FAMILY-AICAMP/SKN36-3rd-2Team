@@ -313,6 +313,35 @@ class InternalE30ConsentReviewView(InternalContentReleaseView):
         if manifest != expected:
             raise Http404
 
+        # Preserve consent only for the explicitly reviewed
+        # transition with unchanged evidence and scene content.
+        if version == "v0.23.0":
+            if (
+                review_version != "v0.23.1"
+                or base["checksum"] != "sha256:bd551c61d3b9f6099d31d26f65567b840d26e9c5ffc71089bca6485136545c27"
+            ):
+                raise Http404
+
+            previous = get_object_or_404(
+                ContentRelease,
+                case=review.case,
+                version="v0.22.1",
+            )
+
+            inherited = {
+                **expected,
+                "base_release_version": "v0.22.0",
+                "base_release_checksum": "sha256:9a78e6720b754c673e70d147362c079b644c4d2053a6a498b6aa62b3a80c66b2",
+            }
+
+            if (
+                not isinstance(previous.manifest, dict)
+                or previous.manifest != inherited
+                or previous.checksum
+                != f"sha256:{e30_review_digest(previous.manifest)}"
+            ):
+                raise Http404
+
         response = Response({
             "case_id": case_id,
             "release_version": version,

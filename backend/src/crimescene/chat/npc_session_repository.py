@@ -97,6 +97,8 @@ class SQLiteNPCSessionRepository:
                     source_ids_json TEXT NOT NULL,
                     state_revision INTEGER NOT NULL,
                     display_text TEXT,
+                    presented_evidence_ids_json TEXT
+                        NOT NULL DEFAULT '[]',
                     FOREIGN KEY (session_id)
                         REFERENCES npc_sessions(session_id)
                         ON DELETE CASCADE
@@ -141,6 +143,13 @@ class SQLiteNPCSessionRepository:
                 )
 
             # Preserve existing rows and support repeated initialization.
+            if "presented_evidence_ids_json" not in columns:
+                connection.execute(
+                    "ALTER TABLE npc_exchanges "
+                    "ADD COLUMN presented_evidence_ids_json TEXT "
+                    "NOT NULL DEFAULT '[]'"
+                )
+
             if "display_text" not in columns:
                 connection.execute(
                     "ALTER TABLE npc_exchanges "
@@ -342,9 +351,10 @@ class SQLiteNPCSessionRepository:
                     npc_message,
                     source_ids_json,
                     state_revision,
-                    display_text
+                    display_text,
+                    presented_evidence_ids_json
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     session_id,
@@ -357,6 +367,9 @@ class SQLiteNPCSessionRepository:
                     ),
                     exchange.state_revision,
                     exchange.display_text,
+                    json.dumps(
+                        exchange.presented_evidence_ids,
+                    ),
                 ),
             )
 
@@ -412,7 +425,8 @@ class SQLiteNPCSessionRepository:
                     npc_message,
                     source_ids_json,
                     state_revision,
-                    display_text
+                    display_text,
+                    presented_evidence_ids_json
                 FROM npc_exchanges
                 WHERE session_id = ?
                   AND character_id = ?
@@ -452,7 +466,8 @@ class SQLiteNPCSessionRepository:
 
         columns = (
             "id, user_message, npc_message, source_ids_json, "
-            "state_revision, display_text"
+            "state_revision, display_text, "
+            "presented_evidence_ids_json"
         )
 
         with self._connect() as connection:
@@ -700,6 +715,26 @@ class SQLiteNPCSessionRepository:
         for row in rows:
             source_ids = json.loads(row["source_ids_json"])
 
+            presented_ids = json.loads(
+                row["presented_evidence_ids_json"]
+            )
+
+            if (
+                not isinstance(presented_ids, list)
+                or len(presented_ids) > 2
+                or any(
+                    not isinstance(eid, str)
+                    or eid not in {
+                        f"E{i:02d}" for i in range(1, 31)
+                    }
+                    for eid in presented_ids
+                )
+                or len(presented_ids) != len(set(presented_ids))
+            ):
+                raise ValueError(
+                    "Invalid stored presentation metadata"
+                )
+
             if (
                 not isinstance(source_ids, list)
                 or any(
@@ -725,6 +760,7 @@ class SQLiteNPCSessionRepository:
                     source_ids=tuple(source_ids),
                     state_revision=row["state_revision"],
                     display_text=row["display_text"],
+                    presented_evidence_ids=tuple(presented_ids),
                 )
             )
 

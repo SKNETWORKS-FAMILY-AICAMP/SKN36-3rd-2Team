@@ -424,7 +424,54 @@ def run_case001_npc_dialogue(
 
         already_disclosed = set(event.state.disclosed_cards)
 
-        for source_id in turn.reply.source_ids:
+        # Fixed speech does not ordinarily expose the underlying card.
+        # Counseling is an explicit progression contract requiring
+        # the existing authorized card to be marked as disclosed.
+        from crimescene.chat.npc_approved_responses import (
+            COUNSELING_PUBLIC_IDS,
+            authorized_responses,
+        )
+        from crimescene.chat.npc_verified_quotes import (
+            parse_canonical_quotes,
+        )
+
+        disclosure_sources = list(turn.reply.source_ids)
+
+        if (
+            active_npc == "C05"
+            and event.state.current_chapter == "CH02"
+            and tuple(turn.reply.source_ids) == COUNSELING_PUBLIC_IDS
+            and "K-C05-05" in authorized_ids
+        ):
+            permitted = authorized_responses(
+                getattr(resources, "approved_responses", ()),
+                event.state,
+                active_npc,
+                event.matched_topics,
+            )
+
+            expected = tuple(
+                (response.source_id, response.text)
+                for response in permitted
+                if response.intent == "COUNSELING_INTERVIEW"
+            )
+
+            actual = tuple(
+                (item.source_id, item.quote)
+                for item in parse_canonical_quotes(
+                    turn.reply.text,
+                    turn.reply.source_ids,
+                )
+            )
+
+            if (
+                tuple(source_id for source_id, _ in expected)
+                == COUNSELING_PUBLIC_IDS
+                and actual == expected
+            ):
+                disclosure_sources.append("K-C05-05")
+
+        for source_id in disclosure_sources:
             if source_id not in authorized_ids:
                 continue
 

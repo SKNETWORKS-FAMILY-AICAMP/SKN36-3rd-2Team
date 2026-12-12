@@ -21,6 +21,7 @@ RELEASE_MANIFEST_CHECKSUMS = MappingProxyType({
     "v0.20.0": "000557b8afaf1e2bc77d1713a444d00beb1faa773d198383aa4b0f2848e64ff1",
     "v0.21.0": "f93e2da4518cfc428a1ca89ab135dcec9c2f4fea0553684eb83ca8dc40df8573",
     "v0.22.0": "9a78e6720b754c673e70d147362c079b644c4d2053a6a498b6aa62b3a80c66b2",
+    "v0.23.0": "bd551c61d3b9f6099d31d26f65567b840d26e9c5ffc71089bca6485136545c27",
     "v0.19.0": (
         "d21ce2b47e98d4fcaeff5579ca8461f"
         "ccec5500b427e667cff5c83533fbed94e"
@@ -138,7 +139,9 @@ def configure_expanded_chapters(
 
 def resolve_component_release_version(manifest, release_version):
     """Inherit unchanged components only for verified releases."""
-    if release_version not in {"v0.21.0", "v0.22.0"}:
+    if release_version not in {
+        "v0.21.0", "v0.22.0", "v0.23.0"
+    }:
         return release_version
 
     digest = hashlib.sha256(

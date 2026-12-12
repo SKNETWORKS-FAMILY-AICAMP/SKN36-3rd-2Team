@@ -455,6 +455,7 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
         turn: NPCChatTurn,
         explicit_evidence_ids: tuple[str, ...] = (),
         evidence_rules=None,
+        comparison_history_ids: tuple[str, ...] = (),
     ) -> GameState:
         """낙관적 버전 검사 후 GameState와 검증된 대화를 함께 커밋한다."""
 
@@ -481,6 +482,27 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
 
         reply = turn.reply
         exchange = turn.exchange
+
+        if explicit_evidence_ids and comparison_history_ids:
+            raise ValueError("Ambiguous presentation metadata")
+
+        submitted_ids = (
+            explicit_evidence_ids or comparison_history_ids
+        )
+
+        if (
+            not isinstance(submitted_ids, tuple)
+            or len(submitted_ids) > 2
+            or any(
+                not isinstance(eid, str)
+                or eid not in expected_state.evidence
+                or expected_state.evidence[eid].stage
+                    not in {"found", "resolved"}
+                for eid in submitted_ids
+            )
+            or len(submitted_ids) != len(set(submitted_ids))
+        ):
+            raise ValueError("Invalid presentation metadata")
 
         if not isinstance(reply, NPCGroundedReply):
             raise TypeError("NPCGroundedReply가 필요합니다.")
@@ -833,9 +855,10 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                     npc_message,
                     source_ids_json,
                     state_revision,
-                    display_text
+                    display_text,
+                    presented_evidence_ids_json
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     expected_state.session_id,
@@ -848,6 +871,7 @@ class SQLiteCase001Repository(SQLiteNPCSessionRepository):
                     ),
                     exchange.state_revision,
                     exchange.display_text,
+                    json.dumps(submitted_ids),
                 ),
             )
 
@@ -1162,6 +1186,7 @@ def run_case001_npc_dialogue_atomic(
             expected_state=state,
             updated_state=state,
             turn=result.turn,
+            comparison_history_ids=comparison_evidence_ids,
             **({
                 "evidence_rules": getattr(resources, "evidence_rules", None),
                 "explicit_evidence_ids": (

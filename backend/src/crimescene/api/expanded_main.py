@@ -297,6 +297,7 @@ async def _load_expanded_lifespan(
             from crimescene.api.e30_consent_service import (
                 build_e30_consent_review_key,
                 is_e30_consent_current,
+                resolve_inherited_e30_review_key,
             )
 
             review_key = None
@@ -307,6 +308,23 @@ async def _load_expanded_lifespan(
                     release_checksum,
                     review_version,
                 )
+
+                if RELEASE_VERSION == "v0.23.0":
+                    verified = django.get_e30_consent_approval(
+                        case_id="CASE-001",
+                        release_version=RELEASE_VERSION,
+                        release_checksum=release_checksum,
+                        review_version=review_version,
+                    )
+
+                    review_key = resolve_inherited_e30_review_key(
+                        RELEASE_VERSION,
+                        release_checksum,
+                        review_version,
+                        equivalence_verified=verified,
+                    )
+
+                    print("E30 CONSENT INHERITANCE: VERIFIED")
 
                 app.state.e30_consent_review_key = review_key
 

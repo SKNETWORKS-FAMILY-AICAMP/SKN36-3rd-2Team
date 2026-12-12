@@ -34,6 +34,7 @@ class AuthorizedMultisourceItem:
     methods: tuple[SearchMethod, ...]
     content: str
     truth_status: str | None
+    player_shared_document: bool = False
 
 
 @dataclass(frozen=True, slots=True)

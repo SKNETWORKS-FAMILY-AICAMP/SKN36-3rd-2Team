@@ -1023,6 +1023,11 @@ export default function Chat({
               ) : (
                 <>
                   <p className={styles.none} aria-live="polite">{SERVER_PRESENT_MAX < MAX_DRAFT ? `나란히 보기는 ${MAX_DRAFT}개, 제시는 ${SERVER_PRESENT_MAX}개까지 됩니다` : `한 번에 최대 ${MAX_DRAFT}개까지 고를 수 있습니다`} · {draft.length} / {MAX_DRAFT}</p>
+                  <p className={styles.none}>
+                    추가 자료가 필요한 면담에서는 관련 자료를
+                    먼저 개별 제시한 뒤 다른 자료를 함께 제시해 보세요.
+                    모든 조합이 새로운 진술로 이어지는 것은 아닙니다.
+                  </p>
                   {pickNotice && <p className={styles.none} role="alert">{pickNotice}</p>}
                   <ul>
                     {found.map((id) => {

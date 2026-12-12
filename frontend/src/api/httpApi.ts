@@ -86,6 +86,7 @@ interface BackendChatHistory {
   messages: {
     userMessage: string
     displayText: string
+    presentedEvidenceIds?: string[]
   }[]
 }
 
@@ -527,6 +528,72 @@ export const httpApi: GameApi = {
       `${path}/chats/${encodeURIComponent(npcId)}`,
     )
 
+    if (
+      history.sessionId !== sessionId ||
+      history.characterId !== npcId
+    ) {
+      throw new Error('대화 기록의 세션이 일치하지 않습니다.')
+    }
+
+    const hasPresentations = history.messages.some(
+      (item) =>
+        Array.isArray(item.presentedEvidenceIds) &&
+        item.presentedEvidenceIds.length > 0,
+    )
+
+    const evidenceNames = new Map<string, string>()
+
+    if (hasPresentations) {
+      try {
+        // Only the current player's authorized evidence list.
+        const evidence = await request<BackendEvidenceList>(
+          `${path}/evidence`,
+          { cache: 'no-store' },
+        )
+
+        for (const item of evidence.items) {
+          if (
+            typeof item.evidenceId === 'string' &&
+            typeof item.name === 'string' &&
+            item.name.trim()
+          ) {
+            evidenceNames.set(item.evidenceId, item.name)
+          }
+        }
+      } catch {
+        // Keep conversation history even if the name lookup fails.
+        // Never infer or expose unknown evidence names.
+      }
+    }
+
+    const restorePlayerMessage = (
+      item: BackendChatHistory['messages'][number],
+    ): string => {
+      const raw = item.presentedEvidenceIds
+
+      if (!Array.isArray(raw)) {
+        return item.userMessage
+      }
+
+      const ids = [...new Set(
+        raw.filter(
+          (id): id is string =>
+            typeof id === 'string' &&
+            /^E(?:0[1-9]|[1-2][0-9]|30)$/.test(id),
+        ),
+      )].slice(0, 2)
+
+      if (!ids.length) {
+        return item.userMessage
+      }
+
+      const names = ids.map(
+        (id) => evidenceNames.get(id) ?? '제시한 자료',
+      )
+
+      return `[증거 제시] ${names.join(' + ')}\n${item.userMessage}`
+    }
+
     // 백엔드가 메시지 시각을 제공하지 않으므로 임시 표시 시각 사용
     const now = Date.now()
 
@@ -534,7 +601,7 @@ export const httpApi: GameApi = {
       {
         id: `${npcId}-${index}-player`,
         role: 'player',
-        text: item.userMessage,
+        text: restorePlayerMessage(item),
         at: now + index * 2,
       },
       {

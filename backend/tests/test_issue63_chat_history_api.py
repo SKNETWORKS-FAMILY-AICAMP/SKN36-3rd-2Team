@@ -78,6 +78,7 @@ def test_saved_chat_history(tmp_path):
             {
                 "userMessage": "안녕하세요?",
                 "displayText": quote,
+                "presentedEvidenceIds": [],
             }
         ]
 
@@ -192,6 +193,7 @@ def test_saved_display_history_restored(tmp_path):
             {
                 "userMessage": exchange.user_message,
                 "displayText": HISTORY_DISPLAY,
+                "presentedEvidenceIds": [],
             }
         ]
 
@@ -230,10 +232,12 @@ def test_mixed_legacy_and_display_history(tmp_path):
             {
                 "userMessage": "기존 질문",
                 "displayText": HISTORY_QUOTE,
+                "presentedEvidenceIds": [],
             },
             {
                 "userMessage": "신규 질문",
                 "displayText": HISTORY_DISPLAY,
+                "presentedEvidenceIds": [],
             },
         ]
 

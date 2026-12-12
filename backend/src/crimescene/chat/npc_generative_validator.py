@@ -74,6 +74,7 @@ def _split_novelty_verdict(raw: str) -> tuple[str, str]:
     }), label
 
 INTERNAL_MARKERS = (
+    "플레이어가 제시한 공개 자료",
     "verified_context",
     "system_prompt",
     "conversation_history",

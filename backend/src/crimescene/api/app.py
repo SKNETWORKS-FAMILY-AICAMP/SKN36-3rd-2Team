@@ -312,6 +312,9 @@ class ChatResponse(BaseModel):
 class ChatMessageResponse(BaseModel):
     userMessage: str
     displayText: str
+    presentedEvidenceIds: list[str] = Field(
+        default_factory=list
+    )
 
 
 class ChatHistoryResponse(BaseModel):
@@ -1598,6 +1601,12 @@ def create_app(
             messages=[
                 ChatMessageResponse(
                     userMessage=exchange.user_message,
+                    presentedEvidenceIds=[
+                        eid for eid in exchange.presented_evidence_ids
+                        if eid in state.evidence
+                        and state.evidence[eid].stage
+                            in {"found", "resolved"}
+                    ],
                     displayText=render_stored_npc_message(
                         exchange.npc_message,
                         exchange.source_ids,

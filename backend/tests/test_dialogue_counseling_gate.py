@@ -40,8 +40,8 @@ def counseling_manifest():
 def test_release_contract(monkeypatch, counseling_manifest):
     monkeypatch.setattr(
         policy,
-        "FINAL_INTERVIEW_RELEASE_CHECKSUM",
-        manifest_checksum(counseling_manifest),
+        "INTERVIEW_RELEASE_CHECKSUMS",
+        frozenset({manifest_checksum(counseling_manifest)}),
     )
 
     assert policy.approved_counseling_interview(
@@ -68,8 +68,8 @@ def test_invalid_card_contract(
 
     monkeypatch.setattr(
         policy,
-        "FINAL_INTERVIEW_RELEASE_CHECKSUM",
-        manifest_checksum(counseling_manifest),
+        "INTERVIEW_RELEASE_CHECKSUMS",
+        frozenset({manifest_checksum(counseling_manifest)}),
     )
 
     assert not policy.approved_counseling_interview(

@@ -371,8 +371,11 @@ def test_output_contains_only_approved_fields(case_data):
         "methods",
         "content",
         "truth_status",
+        "player_shared_document",
     }
 
+    assert result.items[0].player_shared_document is False
+    assert "player_shared_document" not in result.text
     assert "policy_id" not in result.text
     assert "DOC-SECRET" not in result.text
 

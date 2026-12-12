@@ -130,21 +130,17 @@ def build_shared_evidence_items(
         if visible is None:
             continue
 
-        title = redact_uncollected_evidence_references(
-            visible.title,
-            collected,
-        )
         body = redact_uncollected_evidence_references(
             visible.content,
             collected,
         )
 
-        content = (
-            "플레이어가 제시한 공개 자료\n"
-            + title
-            + "\n"
-            + body
-        )
+        # Metadata must not become an eligible factual quotation.
+        # Access checks above remain authoritative.
+        content = body.strip()
+
+        if not content:
+            continue
 
         size = len(content.encode("utf-8"))
 
@@ -160,6 +156,7 @@ def build_shared_evidence_items(
                 methods=("catalog",),
                 content=content,
                 truth_status="documented_in_game",
+                player_shared_document=True,
             )
         )
 

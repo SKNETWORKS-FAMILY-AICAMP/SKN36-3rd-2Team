@@ -66,6 +66,48 @@ FIXED_EVIDENCE_CONTRACTS = {
     "TRG-1120-069": (
         "C04", "E22", 3, "K-C04-02", "FACT", "E22_ACK",
     ),
+    "TRG-1120-080": (
+        "C05", "E15", 2, "K-C05-05", "FACT", "COUNSELING_INTERVIEW",
+    ),
+    "TRG-1120-081": (
+        "C05", "E15", 2, "K-C05-05", "FACT", "COUNSELING_INTERVIEW",
+    ),
+    "TRG-1120-082": (
+        "C05", "E15", 2, "K-C05-05", "FACT", "COUNSELING_INTERVIEW",
+    ),
+    "TRG-1120-122": (
+        "C08", "E14", 2, "K-C08-03", "FACT", "ACADEMIC_INTERVIEW",
+    ),
+    "TRG-1120-128": (
+        "C08", "E14+E16+E18", 3, "K-C08-05", "FACT",
+        "DEPARTURE_INTERVIEW",
+    ),
+}
+
+COUNSELING_FIXED_IDS = (
+    "TRG-1120-080",
+    "TRG-1120-081",
+    "TRG-1120-082",
+)
+
+COUNSELING_PUBLIC_IDS = tuple(
+    f"PUBLIC-{source_id}-E15"
+    for source_id in COUNSELING_FIXED_IDS
+)
+
+INTERVIEW_FIXED_ORDERS = {
+    "TRG-1120-080": "1",
+    "TRG-1120-081": "2",
+    "TRG-1120-082": "3",
+}
+
+INTERVIEW_FIXED_CHAPTERS = {
+    **{
+        source_id: ("CH02",)
+        for source_id in COUNSELING_FIXED_IDS
+    },
+    "TRG-1120-122": ("CH02",),
+    "TRG-1120-128": ("CH02",),
 }
 
 
@@ -98,6 +140,16 @@ def load_approved_schedule_response(manifest, dataset_root):
         and not E20_CONTRACT_IDS.issubset(approvals)
     ):
         raise PermissionError("Incomplete E20 branch approval")
+
+    counseling_ids = set(COUNSELING_FIXED_IDS)
+
+    if (
+        counseling_ids.intersection(approvals)
+        and not counseling_ids.issubset(approvals)
+    ):
+        raise PermissionError(
+            "Incomplete counseling speech approval"
+        )
 
     from crimescene.trigger.expanded_dialogue import (
         compile_dialogue_index,
@@ -166,8 +218,15 @@ def load_approved_schedule_response(manifest, dataset_root):
                 source_id, "always"
             )
             or metadata["output_mode"] != "fixed"
-            or metadata["output_order"] != "1"
-            or row["tag"] != tag
+            or metadata["output_order"]
+            != INTERVIEW_FIXED_ORDERS.get(source_id, "1")
+            or (
+                row["tag"] != tag
+                and not (
+                    source_id in {"TRG-1120-080", "TRG-1120-122"}
+                    and row["tag"] in {"FACT", "CLAIM"}
+                )
+            )
         ):
             raise PermissionError("Fixed response approval mismatch")
 
@@ -206,10 +265,11 @@ def load_approved_schedule_response(manifest, dataset_root):
                     required_topics=[],
                     required_disclosed_cards=[],
                 ),
-                chapters=(
+                chapters=INTERVIEW_FIXED_CHAPTERS.get(
+                    source_id,
                     ("CH01",)
                     if eid == "E01"
-                    else ("CH01", "CH02", "CH03", "CH04")
+                    else ("CH01", "CH02", "CH03", "CH04"),
                 ),
                 max_stage=stage,
                 mandatory=True,
@@ -266,6 +326,11 @@ def evidence_response_intent(
     for npc, eid, _, _, _, intent in ordered:
         required = set(eid.split("+"))
 
+        if intent == "DEPARTURE_INTERVIEW" and selected != {
+            "E14", "E18"
+        }:
+            continue
+
         if (
             evidence_dialogue.character_id == npc
             and intent in available
@@ -282,10 +347,46 @@ def evidence_response_intent(
 INITIAL_CLAIM_CONTRACTS = {
     ("C01", "K-C01-04", "MEETING"),
     ("C04", "K-C04-02", "CCTV_FAILURE"),
+    ("C05", "K-C05-04", "FIELD_RECORD"),
 }
 
 
+FIELD_RECORD_PUBLIC_ID = "PUBLIC-K-C05-04-FIELD_RECORD"
+
+_FIELD_RECORD_QUESTIONS = frozenset({
+    "그기록과사진을왜너가보관하고있었는데",
+    "그기록과사진을왜네가보관하고있었는데",
+    "기록과사진을왜보관하고있었나요",
+    "그기록과사진을왜보관하고있었나요",
+    "왜기록을남겼나요",
+    "왜기록을남겼어",
+    "왜기록을했나요",
+    "왜기록했어",
+    "왜현장을기록했나요",
+    "현장기록은왜작성했나요",
+    "현장기록을왜작성했나요",
+    "기록을남긴이유가뭔가요",
+    "기록을남긴이유가뭐야",
+    "본것을왜기록했나요",
+    "평소에도기록을남기나요",
+})
+
+
+def is_field_record_question(question):
+    import re
+
+    return (
+        isinstance(question, str)
+        and history_question_allowed(question)
+        and re.sub(r"[\s?!.,。？！]+", "", question)
+        in _FIELD_RECORD_QUESTIONS
+    )
+
+
 def approved_question_intent(question):
+    if is_field_record_question(question):
+        return "FIELD_RECORD"
+
     from crimescene.chat.npc_question_normalization import (
         initial_claim_intent,
     )
@@ -366,6 +467,24 @@ def load_approved_responses(manifest, dataset_root):
             ):
                 raise PermissionError(
                     "Invalid initial story claim contract"
+                )
+
+        if intent == "FIELD_RECORD":
+            if (
+                (npc, cid) != ("C05", "K-C05-04")
+                or row["공개조건"] != "처음부터"
+                or mandatory is not True
+                or stage != 3
+                or policy.required_npc_stage not in (None, 1)
+                or policy.required_evidence
+                or policy.required_presentations
+                or policy.required_flags
+                or policy.required_ending is not None
+                or policy.required_topics
+                or policy.required_disclosed_cards
+            ):
+                raise PermissionError(
+                    "Invalid public field record contract"
                 )
 
         seen.add((cid, intent))

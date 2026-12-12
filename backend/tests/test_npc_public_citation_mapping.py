@@ -160,3 +160,47 @@ def test_model_cannot_supply_its_own_quote(setup):
         plan,
         _public_citation_options(plan),
     ) is None
+
+
+
+def test_body_only_public_document_metadata(setup):
+    plan = narrow(setup)
+
+    item = plan.authorized_context.items[0]
+
+    assert item.player_shared_document is True
+    assert item.content == BODY
+    assert "플레이어가 제시한 공개 자료" not in item.content
+
+    options = _public_citation_options(plan)
+
+    assert options
+    assert any(
+        option["quote"] == BODY
+        and option["source_id"] == DOC_ID
+        for option in options.values()
+    )
+
+
+def test_unmarked_source_cannot_use_public_citation_mapping(setup):
+    from dataclasses import replace
+
+    plan = narrow(setup)
+    context = plan.authorized_context
+
+    item = replace(
+        context.items[0],
+        player_shared_document=False,
+    )
+
+    changed_context = replace(
+        context,
+        items=(item,),
+    )
+
+    changed_plan = replace(
+        plan,
+        authorized_context=changed_context,
+    )
+
+    assert _public_citation_options(changed_plan) == {}

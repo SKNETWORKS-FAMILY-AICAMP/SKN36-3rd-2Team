@@ -332,10 +332,10 @@ def _public_citation_options(plan):
 
     # This path must contain only server-authorized public documents.
     if not mixed and any(
-        item.truth_status != "documented_in_game"
-        or not item.content.startswith(
-            "플레이어가 제시한 공개 자료\n"
-        )
+        item.kind != "chunk"
+        or item.methods != ("catalog",)
+        or item.truth_status != "documented_in_game"
+        or item.player_shared_document is not True
         for item in context.items
     ):
         return {}
@@ -344,14 +344,9 @@ def _public_citation_options(plan):
     seen = set()
 
     for item in context.items:
+        # Shared document content contains only the authorized
+        # body. Do not discard its first evidence line.
         lines = item.content.splitlines()
-
-        if item.content.startswith(
-            "플레이어가 제시한 공개 자료\n"
-        ):
-            lines = lines[1:]
-        elif not mixed:
-            lines = lines[1:]
 
         for line in lines:
             # Preserve exact substrings. Never normalize source text.

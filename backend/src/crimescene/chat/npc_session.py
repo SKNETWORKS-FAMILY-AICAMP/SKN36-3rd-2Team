@@ -62,6 +62,7 @@ class NPCExchange:
     source_ids: tuple[str, ...]
     state_revision: int
     display_text: str | None = None
+    presented_evidence_ids: tuple[str, ...] = ()
 
 
 class NPCSessionRepository(Protocol):

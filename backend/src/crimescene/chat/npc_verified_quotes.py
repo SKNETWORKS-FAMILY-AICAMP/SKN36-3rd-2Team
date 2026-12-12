@@ -32,6 +32,7 @@ def is_renderable_quote(quote: str) -> bool:
         and not has_unsafe_characters(quote)
         and "(근거:" not in quote
         and LEGACY_HEADER not in quote
+        and "플레이어가 제시한 공개 자료" not in quote
     )
 
 

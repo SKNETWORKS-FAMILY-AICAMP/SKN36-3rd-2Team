@@ -8,6 +8,7 @@ from crimescene.ingest.expanded_dataset import COLLECTION
 
 REVISION1_COLLECTION = "case001_rag_1120_revision1"
 REVISION2_COLLECTION = "case001_rag_1120_revision2"
+REVISION3_COLLECTION = "case001_rag_1120_revision3"
 
 E26_DOC_ID = "DOC-1120-E26-A"
 E26_POLICY_ID = "POL-1120-DOC-E26-A"
@@ -29,7 +30,9 @@ def resolve_rag_binding(
         if (
             manifest.get("approved_e26_sections") != ["A"]
             or not isinstance(binding, dict)
-            or binding.get("dataset_revision") != "revision2"
+            or binding.get("dataset_revision") not in {
+                "revision2", "revision3"
+            }
         ):
             raise PermissionError(
                 "E26-A requires explicit revision2 binding"
@@ -54,6 +57,7 @@ def resolve_rag_binding(
     revisions = {
         "revision1": REVISION1_COLLECTION,
         "revision2": REVISION2_COLLECTION,
+        "revision3": REVISION3_COLLECTION,
     }
 
     revision = binding["dataset_revision"]
@@ -65,7 +69,7 @@ def resolve_rag_binding(
     ):
         raise PermissionError("Unapproved RAG revision")
 
-    if revision == "revision2" and "E26" not in approved:
+    if revision in {"revision2", "revision3"} and "E26" not in approved:
         raise PermissionError("Revision2 requires E26-A approval")
 
     selected_collection = revisions[revision]
@@ -89,6 +93,35 @@ def resolve_rag_binding(
 
     if dataset_manifest["collection"] != selected_collection:
         raise ValueError("RAG collection mismatch")
+
+    if revision == "revision3":
+        from crimescene.ingest.evidence_body_revision import (
+            validate_revision3,
+        )
+
+        reviewed = manifest.get(
+            "approved_evidence_body_revision"
+        )
+
+        if not isinstance(reviewed, dict):
+            raise PermissionError(
+                "Evidence body revision approval required"
+            )
+
+        parent = (
+            dataset_root.parent
+            / "case001_1120_rag_revision2"
+        )
+
+        actual_review = validate_revision3(
+            parent,
+            target,
+        )
+
+        if reviewed != actual_review:
+            raise PermissionError(
+                "Evidence body revision contract mismatch"
+            )
 
     if revision == "revision2":
         metadata = dataset_manifest.get("revision", {})
@@ -132,8 +165,23 @@ def validate_e26_rag_publication(
     if (
         manifest.get("approved_e26_sections") != ["A"]
         or not isinstance(binding, dict)
-        or binding.get("dataset_revision") != "revision2"
-        or binding.get("collection") != REVISION2_COLLECTION
+        or binding.get("dataset_revision") not in {
+                "revision2", "revision3"
+            }
+        or (
+            binding.get("dataset_revision"),
+            binding.get("collection"),
+        ) not in {
+            ("revision2", REVISION2_COLLECTION),
+            ("revision3", REVISION3_COLLECTION),
+        }
+        or (
+            binding.get("dataset_revision") == "revision3"
+            and not isinstance(
+                manifest.get("approved_evidence_body_revision"),
+                dict,
+            )
+        )
         or len(e26_docs) != 1
     ):
         raise PermissionError("Invalid E26 publication scope")

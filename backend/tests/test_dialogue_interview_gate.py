@@ -38,8 +38,8 @@ def interview_manifest():
 def test_reviewed_manifest_contract(monkeypatch, interview_manifest):
     monkeypatch.setattr(
         policy,
-        "FINAL_INTERVIEW_RELEASE_CHECKSUM",
-        manifest_checksum(interview_manifest),
+        "INTERVIEW_RELEASE_CHECKSUMS",
+        frozenset({manifest_checksum(interview_manifest)}),
     )
     assert policy.approved_final_interview(interview_manifest)
 
@@ -65,8 +65,8 @@ def test_mismatched_card_denied(
 
     monkeypatch.setattr(
         policy,
-        "FINAL_INTERVIEW_RELEASE_CHECKSUM",
-        manifest_checksum(interview_manifest),
+        "INTERVIEW_RELEASE_CHECKSUMS",
+        frozenset({manifest_checksum(interview_manifest)}),
     )
 
     assert not policy.approved_final_interview(interview_manifest)

@@ -21,6 +21,7 @@ from crimescene.ingest.ollama_embedder import OllamaEmbedder
 
 from crimescene.retriever.versioned_retrieval import (
     REVISION2_COLLECTION,
+    REVISION3_COLLECTION,
 )
 
 CASE_ID = "CASE-001"
@@ -258,7 +259,10 @@ def sync_qdrant_records(
     )
 
     # Dry Run에서는 DB를 수정하지 않음
-    hybrid_enabled = collection_name == REVISION2_COLLECTION
+    hybrid_enabled = collection_name in {
+        REVISION2_COLLECTION,
+        REVISION3_COLLECTION,
+    }
 
     sparse_vectors = (
         build_corpus_sparse_vectors(source_records)

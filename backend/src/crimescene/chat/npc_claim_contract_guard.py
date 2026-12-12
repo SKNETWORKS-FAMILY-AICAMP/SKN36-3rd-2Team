@@ -134,6 +134,11 @@ FIXED_EVIDENCE_SOURCE_IDS = frozenset({
     "PUBLIC-TRG-1120-042-E28-E29",
     "PUBLIC-TRG-1120-067-E04",
     "PUBLIC-TRG-1120-069-E22",
+    "PUBLIC-TRG-1120-080-E15",
+    "PUBLIC-TRG-1120-081-E15",
+    "PUBLIC-TRG-1120-082-E15",
+    "PUBLIC-TRG-1120-122-E14",
+    "PUBLIC-TRG-1120-128-E14-E16-E18",
 })
 
 
@@ -151,6 +156,32 @@ def validate_fixed_evidence_claims(
 
     if not fixed:
         return True
+
+    counseling_ids = (
+        "PUBLIC-TRG-1120-080-E15",
+        "PUBLIC-TRG-1120-081-E15",
+        "PUBLIC-TRG-1120-082-E15",
+    )
+
+    selected_ids = tuple(
+        source_id
+        for source_id, _, _ in claim_requirements
+        if source_id in FIXED_EVIDENCE_SOURCE_IDS
+    )
+
+    if set(selected_ids).intersection(counseling_ids):
+        return (
+            selected_ids == counseling_ids
+            and all(
+                mandatory is True
+                for _, mandatory in fixed
+            )
+            and isinstance(display_text, str)
+            and _normalize(display_text)
+            == _normalize(
+                " ".join(speech for speech, _ in fixed)
+            )
+        )
 
     if len(fixed) != 1 or fixed[0][1] is not True:
         return False

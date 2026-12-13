@@ -223,11 +223,11 @@ export default function Chat({
       setActionBusy(false)
     }
   }
-  // 레거시 증거: 인물·붙인 증거·보유 증거가 바뀔 때마다 서버에 받을 수 있는 증거를 묻는다(조건은 서버만 안다)
+  // 레거시 증거: 인물·실제 면담 응답·보유 증거·revision이 바뀔 때마다
+  // 서버의 제시 이력 기준으로 받을 수 있는 증거를 묻는다.
   const [legacy, setLegacy] = useState<{ revision: number; ids: string[] } | null>(null)
   const [legacyBusy, setLegacyBusy] = useState(false)
   const foundCount = session?.foundEvidence.length ?? 0
-  const draftKey = draft.join(',')
   useEffect(() => {
     setLegacy(null)
     if (
@@ -238,8 +238,9 @@ export default function Chat({
     ) return
     let alive = true
     // 인물 전환·면담 응답 직후에는 서버 revision이 바뀔 수 있으므로,
-    // 0.4초 멈춘 뒤 현재 snapshot을 기준으로만 조회한다.
-    const timer = window.setTimeout(() => listLegacyEvidence(session.sessionId, npcId, draft)
+    // 0.4초 멈춘 뒤 현재 snapshot을 기준으로만 조회한다. 첨부 대기
+    // 목록은 실제 제시 이력이 아니므로 조회 조건에 포함하지 않는다.
+    const timer = window.setTimeout(() => listLegacyEvidence(session.sessionId, npcId)
       .then((r) => {
         const current = useGameStore.getState().session
         if (
@@ -255,7 +256,12 @@ export default function Chat({
           if (alive) void useGameStore.getState().refresh().catch(() => undefined)
           return
         }
-        setLegacy({ revision: r.revision, ids: r.items.map((i) => i.evidenceId) })
+        // 같은 증거가 여러 승인 경로에서 반환되더라도 지급 버튼은 하나만 둔다.
+        // 서로 다른 evidenceId는 각각의 정상 획득 경로이므로 유지한다.
+        setLegacy({
+          revision: r.revision,
+          ids: Array.from(new Set(r.items.map((i) => i.evidenceId))),
+        })
       })
       .catch((error) => {
         if (!alive) return
@@ -266,13 +272,13 @@ export default function Chat({
       }), 400)
     return () => { alive = false; window.clearTimeout(timer) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.sessionId, session?.phase, session?.currentChapter, session?.revision, session?.activeCharacterId, npcId, draftKey, foundCount, typing])
+  }, [session?.sessionId, session?.phase, session?.currentChapter, session?.revision, session?.activeCharacterId, npcId, foundCount, typing])
   const takeLegacy = async (evidenceId: string) => {
     if (!session || !legacy || legacyBusy) return
     setLegacyBusy(true); setActionMsg(null)
     try {
-      const fresh = await listLegacyEvidence(session.sessionId, npcId!, draft)
-      const r = await inspectLegacyEvidence(session.sessionId, evidenceId, fresh.revision, draft)
+      const fresh = await listLegacyEvidence(session.sessionId, npcId!)
+      const r = await inspectLegacyEvidence(session.sessionId, evidenceId, fresh.revision)
       await useGameStore.getState().handleEvents(r.created ? [{ type: 'evidence_found', id: r.evidenceId }] : [])
       setActionMsg(r.created ? '새 자료를 확보했습니다. 증거함에서 확인하세요.' : '이미 확보한 자료입니다.')
     } catch (e) {
@@ -334,6 +340,19 @@ export default function Chat({
     }
   }
   const [available, setAvailable] = useState<AvailableEvidence[]>([])
+  const legacyEvidenceIds = useMemo(
+    () => new Set(legacy?.ids ?? []),
+    [legacy?.ids],
+  )
+  // E01~E10이 일반 available API와 legacy API 양쪽에 보이는 릴리즈에서는
+  // 실제 지급 경로가 더 엄격한 legacy 버튼을 대표로 표시해 중복을 막는다.
+  // legacy 조회가 실패한 경우에는 일반 경로를 숨기지 않는다.
+  const visibleAvailable = useMemo(
+    () => legacy
+      ? available.filter((item) => !legacyEvidenceIds.has(item.evidenceId))
+      : available,
+    [available, legacy, legacyEvidenceIds],
+  )
   const [collecting, setCollecting] = useState<string | null>(null)
   const collectingRef = useRef(false)
   const [collectError, setCollectError] = useState<string | null>(null)
@@ -707,20 +726,20 @@ export default function Chat({
 
           {/* 증거 확보 안내 */}
 
-          {(available.length > 0 || collectError) && (
+          {(visibleAvailable.length > 0 || collectError) && (
             <div
               className={styles.collectPanel}
               data-tutorial="interview-collect"
               role="region"
               aria-label="확보 가능한 증거"
             >
-              {available.length > 0 && (
+              {visibleAvailable.length > 0 && (
                 <strong>
                   새로운 단서가 확인됐습니다
                 </strong>
               )}
 
-              {available.map((item) => (
+              {visibleAvailable.map((item) => (
                 <button
                   type="button"
                   key={item.evidenceId}

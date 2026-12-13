@@ -350,6 +350,16 @@ INITIAL_CLAIM_CONTRACTS = {
     ("C05", "K-C05-04", "FIELD_RECORD"),
 }
 
+# Manifest 응답 계약에 사용할 수 있는 인텐트의 명시적 allowlist.
+# 감사 관련 신규 콘텐츠를 별도 인텐트로 추가해 자동 공개하지 않고,
+# 기존 승인된 RELATIONSHIP/ALIBI 계약과 초기 claim 계약만 허용한다.
+APPROVED_RESPONSE_INTENTS = frozenset({
+    "ALIBI",
+    "RELATIONSHIP",
+}) | frozenset(
+    item[2] for item in INITIAL_CLAIM_CONTRACTS
+)
+
 
 FIELD_RECORD_PUBLIC_ID = "PUBLIC-K-C05-04-FIELD_RECORD"
 
@@ -437,8 +447,11 @@ def load_approved_responses(manifest, dataset_root):
             or contract["source_sha256"] != digest
             or contract["text_sha256"] != hashlib.sha256(speech.encode()).hexdigest()
             or (
-                intent not in {"ALIBI", "RELATIONSHIP"}
-                and (npc, cid, intent) not in INITIAL_CLAIM_CONTRACTS
+                intent not in APPROVED_RESPONSE_INTENTS
+                or (
+                    intent not in {"ALIBI", "RELATIONSHIP"}
+                    and (npc, cid, intent) not in INITIAL_CLAIM_CONTRACTS
+                )
             )
             or policy.required_character != npc
             or not isinstance(chapters, list)

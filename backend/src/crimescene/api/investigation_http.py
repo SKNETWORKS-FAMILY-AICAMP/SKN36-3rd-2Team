@@ -1269,9 +1269,10 @@ def create_investigation_router(
         if not set(route.policy.required_evidence).issubset(acquired):
             raise HTTPException(403, "Missing evidence")
 
-        presented = {npc: list(ids) for npc, ids in state.presented.items()}
-
-        # Support both legacy and multiple evidence presentations.
+        # Support both legacy and multiple evidence presentations. The
+        # request only identifies an already-recorded presentation; it must
+        # never create one. Actual presentation history is written by the
+        # NPC chat transaction and comes from the authenticated GameState.
         if (
             body.presentedEvidenceId is not None
             and body.presentedEvidenceIds is not None
@@ -1295,15 +1296,16 @@ def create_investigation_router(
         ):
             raise HTTPException(403, "Presentation denied")
 
-        if submitted:
-            presented[active_npc] = sorted(
-                set(presented.get(active_npc, [])) | set(submitted)
-            )
+        recorded_presentations = set(
+            state.presented.get(active_npc, [])
+        )
+
+        if not set(submitted).issubset(recorded_presentations):
+            raise HTTPException(403, "Presentation not recorded")
 
         staged = GameState.model_validate(
             {
                 **state.model_dump(),
-                "presented": presented,
                 "flags": sorted(set(state.flags) | {route.action_flag}),
             }
         )
@@ -1362,6 +1364,8 @@ def create_investigation_router(
         )
 
         selection = repository.load_selection(session_id)
+        # Kept for backwards-compatible query parsing, but draft attachments
+        # are not presentation history and never participate in authorization.
         submitted = presentedEvidenceIds or []
 
         if len(submitted) > 10 or len(set(submitted)) != len(submitted):
@@ -1369,7 +1373,7 @@ def create_investigation_router(
 
         body = LegacyInspectionRequest(
             expectedRevision=state.revision,
-            presentedEvidenceIds=submitted,
+            presentedEvidenceIds=[],
         )
 
         items = []

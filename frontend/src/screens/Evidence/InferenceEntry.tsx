@@ -26,7 +26,9 @@ export default function InferenceEntry({ picks }: { picks: string[] }) {
         follow_up_required: '추론은 확인되었지만 관련 인물의 후속 면담이 남아 있습니다.',
       }
       const status = r.status ?? (r.accepted ? 'accepted' : 'no_new')
-      const text = statusText[status] || r.meaning || statusText.no_new
+      // 서버가 공개한 의미를 우선 표시한다. 상태별 기본 문구는 구형 응답의
+      // meaning 누락 시에만 사용해, 승인된 설명을 UI가 덮어쓰지 않게 한다.
+      const text = r.meaning || statusText[status] || statusText.no_new
       setMsg({
         text: r.chapterBlockers?.length
           ? `${text} ${r.chapterBlockers.join(' ')}`

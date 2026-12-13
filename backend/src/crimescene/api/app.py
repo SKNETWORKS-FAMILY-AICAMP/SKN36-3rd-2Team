@@ -9,7 +9,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -95,6 +95,7 @@ from crimescene.scenario.chapter_progress import (
     next_chapter_choices,
 )
 from crimescene.scenario.document_access import select_authorized_player_documents
+from crimescene.scenario.expanded_ending import FINAL_FLAG
 from crimescene.scenario.e26_section_policy import (
     can_access_e26_section_for_state,
 )
@@ -151,6 +152,16 @@ class CollectionResponse(BaseModel):
     total: int
 
 
+class PublicInferenceHistoryItem(BaseModel):
+    """플레이어가 다시 읽을 수 있는 검증 완료 추론의 공개 projection."""
+
+    status: Literal["verified"] = "verified"
+    meaning: str
+    # 보호 증거가 포함된 조합은 원래 조합을 반환하지 않는다.
+    evidenceIds: list[str] = Field(default_factory=list)
+    revision: int = Field(ge=0)
+
+
 class GameResponse(BaseModel):
     """React 프론트엔드에 반환할 게임 상태."""
 
@@ -173,6 +184,8 @@ class GameResponse(BaseModel):
 
     revision: int
     events: list[dict[str, str]]
+    reconstructionCompleted: bool = False
+    inferenceHistory: list[PublicInferenceHistoryItem] = Field(default_factory=list)
     e30ConsentAvailable: bool = False
     e30ConsentGranted: bool = False
 
@@ -837,6 +850,25 @@ def create_app(
                     detail="Invalid game progress data",
                 ) from None
 
+        acquired_ids = {
+            evidence_id
+            for evidence_id, evidence in state.evidence.items()
+            if evidence.stage in {"found", "resolved"}
+        }
+        public_inference_history = [
+            PublicInferenceHistoryItem(
+                meaning="서버가 승인한 증거 관계가 수사 기록에 남아 있습니다.",
+                evidenceIds=(
+                    list(record.evidence_ids)
+                    if not {"E26", "E30"}.intersection(record.evidence_ids)
+                    and set(record.evidence_ids).issubset(acquired_ids)
+                    else []
+                ),
+                revision=record.revision,
+            )
+            for record in state.inference_history
+        ]
+
         return GameResponse(
             sessionId=state.session_id,
             phase=state.phase,
@@ -851,6 +883,8 @@ def create_app(
             outcome=state.outcome,
             revision=state.revision,
             events=events if events is not None else [],
+            reconstructionCompleted=FINAL_FLAG in state.flags,
+            inferenceHistory=public_inference_history,
             currentChapter=state.current_chapter,
             unlockedChapters=list(state.unlocked_chapters),
             advanceableChapters=list(advanceable_chapters(
@@ -3329,9 +3363,7 @@ def create_app(
 
         # 게임 종료 전 엔딩 정보 접근 차단
         if state.content_version == "case001_1120":
-            from crimescene.scenario.expanded_ending import (
-                ExpandedCaseTruth,
-            )
+            from crimescene.scenario.expanded_ending import ExpandedCaseTruth
 
             code = state.ending_code
 

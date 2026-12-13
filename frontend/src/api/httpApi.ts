@@ -42,6 +42,13 @@ interface BackendGameState {
   unlockedChapters?: string[]
   advanceableChapters?: string[]
   chapterBlockers?: Record<string, string[]>
+  reconstructionCompleted?: boolean
+  inferenceHistory?: {
+    status: 'verified'
+    meaning: string
+    evidenceIds: string[]
+    revision: number
+  }[]
   e30ConsentAvailable?: boolean
   e30ConsentGranted?: boolean
   events: BackendEvent[]
@@ -288,6 +295,8 @@ function toSessionState(
     unlockedChapters: game.unlockedChapters ?? [],
     advanceableChapters: Array.isArray(game.advanceableChapters) ? game.advanceableChapters : undefined,
     chapterBlockers: game.chapterBlockers ?? {},
+    reconstructionCompleted: game.reconstructionCompleted ?? false,
+    inferenceHistory: game.inferenceHistory ?? [],
     consentAvailable: game.e30ConsentAvailable ?? false,
     consentGranted: game.e30ConsentGranted ?? false,
   }
@@ -825,14 +834,20 @@ export const httpApi: GameApi = {
   },
 
   // 사건 재구성 (확장판 서버 전용). 정답 여부는 서버만 판정하고 accepted로만 알려 준다.
-  reconstruct: async (sessionId: string, selections: ReconstructionSelections): Promise<boolean> => {
+  reconstruct: async (sessionId: string, selections: ReconstructionSelections) => {
     const path = gamePath(sessionId)
     const game = await request<BackendGameState>(path)
-    const res = await request<{ accepted: boolean }>(
+    const res = await request<{
+      accepted: boolean
+      created: boolean
+      revision: number
+      status?: 'accepted' | 'already_known' | 'needs_review'
+      meaning?: string
+    }>(
       `${path}/reconstruction`,
       post({ expectedRevision: game.revision, selections }),
     )
-    return res.accepted
+    return res
   },
 
   // 힌트 1단계. 횟수·점수 차감 없고 게임 상태도 바꾸지 않는다. revision이 어긋나면(409) 상태를 다시 읽고 한 번만 재시도한다.

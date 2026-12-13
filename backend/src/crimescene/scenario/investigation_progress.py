@@ -10,6 +10,7 @@ from crimescene.scenario.e26_section_policy import (
 from crimescene.scenario.schemas.game_state import (
     GamePhase,
     GameState,
+    InferenceRecord,
 )
 
 EVIDENCE_IDS = frozenset(
@@ -262,6 +263,21 @@ def submit_inference(
         "flags": [
             *state.flags,
             *sorted(new_flags),
+        ],
+        "inference_history": [
+            *state.inference_history,
+            *(
+                InferenceRecord(
+                    inference_id=inference_id,
+                    evidence_ids=tuple(sorted(evidence_ids)),
+                    revision=state.revision + 1,
+                )
+                for inference_id in sorted(new_flags)
+                if not any(
+                    item.inference_id == inference_id
+                    for item in state.inference_history
+                )
+            ),
         ],
         "revision": state.revision + 1,
     })

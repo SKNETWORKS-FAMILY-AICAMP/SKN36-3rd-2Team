@@ -1759,7 +1759,7 @@ export default function Play() {
               </div>
             </div>
             <div className={`${styles.embeddedPanel} ${styles.dockBody} ${dockTool === 'evidence' || dockTool === 'relations' ? styles.wideContent : ''}`} data-tutorial={dockTool === 'statements' ? 'interview-statements-panel' : undefined}>
-              {dockTool === 'evidence' && <Evidence embedded initialEvidenceId={evidenceFocusId} onNpcSelect={selectNpc} onClose={() => { closeTool(); if (canInterview) selectPlace('interview') }} />}
+              {dockTool === 'evidence' && <Evidence embedded initialEvidenceId={evidenceFocusId} onNpcSelect={selectNpc} onTimelineSelect={() => setDockTool('timeline')} onClose={() => { closeTool(); if (canInterview) selectPlace('interview') }} />}
               {dockTool === 'relations' && <Relations embedded onNpcSelect={selectNpc} onEvidenceSelect={openEvidence} />}
               {dockTool === 'statements' && <Notebook compact mode="statements" />}
               {dockTool === 'timeline' && <Timeline embedded />}

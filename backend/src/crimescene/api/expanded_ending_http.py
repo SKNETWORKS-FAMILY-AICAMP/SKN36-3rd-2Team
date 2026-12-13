@@ -1,6 +1,7 @@
 ﻿"""Issue #165 - reconstruction and give-up endpoints."""
 
 from collections.abc import Callable
+from typing import Literal
 
 from fastapi import APIRouter, Cookie, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,6 +40,8 @@ class ReconstructionResponse(BaseModel):
     accepted: bool
     created: bool
     revision: int
+    status: Literal["accepted", "already_known", "needs_review"] = "needs_review"
+    meaning: str = "선택한 근거를 다시 검토해 주세요."
 
 
 class GiveUpResponse(BaseModel):
@@ -80,6 +83,22 @@ def create_expanded_ending_router(
         if not isinstance(truth, ExpandedCaseTruth):
             raise HTTPException(503, "Reconstruction unavailable")
 
+        if FINAL_FLAG in state.flags:
+            # 완료된 세션은 공개 기록을 읽을 수만 있고, 재구성 POST는
+            # 기존 종료 세션 보호 정책에 따라 다시 허용하지 않는다.
+            if (
+                state.phase != GamePhase.INVESTIGATION
+                or state.outcome not in (None, "ONGOING")
+            ):
+                raise HTTPException(403, "Reconstruction denied")
+            return ReconstructionResponse(
+                accepted=True,
+                created=False,
+                revision=state.revision,
+                status="already_known",
+                meaning="사건 재구성이 이미 수사 기록에 반영되어 있습니다.",
+            )
+
         try:
             updated = verify_reconstruction(
                 state,
@@ -111,10 +130,17 @@ def create_expanded_ending_router(
         except ValueError:
             raise HTTPException(409, "Game state changed") from None
 
+        accepted = FINAL_FLAG in updated.flags
         return ReconstructionResponse(
-            accepted=FINAL_FLAG in updated.flags,
+            accepted=accepted,
             created=created,
             revision=updated.revision,
+            status="accepted" if accepted else "needs_review",
+            meaning=(
+                "사건 재구성이 수사 기록에 반영되었습니다."
+                if accepted
+                else "전체 근거의 연결성을 다시 확인해 주세요."
+            ),
         )
 
     @router.post(

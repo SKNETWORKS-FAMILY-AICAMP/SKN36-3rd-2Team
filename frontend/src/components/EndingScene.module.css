@@ -22,3 +22,9 @@
 .cardBar { position: relative; height: 44px; flex: none; background: rgba(5,5,4,.9); }
 .cardBar .more { right: 18px; bottom: 12px; }
 .evidence { align-self: center; justify-self: center; max-width: min(560px, 80vw); max-height: 62%; object-fit: contain; border: 8px solid #f1e9d2; border-bottom-width: 22px; box-shadow: var(--shadow-deep); transform: rotate(-1.2deg); background: #1a1612; }
+
+.imageLoading { position: absolute; z-index: 5; top: 18px; left: 50%; transform: translateX(-50%); margin: 0; color: var(--paper-300); font-size: 12px; text-shadow: 0 1px 8px #000; }
+.fallbackNotice { position: absolute; z-index: 5; top: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: min(92vw, 620px); padding: 7px 11px; color: var(--paper-300); background: rgba(5, 5, 6, .68); font-size: 11px; text-align: center; }
+.fallbackNotice button { padding: 3px 8px; color: var(--brass-400); background: transparent; border: 1px solid rgba(191, 157, 93, .5); cursor: pointer; white-space: nowrap; }
+.fallbackNotice button:focus-visible { outline: 2px solid var(--brass-400); outline-offset: 2px; }
+@media (max-width: 620px) { .fallbackNotice { top: 12px; right: 12px; left: 12px; transform: none; justify-content: center; flex-wrap: wrap; } }

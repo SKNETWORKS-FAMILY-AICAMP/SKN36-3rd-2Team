@@ -113,6 +113,13 @@ interface BackendRelations {
     sourceId: string
     targetId: string
     relation: string
+    relationType?: string
+    confirmationStatus?: 'VERIFIED_FACT' | 'CHARACTER_CLAIM' | 'PLANNED_EVENT' | 'CO_MENTION' | 'VERIFIED_CONFLICT'
+    temporalContext?: string
+    incidentYear?: number | null
+    evidenceIds?: string[]
+    statementCharacterIds?: string[]
+    inferenceRefs?: string[]
   }[]
 }
 
@@ -746,6 +753,13 @@ export const httpApi: GameApi = {
         source: edge.sourceId,
         target: edge.targetId,
         label: edge.relation,
+        relationType: edge.relationType,
+        confirmationStatus: edge.confirmationStatus,
+        temporalContext: edge.temporalContext,
+        incidentYear: edge.incidentYear,
+        evidenceIds: edge.evidenceIds ?? [],
+        statementCharacterIds: edge.statementCharacterIds ?? [],
+        inferenceRefs: edge.inferenceRefs ?? [],
       })),
     }
   },

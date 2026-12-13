@@ -23,15 +23,73 @@ LEGACY_PUBLICATION_IDS = frozenset(
 )
 
 
-def build_legacy_acquisition_candidate(eid, item):
+def resolve_legacy_publication_ids(manifest=None):
+    """Return base legacy IDs plus explicitly approved release additions.
+
+    E07 must not become public merely because it exists in the catalog.  A
+    candidate release opts it in through ``approved_legacy_publication_ids``;
+    the base v0.23 contract remains unchanged when the field is absent.
+    """
+    if manifest is None:
+        return LEGACY_PUBLICATION_IDS
+
+    additions = manifest.get("approved_legacy_publication_ids", [])
+    if not isinstance(additions, list) or any(
+        not isinstance(item, str) or not item.strip()
+        for item in additions
+    ):
+        raise ValueError("Invalid legacy publication approvals")
+
+    if len(additions) != len(set(additions)):
+        raise ValueError("Duplicate legacy publication approval")
+
+    protected = {"E26", "E27", "E29", "E30"}
+    if protected.intersection(additions):
+        raise PermissionError("Protected evidence cannot use legacy approval")
+
+    return frozenset(LEGACY_PUBLICATION_IDS).union(additions)
+
+
+def build_legacy_acquisition_candidate(
+    eid,
+    item,
+    *,
+    publication_ids=None,
+):
     """Convert reviewed legacy evidence to an explicit acquisition route."""
-    if eid not in LEGACY_PUBLICATION_IDS:
+    allowed = (
+        LEGACY_PUBLICATION_IDS
+        if publication_ids is None
+        else frozenset(publication_ids)
+    )
+    if eid not in allowed:
         raise PermissionError("Legacy evidence not reviewed")
 
     if item["origin"] != "case001_v7_1":
         raise ValueError("Legacy source mismatch")
 
-    rule = item["legacy_rule"]
+    rule = item.get("legacy_rule")
+    if not isinstance(rule, dict):
+        raise ValueError("Legacy acquisition rule unavailable")
+
+    holder = rule.get("holder")
+    prerequisites = rule.get("prerequisites", [])
+    presentations = rule.get("presentation", [])
+
+    if (
+        not isinstance(holder, str)
+        or not isinstance(prerequisites, (list, tuple))
+        or not isinstance(presentations, (list, tuple))
+        or any(not isinstance(value, str) for value in prerequisites)
+        or any(not isinstance(value, str) for value in presentations)
+    ):
+        raise ValueError("Invalid legacy acquisition rule")
+
+    if any(
+        ":" not in value or value.split(":", 1)[0] != holder
+        for value in presentations
+    ):
+        raise ValueError("Legacy presentation owner mismatch")
 
     policy = AcquisitionPolicy.model_validate(
         {
@@ -42,13 +100,13 @@ def build_legacy_acquisition_candidate(eid, item):
                     "chapter": "CH01",
                     "action_flag": f"ACT_LEGACY_{eid}_INSPECTED",
                     "policy": {
-                        "required_evidence": list(rule["prerequisites"]),
-                        "required_presentations": list(rule["presentation"]),
+                        "required_evidence": list(prerequisites),
+                        "required_presentations": list(presentations),
                         "required_flags": [],
                         "required_ending": None,
                         "required_topics": [],
                         "required_disclosed_cards": [],
-                        "required_character": rule["holder"],
+                        "required_character": holder,
                         "required_npc_stage": None,
                     },
                 }
@@ -85,12 +143,22 @@ def load_published_acquisition_policies(
 
     policies = {}
 
+    legacy_ids = resolve_legacy_publication_ids(manifest)
+
     for eid, contract in sorted(contracts.items()):
         item = catalog["evidence"][eid]
 
-        if eid in LEGACY_PUBLICATION_IDS:
-            candidate = build_legacy_acquisition_candidate(eid, item)
+        if eid in legacy_ids:
+            candidate = build_legacy_acquisition_candidate(
+                eid,
+                item,
+                publication_ids=legacy_ids,
+            )
         else:
+            if "legacy_rule" in item and "acquisition_policy_candidate" not in item:
+                raise PermissionError(
+                    "Legacy evidence requires explicit release approval"
+                )
             candidate = item["acquisition_policy_candidate"]
 
         source_routes = {item["route_id"]: item for item in candidate["routes"]}

@@ -8,6 +8,83 @@ from crimescene.scenario.schemas.access_policy import AccessPolicy
 
 VERSION = "case001_1120"
 DRAFT_FLAG = "INTERNAL_DRAFT_NOT_PUBLISHED"
+PROTECTED_EVIDENCE_IDS = frozenset({"E26", "E30"})
+
+
+def _validate_explicit_npc_contract(
+    *,
+    mode,
+    contract,
+    manifest,
+    row,
+    policy,
+    npc_id,
+):
+    """Validate opt-in contracts for protected or multi-step cards.
+
+    These modes are deliberately separate from ``AFTER_PRESENTATION``.  A
+    release cannot broaden the old policy by merely adding E26/E30 or a
+    second presentation to an existing contract.
+    """
+    if mode == "AFTER_PRESENTATION_SECTION_A":
+        scope = contract.get("protected_content_scope")
+        if (
+            npc_id != "C10"
+            or contract.get("presentation_evidence_id") != "E26"
+            or scope not in {"SECTION_A", "E26_SECTION_A"}
+            or manifest.get("approved_e26_sections") != ["A"]
+            or "E26" not in manifest.get("approved_evidence", {})
+            or row["공개조건"] != "P:E26"
+            or policy.required_evidence != ["E26"]
+            or policy.required_presentations != ["C10:E26"]
+            or policy.required_npc_stage not in (1, 2, 3)
+            or policy.required_topics
+            or policy.required_disclosed_cards
+            or policy.required_ending is not None
+            or contract.get("protected_content_excludes", ["B", "E30"])
+            != ["B", "E30"]
+        ):
+            raise PermissionError("Invalid E26 Section A NPC contract")
+        return
+
+    if mode == "AFTER_PRESENTATION_MULTI_STAGE":
+        evidence_ids = contract.get("presentation_evidence_ids")
+        if (
+            npc_id != "C10"
+            or evidence_ids != ["E17", "E27"]
+            or contract.get("required_npc_stage") != 3
+            or contract.get("requires_multiple_presentation") is not True
+            or row["공개조건"] != "P:E17+E27"
+            or not {"E17", "E27"}.issubset(
+                manifest.get("approved_evidence", {})
+            )
+            or policy.required_evidence != ["E17", "E27"]
+            or policy.required_presentations != ["C10:E17", "C10:E27"]
+            or policy.required_npc_stage != 3
+            or policy.required_topics
+            or policy.required_disclosed_cards
+            or policy.required_ending is not None
+            or set(evidence_ids).intersection(PROTECTED_EVIDENCE_IDS)
+        ):
+            raise PermissionError("Invalid multi-presentation NPC contract")
+        return
+
+    if mode == "ALWAYS_INITIAL":
+        if (
+            contract.get("source_condition") != "항상"
+            or contract.get("approved_always") is not True
+            or row["공개조건"] != "항상"
+            or policy.required_evidence
+            or policy.required_presentations
+            or policy.required_topics
+            or policy.required_disclosed_cards
+            or policy.required_ending is not None
+            or policy.required_npc_stage not in (None, 1)
+        ):
+            raise PermissionError("Invalid always-visible NPC contract")
+        return
+
+    raise PermissionError("Unknown NPC release mode")
 
 
 def digest_json(value):
@@ -245,6 +322,20 @@ def activate_published_npc_cards(
                 raise PermissionError(
                     "Invalid presentation NPC policy"
                 )
+
+        elif mode in {
+            "AFTER_PRESENTATION_SECTION_A",
+            "AFTER_PRESENTATION_MULTI_STAGE",
+            "ALWAYS_INITIAL",
+        }:
+            _validate_explicit_npc_contract(
+                mode=mode,
+                contract=contract,
+                manifest=manifest,
+                row=row,
+                policy=policy,
+                npc_id=npc_id,
+            )
 
         else:
             raise PermissionError("Unknown NPC release mode")

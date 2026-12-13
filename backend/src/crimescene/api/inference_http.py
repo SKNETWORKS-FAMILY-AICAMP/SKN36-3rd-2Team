@@ -125,6 +125,11 @@ class InferenceResponse(BaseModel):
     created: bool
     inferenceIds: list[str]
     revision: int
+    # 공개 상태 표현. 내부 추론/플래그 식별자는 기존처럼 반환하지 않는다.
+    status: str = "no_new"
+    meaning: str | None = None
+    chapterReady: bool | None = None
+    chapterBlockers: list[str] = Field(default_factory=list)
 
 
 class ObjectiveItem(BaseModel):
@@ -137,6 +142,56 @@ class ObjectiveItem(BaseModel):
 
 class ObjectiveResponse(BaseModel):
     items: list[ObjectiveItem]
+
+
+def derive_public_inference_state(
+    *,
+    accepted: bool,
+    created: bool,
+    state: GameState,
+    ready_chapters: set[str] | frozenset[str],
+    blockers: list[str],
+) -> tuple[str, str, bool]:
+    """Return a public result state without exposing private rule IDs.
+
+    ``accepted`` (the submitted pair is an approved relation) and ``created``
+    (a new server flag was committed) remain independent.  Chapter readiness
+    is evaluated from the committed state, so a newly accepted relation may
+    still correctly report a required follow-up step.
+    """
+
+    acquired = {
+        evidence_id
+        for evidence_id, evidence in state.evidence.items()
+        if evidence.stage in {"found", "resolved"}
+    }
+    follow_up_required = (
+        "C06" in state.unlocked_characters
+        and "E28" in acquired
+        and (
+            "E28" not in state.presented.get("C06", [])
+            or "K-C06-02" not in state.disclosed_cards
+        )
+    )
+    chapter_ready = "CH04" in ready_chapters
+
+    if accepted and created:
+        status = (
+            "chapter_ready" if chapter_ready
+            else "follow_up_required" if follow_up_required
+            else "accepted"
+        )
+        meaning = "선택한 자료의 승인된 관계가 수사 기록에 추가되었습니다."
+    elif accepted:
+        status = "already_known"
+        meaning = "이 자료 관계는 이미 수사 기록에 반영되어 있습니다."
+    else:
+        status = "needs_more_investigation" if blockers else "no_new"
+        meaning = (
+            "아직 새로 확인되는 관계가 없습니다. 공개된 장소와 인물을 더 조사하세요."
+        )
+
+    return status, meaning, chapter_ready
 
 
 def seomiran_objective_guidance(state: GameState) -> str:
@@ -562,11 +617,50 @@ def create_inference_router(
                 409, "Game state changed"
             ) from None
 
+        from crimescene.scenario.chapter_progress import (
+            advanceable_chapters,
+            chapter_blockers,
+        )
+
+        dialogue_enabled = getattr(
+            request.app.state, "dialogue_driven_enabled", False
+        )
+        interview_approved = getattr(
+            request.app.state, "dialogue_interview_gate", False
+        )
+        unlock_rules = getattr(
+            request.app.state, "chapter_unlock_rules", None
+        )
+        ready_chapters = set(advanceable_chapters(
+            committed,
+            rules=unlock_rules,
+            dialogue_enabled=dialogue_enabled,
+            interview_approved=interview_approved,
+        ))
+        blockers = chapter_blockers(
+            committed,
+            rules=unlock_rules,
+            dialogue_enabled=dialogue_enabled,
+            interview_approved=interview_approved,
+        ).get("CH04", [])
+
+        status, meaning, chapter_ready = derive_public_inference_state(
+            accepted=result.accepted,
+            created=result.created,
+            state=committed,
+            ready_chapters=ready_chapters,
+            blockers=list(blockers),
+        )
+
         return InferenceResponse(
             accepted=result.accepted,
             created=result.created,
             inferenceIds=list(result.inference_ids),
             revision=committed.revision,
+            status=status,
+            meaning=meaning,
+            chapterReady=chapter_ready,
+            chapterBlockers=list(blockers),
         )
 
     return router

@@ -28,6 +28,7 @@ export interface DetectiveNavigationTarget {
   locationId?: string | null
   characterId?: string | null
   actionLabel?: string | null
+  toolId?: 'evidence' | null
 }
 
 const QUICK_QUESTIONS = [
@@ -361,7 +362,17 @@ export default function DetectiveOllamaChat({
         <div className={styles.notice} role="status">
           <strong>규칙 기반 조사 안내</strong>
           <p>{ruleGuidance.answer}</p>
-          {onNavigate && (ruleGuidance.nextLocationId || ruleGuidance.nextCharacterId) && (
+          {ruleGuidance.targetChapter === 'CH04' && (
+            <p>
+              {ruleGuidance.chapterReady
+                ? 'CH04 최종 추리로 이동할 준비가 되었습니다.'
+                : `CH04 준비 상태: ${(ruleGuidance.chapterBlockers ?? []).join(' ') || '남은 필수 조사를 확인하세요.'}`}
+            </p>
+          )}
+          {ruleGuidance.revisitChapter && (
+            <p>다음 필수 조사는 {ruleGuidance.revisitChapter} 재방문에서 이어집니다. 챕터 이동 메뉴를 이용하세요.</p>
+          )}
+          {onNavigate && (ruleGuidance.nextLocationId || ruleGuidance.nextCharacterId || ruleGuidance.nextToolId) && (
             <button
               type="button"
               className="btn btn--sm"
@@ -369,10 +380,13 @@ export default function DetectiveOllamaChat({
                 locationId: ruleGuidance.nextLocationId,
                 characterId: ruleGuidance.nextCharacterId,
                 actionLabel: ruleGuidance.nextActionLabel,
+                toolId: ruleGuidance.nextToolId,
               })}
             >
               {ruleGuidance.nextCharacterId
                 ? `${ruleGuidance.nextActionLabel ?? '관련 면담'}으로 이동`
+                : ruleGuidance.nextToolId === 'evidence'
+                  ? '증거 비교 화면 열기'
                 : `${ruleGuidance.nextActionLabel ?? '다음 조사 장소'} 보기`}
             </button>
           )}

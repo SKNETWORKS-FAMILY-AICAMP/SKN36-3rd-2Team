@@ -276,6 +276,16 @@ LOCATION_LAYOUT = (
     ("counsel", (), ()),
 )
 
+# NPC 면담 중에만 표시되는 자료 확인 action은 현장 조사 layout과
+# 분리한다. 선행 조건과 실제 지급은 ACTION_CANDIDATES/
+# prepare_investigation_action이 계속 단일 기준으로 판정한다.
+NPC_ACTION_LAYOUT = (
+    ("C05", "inspect-e15-a"),
+    ("C09", "inspect-e16-a"),
+    ("C04", "inspect-e22-a"),
+    ("C06", "inspect-e28-a"),
+)
+
 
 class LocationActionResponse(BaseModel):
     actionId: str
@@ -300,6 +310,24 @@ class InvestigationLocationsResponse(BaseModel):
     currentChapter: str
     revision: int
     locations: list[LocationItemResponse]
+
+
+class NPCActionAvailability(BaseModel):
+    actionId: str
+    npcId: str
+    available: bool
+    acquired: bool
+    needsDialogue: bool
+    selectedNpcMatches: bool
+    chapterMatches: bool
+    reason: str | None = None
+
+
+class NPCActionAvailabilityResponse(BaseModel):
+    currentChapter: str
+    revision: int
+    selectedNpc: str | None = None
+    actions: list[NPCActionAvailability]
 
 
 class InvestigationRequest(BaseModel):
@@ -760,6 +788,150 @@ def create_investigation_router(
             currentChapter=state.current_chapter,
             revision=state.revision,
             locations=locations,
+        )
+
+    @router.get(
+        "/api/games/{session_id}/npc-actions",
+        response_model=NPCActionAvailabilityResponse,
+    )
+    def list_npc_action_availability(
+        session_id: str,
+        request: Request,
+        response: Response,
+        case001_owner: str | None = Cookie(default=None),
+    ) -> NPCActionAvailabilityResponse:
+        """Return public, read-only availability for NPC-only actions.
+
+        NPC interview actions deliberately do not enter LOCATION_LAYOUT.
+        This endpoint exposes only the small public state needed by the
+        interview CTA; all requirements remain in the canonical action
+        validator above.
+        """
+
+        state = load_owned_request(
+            session_id,
+            request,
+            case001_owner,
+        )
+
+        selection = repository.load_selection(session_id)
+        selected_npc = None
+        if (
+            selection is not None
+            and selection[1] == state.revision
+            and selection[0] in state.unlocked_characters
+        ):
+            selected_npc = selection[0]
+
+        accessible = (
+            state.content_version == "case001_1120"
+            and state.phase == GamePhase.INVESTIGATION
+            and state.outcome in (None, "ONGOING")
+            and state.current_chapter != "CH00"
+            and state.current_chapter in state.unlocked_chapters
+        )
+
+        from crimescene.scenario.dialogue_driven_policy import (
+            COUNSELING_INTERVIEW_DETAIL,
+            DENIAL_DETAIL,
+        )
+
+        public_reasons = {
+            "Chapter unavailable":
+                "관련 챕터에서 조사할 수 있습니다.",
+            "Requirements not satisfied":
+                "관련 선행 조사 자료를 먼저 확보하세요.",
+            "Investigation requirements not satisfied":
+                "관련 조사 또는 추론을 먼저 완료하세요.",
+            "Required NPC not selected":
+                "관련 인물을 먼저 선택하세요.",
+            "Invalid NPC selection":
+                "수사 진행 상태를 다시 확인하세요.",
+            "Action not found":
+                "현재 공개된 조사 대상이 아닙니다.",
+            DENIAL_DETAIL: DENIAL_DETAIL,
+            COUNSELING_INTERVIEW_DETAIL: COUNSELING_INTERVIEW_DETAIL,
+        }
+
+        acquired_ids = {
+            evidence_id
+            for evidence_id, item in state.evidence.items()
+            if item.stage in {"found", "resolved"}
+        }
+        actions: list[NPCActionAvailability] = []
+
+        for npc_id, action_id in NPC_ACTION_LAYOUT:
+            action = ACTION_CANDIDATES[action_id]
+            acquired = action.evidence_id in acquired_ids
+            selected_matches = selected_npc == npc_id
+            chapter_matches = (
+                state.current_chapter == action.chapter
+                and action.chapter in state.unlocked_chapters
+            )
+            available = False
+            needs_dialogue = False
+            reason: str | None = None
+
+            if acquired:
+                reason = "이미 확보한 자료입니다."
+            elif not accessible:
+                reason = "현재 조사할 수 없는 상태입니다."
+            elif not chapter_matches:
+                reason = "관련 챕터에서 조사할 수 있습니다."
+            elif not selected_matches:
+                reason = "관련 인물을 먼저 선택하세요."
+            else:
+                try:
+                    prepare_investigation_action(
+                        state,
+                        session_id,
+                        action_id,
+                        request,
+                    )
+                    available = True
+                except HTTPException as exc:
+                    if exc.status_code not in (403, 404, 409):
+                        raise
+                    detail = str(exc.detail)
+                    needs_dialogue = detail in {
+                        DENIAL_DETAIL,
+                        COUNSELING_INTERVIEW_DETAIL,
+                    }
+                    reason = public_reasons.get(
+                        detail,
+                        "관련 수사 목표와 조사 조건을 확인하세요.",
+                    )
+
+            actions.append(
+                NPCActionAvailability(
+                    actionId=action_id,
+                    npcId=npc_id,
+                    available=available,
+                    acquired=acquired,
+                    needsDialogue=needs_dialogue,
+                    selectedNpcMatches=selected_matches,
+                    chapterMatches=chapter_matches,
+                    reason=reason,
+                )
+            )
+
+        # This read-only endpoint must never return a mixed snapshot when a
+        # selection or state revision changes during policy evaluation.
+        latest = load_owned_request(
+            session_id,
+            request,
+            case001_owner,
+        )
+        latest_selection = repository.load_selection(session_id)
+        if latest != state or latest_selection != selection:
+            raise HTTPException(409, "Game state changed")
+
+        response.headers["Cache-Control"] = "private, no-store"
+        return NPCActionAvailabilityResponse(
+            currentChapter=state.current_chapter,
+            revision=state.revision,
+            selectedNpc=selected_npc,
+            actions=actions,
         )
 
     @router.post(

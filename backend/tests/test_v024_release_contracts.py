@@ -12,6 +12,16 @@ from crimescene.api.expanded_acquisition_runtime import (
     load_published_acquisition_policies,
     resolve_legacy_publication_ids,
 )
+from crimescene.api.expanded_npc_release import (
+    _validate_explicit_npc_contract,
+)
+from crimescene.api.expanded_release_runtime import LEGACY_DOCUMENT_IDS
+from crimescene.api.v024_release_candidate import (
+    _merge_existing_safe,
+    _merge_response_safe,
+    _resolve_source_hash,
+)
+from crimescene.scenario.schemas.access_policy import AccessPolicy
 
 
 RULES = {
@@ -86,6 +96,10 @@ def test_e07_is_not_part_of_base_legacy_contract():
         build_legacy_acquisition_candidate("E07", item("E07"))
 
 
+def test_e07_uses_legacy_document_integrity_contract():
+    assert "E07" in LEGACY_DOCUMENT_IDS
+
+
 def test_e07_requires_explicit_manifest_opt_in(tmp_path):
     blocked, catalog_path = release(tmp_path, approve_e07=False)
     with pytest.raises(PermissionError, match="explicit release approval"):
@@ -114,4 +128,71 @@ def test_legacy_candidate_rejects_cross_npc_presentation():
             "E07",
             malformed,
             publication_ids={*LEGACY_PUBLICATION_IDS, "E07"},
+        )
+
+
+def test_multi_stage_contract_matches_reviewed_source_condition():
+    policy = AccessPolicy(
+        required_evidence=["E17", "E27"],
+        required_presentations=["C10:E17", "C10:E27"],
+        required_flags=[],
+        required_ending=None,
+        required_topics=[],
+        required_disclosed_cards=[],
+        required_character="C10",
+        required_npc_stage=3,
+    )
+    contract = {
+        "presentation_evidence_ids": ["E17", "E27"],
+        "required_npc_stage": 3,
+        "requires_multiple_presentation": True,
+    }
+    manifest = {"approved_evidence": {"E17": {}, "E27": {}}}
+
+    _validate_explicit_npc_contract(
+        mode="AFTER_PRESENTATION_MULTI_STAGE",
+        contract=contract,
+        manifest=manifest,
+        row={"공개조건": "P:E17+E27 (3단계)"},
+        policy=policy,
+        npc_id="C10",
+    )
+
+    with pytest.raises(PermissionError):
+        _validate_explicit_npc_contract(
+            mode="AFTER_PRESENTATION_MULTI_STAGE",
+            contract=contract,
+            manifest=manifest,
+            row={"공개조건": "P:E17+E27"},
+            policy=policy,
+            npc_id="C10",
+        )
+
+
+def test_candidate_merges_reject_existing_contract_overwrite_and_duplicate():
+    with pytest.raises(PermissionError):
+        _merge_existing_safe({"E01": {"score": 2}}, {"E01": {"score": 3}}, "approved_evidence")
+    with pytest.raises(ValueError):
+        _merge_existing_safe({"E01": {"score": 2}}, {"E01": {"score": 2}}, "approved_evidence")
+    with pytest.raises(ValueError):
+        _merge_response_safe(
+            [{"card_id": "C10", "intent": "RELATIONSHIP"}],
+            [{"card_id": "C10", "intent": "RELATIONSHIP"}],
+        )
+
+
+def test_source_hash_rejects_parent_symlink(tmp_path):
+    root = tmp_path / "source"
+    root.mkdir()
+    target = tmp_path / "outside"
+    target.mkdir()
+    (target / "card.txt").write_text("private", encoding="utf-8")
+    try:
+        (root / "linked").symlink_to(target, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlink creation is unavailable on this Windows runner")
+    with pytest.raises(ValueError, match="Symlink source parent"):
+        _resolve_source_hash(
+            {"source_file": "linked/card.txt"},
+            root,
         )

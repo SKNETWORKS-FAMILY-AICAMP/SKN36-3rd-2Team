@@ -39,6 +39,9 @@ VERSION = "case001_1120"
 DRAFT_FLAG = "INTERNAL_DRAFT_NOT_PUBLISHED"
 BASE_URL = "http://127.0.0.1:18004"
 PROTECTED_IDS = frozenset({"E26", "E30"})
+LEGACY_DOCUMENT_IDS = frozenset(
+    {"E01", "E02", "E03", "E04", "E05", "E06", "E07", "E08", "E09", "E10"}
+)
 
 
 def load_release_manifest(token, release_version):
@@ -171,17 +174,7 @@ def load_expanded_release_resources(
             eid = ids[0]
             contract = approved[eid]
 
-            if eid in {
-                "E01",
-                "E02",
-                "E03",
-                "E04",
-                "E05",
-                "E06",
-                "E08",
-                "E09",
-                "E10",
-            } and (
+            if eid in LEGACY_DOCUMENT_IDS and (
                 document.doc_id != contract.get("legacy_document_id")
                 or document.content_hash != contract.get("legacy_content_hash")
             ):

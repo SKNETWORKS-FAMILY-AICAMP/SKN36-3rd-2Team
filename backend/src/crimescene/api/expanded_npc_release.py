@@ -54,7 +54,9 @@ def _validate_explicit_npc_contract(
             or evidence_ids != ["E17", "E27"]
             or contract.get("required_npc_stage") != 3
             or contract.get("requires_multiple_presentation") is not True
-            or row["공개조건"] != "P:E17+E27"
+            # The parenthesized stage marker is part of the reviewed source
+            # condition; stage 3 remains validated independently below.
+            or row["공개조건"] != "P:E17+E27 (3단계)"
             or not {"E17", "E27"}.issubset(
                 manifest.get("approved_evidence", {})
             )

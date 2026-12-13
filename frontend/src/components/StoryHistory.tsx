@@ -16,6 +16,8 @@ interface Props {
   revision?: number
   /** 여는 버튼 안 내용(수사 도구 칸처럼 좁은 곳에서 아이콘·짧은 이름). 없으면 「사건 기록 보관함」 */
   label?: ReactNode
+  /** 엔딩 이후에는 기록만 열람하고 pending 이벤트를 확인 처리하지 않는다. */
+  readOnly?: boolean
 }
 
 // STEP 64: 보관함 항목. unread = 서버가 준 미확인(pending) 기록
@@ -56,6 +58,7 @@ export default function StoryHistory({
   sessionId,
   revision,
   label,
+  readOnly = false,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
 
@@ -166,6 +169,7 @@ export default function StoryHistory({
     <>
       <button
         type="button"
+        className="btn"
         onClick={() => {
           setSnapshot(null)
           setSelectedKey(null)
@@ -264,13 +268,16 @@ export default function StoryHistory({
                 {selected.text}
               </div>
 
-              {selected.unread && (
+              {selected.unread && !readOnly && (
                 <p className={styles.hint}>
                   <button type="button" className={styles.secondary} disabled={acking} onClick={() => void ackSelected(selected.eventKey)}>
                     {acking ? '확인 중…' : '읽었어요 · 확인 처리'}
                   </button>
                   {ackError && <span role="alert"> {ackError}</span>}
                 </p>
+              )}
+              {selected.unread && readOnly && (
+                <p className={styles.hint}>종료된 수사 기록은 읽기 전용으로 열람합니다.</p>
               )}
             </>
           ) : items.length === 0 ? (

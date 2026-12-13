@@ -247,6 +247,19 @@
   outline-offset: 4px;
 }
 
+/* 전환 장면의 일반 대화 칸. 시네마틱 모드는 아래에서 전체폭 규칙으로
+   재정의하지만, 기록 카드 모드의 기존 대화 스타일은 그대로 유지한다. */
+.lineBox {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 92px;
+  padding: 14px 18px;
+  border: 1px solid rgba(191, 157, 93, .45);
+  border-radius: 8px;
+  background: rgba(11, 10, 9, .85);
+}
+
 @media (max-width: 520px) {
   .actions > button {
     flex: 1 1 100%;
@@ -409,42 +422,55 @@
 .noticeInline > span { color: var(--brass-400); white-space: nowrap; }
 .noticeInline button { white-space: nowrap; }
 
-/* 챕터 전환 시네마틱: 이미지 중심, 넓은 창 (색은 기존 세피아·녹색 변수 그대로) */
-.cinematic {
+/* 챕터 전환 시네마틱: 명시적인 column 레이아웃으로 제목은 상단, 본문과
+   진행 조작은 동일한 중앙 컨테이너의 하단에 배치한다. */
+.dialog.cinematic {
+  inset: 0;
+  display: flex;
+  flex-direction: column;
   width: 100vw;
   max-width: none;
   height: 100dvh;
   max-height: none;
-  padding: clamp(16px, 3vw, 32px);
-  background: linear-gradient(180deg, #0b0b0c, #070708 75%);
+  margin: 0;
+  padding: clamp(18px, 4vw, 48px) 16px 0;
   overflow: hidden;
+  background: #0b0b0c;
 }
+
 .dialog.cinematic .header,
 .dialog.cinematic .kicker,
 .dialog.cinematic .rule,
 .dialog.cinematic .imageCaption {
   display: none;
 }
+
 .dialog.cinematic .title {
   position: relative;
-  z-index: 2;
-  margin: 0 auto 12px;
+  z-index: 3;
+  flex: 0 0 auto;
+  width: min(100%, 1040px);
+  margin: 0 auto;
   text-align: left;
   text-shadow: 0 2px 14px #000;
 }
+
 .dialog.cinematic > .storyFigure {
   position: absolute;
   inset: 0;
   z-index: 0;
   width: 100%;
+  height: 100%;
   margin: 0;
   pointer-events: none;
 }
+
 .dialog.cinematic .storyFigure .imageButton {
   width: 100%;
   height: 100%;
   pointer-events: none;
 }
+
 .dialog.cinematic .storyImage {
   width: 100%;
   height: 100%;
@@ -452,132 +478,121 @@
   aspect-ratio: auto;
   object-fit: cover;
   border: 0;
-  opacity: .58;
-  filter: brightness(.72) saturate(.82);
+  opacity: .72;
+  filter: brightness(.9) saturate(.88);
 }
+
 .dialog.cinematic .imageLoading,
 .dialog.cinematic .imageError {
   position: absolute;
   inset: 50% auto auto 50%;
+  z-index: 4;
   transform: translate(-50%, -50%);
   width: min(90%, 420px);
   pointer-events: auto;
 }
+
 .dialog.cinematic .lineBox,
 .dialog.cinematic .storyText {
   position: relative;
   z-index: 2;
+  box-sizing: border-box;
   width: min(100%, 1040px);
-  margin-left: auto;
-  margin-right: auto;
+  max-height: 42dvh;
+  margin: auto auto 0;
+  overflow-y: auto;
   border-color: transparent;
-  background: linear-gradient(180deg, transparent, rgba(5, 5, 6, .9) 28%, rgba(5, 5, 6, .96));
+  border-radius: 0;
+  background: linear-gradient(180deg, transparent 0%, rgba(5, 5, 6, .68) 25%, rgba(5, 5, 6, .95) 100%);
   box-shadow: none;
 }
+
+.dialog.cinematic .lineBox {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 120px;
+  padding: clamp(70px, 10vh, 120px) 0 18px;
+}
+
+.dialog.cinematic .storyText {
+  padding: clamp(70px, 10vh, 120px) 0 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-serif);
+  font-size: clamp(16px, 1.6vw, 20px);
+  line-height: 1.8;
+  color: var(--paper-100);
+}
+
 .dialog.cinematic .actions,
 .dialog.cinematic .hint,
 .dialog.cinematic .pageNumber,
 .dialog.cinematic .error {
   position: relative;
-  z-index: 2;
-}
-.cinematic .kicker { margin: 18px 0 8px; }
-.cinematic .title { text-align: center; }
-.cinematic .rule { margin: 16px auto; }
-.cinematic .storyFigure { margin: 0 0 18px; }
-@media (max-width: 640px) {
-  .cinematic { width: 100vw; padding: 14px; }
-}
-
-/* 전환 장면 대사 칸: 화자 초상화 + 대사 한 줄, 내레이션은 기울임꼴·세피아 */
-.lineBox {
-  display: flex; align-items: center; gap: 16px;
-  min-height: 92px; padding: 14px 18px;
-  border: 1px solid rgba(191, 157, 93, .45); border-radius: 8px;
-  background: rgba(11, 10, 9, .85);
-}
-.speaker {
-  flex: 0 0 auto; box-sizing: border-box; width: 64px; height: 64px; border-radius: 50%;
-  object-fit: cover; object-position: center top;
-  border: 1px solid var(--brass-500); background: var(--ink-900);
-}
-.partner { display: inline-flex; align-items: center; justify-content: center; color: var(--brass-400); }
-.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.lineText { margin: 0; font-family: var(--font-serif); font-size: clamp(16px, 1.6vw, 20px); line-height: 1.8; color: var(--paper-100); }
-.narration .lineText { font-style: italic; color: #d9c29a; }
-@media (max-width: 640px) { .speaker { width: 48px; height: 48px; } }
-
-/* 전환 장면을 한 화면에: 여백·이미지 높이를 줄이고 확대 안내 문구 숨김, 내레이션은 박스 없이 */
-.cinematic { max-height: 96dvh; padding: clamp(12px, 2vw, 22px) clamp(14px, 2.4vw, 28px); }
-.cinematic .header { padding-bottom: 8px; }
-.cinematic .kicker { margin: 10px 0 4px; }
-.cinematic .title { font-size: clamp(20px, 3vw, 26px); line-height: 1.35; }
-.cinematic .rule { margin: 10px auto; }
-.cinematic .storyFigure { margin: 0 0 10px; }
-.cinematic .storyImage { max-height: 42dvh; }
-.cinematic .imageCaption { display: none; }
-.cinematic .lineBox { min-height: 72px; padding: 10px 16px; }
-.cinematic .lineBox.narration { border-color: transparent; background: transparent; padding-left: 4px; }
-.cinematic .actions { margin-top: 12px; }
-
-/* Keep the full-screen cinematic contract after the legacy compact rules above. */
-.dialog.cinematic {
-  inset: 0;
-  width: 100vw;
-  max-width: none;
-  height: 100dvh;
-  max-height: none;
-  margin: 0;
-  padding: clamp(16px, 3vw, 32px);
-  overflow: hidden;
-}
-.dialog.cinematic .header,
-.dialog.cinematic .kicker,
-.dialog.cinematic .rule,
-.dialog.cinematic .imageCaption { display: none; }
-.dialog.cinematic .title {
-  position: relative;
-  z-index: 2;
+  z-index: 3;
   width: min(100%, 1040px);
-  margin: 0 auto 12px;
-  text-align: left;
+  margin-left: auto;
+  margin-right: auto;
 }
-.dialog.cinematic > .storyFigure {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  pointer-events: none;
+
+.dialog.cinematic .actions {
+  flex: 0 0 auto;
+  margin-top: 0;
+  padding: 14px 0 24px;
+  background: rgba(5, 5, 6, .95);
 }
-.dialog.cinematic .storyFigure .imageButton {
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.dialog.cinematic .storyImage {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  aspect-ratio: auto;
-  object-fit: cover;
-  border: 0;
-  opacity: .58;
-  filter: brightness(.72) saturate(.82);
-}
-.dialog.cinematic .lineBox,
-.dialog.cinematic .storyText {
-  position: relative;
-  z-index: 2;
-  width: min(100%, 1040px);
-  margin: auto auto 0;
-  border-color: transparent;
-  border-radius: 0;
-  background: linear-gradient(180deg, transparent, rgba(5, 5, 6, .9) 28%, rgba(5, 5, 6, .96));
-  box-shadow: none;
-}
-.dialog.cinematic .actions,
+
 .dialog.cinematic .hint,
 .dialog.cinematic .pageNumber,
-.dialog.cinematic .error { position: relative; z-index: 2; }
+.dialog.cinematic .error { display: none; }
+
+.speaker {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center top;
+  border: 1px solid var(--brass-500);
+  background: var(--ink-900);
+}
+
+.partner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--brass-400);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.lineText {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(16px, 1.6vw, 20px);
+  line-height: 1.8;
+  color: var(--paper-100);
+}
+
+.narration .lineText {
+  font-style: italic;
+  color: #d9c29a;
+}
+
+@media (max-width: 640px) {
+  .dialog.cinematic { padding: 16px 14px 0; }
+  .dialog.cinematic .lineBox { min-height: 92px; padding-top: 64px; }
+  .dialog.cinematic .storyText { padding-top: 64px; }
+  .dialog.cinematic .actions { flex-wrap: wrap; gap: 8px; padding-bottom: 16px; }
+  .dialog.cinematic .actions > button { flex: 1 1 auto; }
+  .speaker { width: 48px; height: 48px; }
+}

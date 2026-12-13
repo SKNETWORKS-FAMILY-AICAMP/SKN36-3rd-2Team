@@ -130,10 +130,10 @@ div[role=button].box { cursor: pointer; }
 .page .dim {
   background: linear-gradient(
     180deg,
-    rgba(5, 6, 8, .14) 0%,
+    rgba(5, 6, 8, .08) 0%,
     transparent 42%,
-    rgba(5, 6, 8, .28) 75%,
-    rgba(5, 6, 8, .68) 100%
+    rgba(5, 6, 8, .2) 75%,
+    rgba(5, 6, 8, .54) 100%
   );
 }
 
@@ -199,7 +199,7 @@ div[role=button].box { cursor: pointer; }
 
 .page > header {
   justify-content: space-between;
-  background: rgba(10, 9, 8, .72);
+  background: rgba(10, 9, 8, .5);
 }
 
 /* 작은 화면에서도 우측 설정 버튼 정렬 유지 */

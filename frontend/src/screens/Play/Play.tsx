@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   FolderOpen,
   UsersRound,
@@ -22,7 +22,7 @@ import { api } from '../../api/client'
 import { ApiHttpError, request } from '../../api/httpApi'
 import { investigate } from '../../api/investigationApi'
 import { getLocations, type LocationAccessResponse } from '../../api/locationApi'
-import { getObjectives, objectiveTitle, objectiveDescription, objectiveStatusLabel, type ObjectiveItem } from '../../api/objectiveApi'
+import { getObjectives, type ObjectiveItem } from '../../api/objectiveApi'
 import { useGameStore } from '../../store/gameStore'
 import { useNoteStore } from '../../store/noteStore'
 import { backgroundUrl, fieldPlaces, fieldSubviews, floorMaps, zoomUrl, type Hotspot, type MapRoom, type FieldScene } from '../../data/fieldScenes'
@@ -36,7 +36,7 @@ import { onPlayOpen } from '../embed'
 import ChapterAdvance from '../../components/ChapterAdvance'
 import styles from './Play.module.css'
 
-// 목표 창 챕터 이름(타임라인·다음 챕터와 같은 이름). 모르는 값이면 코드 그대로
+// 동료 형사 패널에 표시할 챕터 이름. 모르는 값이면 코드 그대로
 const CHAPTER_NAME: Record<string, string> = {
   CH00: '프롤로그', CH01: '초기 수사', CH02: '2016년 기록 조사',
   CH03: '2026년 사건 밤 조사', CH04: '최종 추리',
@@ -177,11 +177,9 @@ function readPlayLocation(sessionId: string): Partial<SavedPlayLocation> | null 
   }
 }
 
-// 목표 창에서 바로 펼쳐 보여 줄 진행 중 목표 수
-const GOAL_SHOWN = 3
-
 export default function Play() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const session = useGameStore((s) => s.session)
   const ensureSession = useGameStore((s) => s.ensureSession)
   const starting = useGameStore((s) => s.starting)
@@ -205,12 +203,12 @@ export default function Play() {
   const [dockTool, setDockTool] = useState<DockTool | null>(null)
   const [evidenceFocusId, setEvidenceFocusId] = useState<string | null>(null)
   const [expandedTool, setExpandedTool] = useState(false)
-  const [goalOpen, setGoalOpen] = useState(false)
   const [splitRatio, setSplitRatio] = useState(55)
   const workspaceRef = useRef<HTMLDivElement>(null)
   const hintAnchorRef = useRef<HTMLDivElement>(null)
   const dockOpen = dockTool !== null
   const bothPanels = dockOpen && notePanelOpen
+  const requestedTool = searchParams.get('tool')
 
   const toggleTool = (kind: DockTool) => {
     // 넓게 보기가 되는 도구(증거·인물) 사이를 오갈 때는 넓게 보기 유지. 닫거나 다른 도구로 가면 작게
@@ -497,20 +495,6 @@ export default function Play() {
   )
 
   // 목표 창: 진행 중/완료를 나눠 진행 중은 몇 개만 바로 보여 준다
-  const goalActive = objectiveItems.filter((item) => objectiveStatusLabel(item.status) !== '완료')
-  const goalDone = objectiveItems.filter((item) => objectiveStatusLabel(item.status) === '완료')
-  const renderGoal = (item: ObjectiveItem) => <li key={item.objectiveId} className={styles.objectiveItem}>
-                <div className={styles.objectiveHead}>
-                  <strong>{objectiveTitle(item)}</strong>
-                  <span className={objectiveStatusLabel(item.status) === '완료' ? styles.objectiveDone : styles.objectiveActive}>{objectiveStatusLabel(item.status)}</span>
-                </div>
-                <p>{objectiveDescription(item)}</p>
-              </li>
-
-  const activeGoal = objectiveItems.find(
-    (item) => objectiveStatusLabel(item.status) === '진행 중',
-  )
-
   // #269: 실제 게임에서는 서버의 장소 및 조사 권한만 사용합니다.
   const preview = import.meta.env.DEV
   const previewOnly = preview && !sessionId
@@ -693,11 +677,6 @@ export default function Play() {
     if (hasPresentedEvidence(id)) return '증거 제시 기록 있음'
     return hasInterviewHistory(id) ? '면담 기록 있음' : '아직 확인하지 않음'
   }
-  const nextNpc = interviewNpcs.find((npc) => {
-    const state = chatLoadState[npc.id] ?? (chatLoaded[npc.id] ? 'loaded' : 'idle')
-    return state === 'loaded' && !hasInterviewHistory(npc.id)
-  })
-
   // Issue #243: 서버 세션이 준비된 이후에만 화면 위치를 복원합니다.
   const locationEnabled = Boolean(sessionId && phase === 'INVESTIGATION' && !starting && !final)
   const locationReady = locationEnabled && locationSessionId === sessionId
@@ -778,97 +757,6 @@ export default function Play() {
     sc0203Result?.sessionId === sessionId
       ? sc0203Result : null
 
-  // 현재 서버가 허용하는 실제 화면의 조사 동작만 안내합니다.
-  // 목표와 조사 동작의 연결 관계를 추측하거나 해금 조건을 복제하지 않습니다.
-  const availableFieldRoutes: { placeId: string; subviewId: string | null; path: string }[] = []
-  for (const parent of fieldPlaces) {
-    if (!canEnterPlace(parent.id)) continue
-    for (const point of parent.hotspots) {
-      if (point.zoom) {
-        const action = point.actions?.find((item) => hasAvailableAction(parent.id, null, item.id))
-        if (action) {
-          availableFieldRoutes.push({
-            placeId: parent.id, subviewId: null,
-            path: [parent.name, point.label, action.label].join(' → '),
-          })
-        }
-      }
-      if (!point.subview || !canEnterSubview(parent.id, point.subview)) continue
-      const space = fieldSubviews[point.subview]
-      if (!space) continue
-      for (const child of space.hotspots) {
-        if (!child.zoom) continue
-        const action = child.actions?.find((item) => hasAvailableAction(parent.id, point.subview ?? null, item.id))
-        if (action) {
-          availableFieldRoutes.push({
-            placeId: parent.id, subviewId: point.subview,
-            path: [parent.name, point.label, child.label, action.label].join(' → '),
-          })
-        }
-      }
-    }
-  }
-
-  const nextFieldRoute =
-    (inInterview ? undefined : availableFieldRoutes.find(
-      (route) => route.placeId === place.id && route.subviewId === activeSubviewId,
-    ) ?? availableFieldRoutes.find((route) => route.placeId === place.id)) ??
-    availableFieldRoutes[0]
-  const selectedNpcName = interviewNpcs.find((npc) => npc.id === selectedNpc)?.name
-  const nextRecommendedText = nextFieldRoute
-    ? `현장 조사: ${nextFieldRoute.path}`
-    : nextNpc
-      ? `${nextNpc.name} 면담 기록을 확인해 보세요.`
-      : canInterview
-        ? '면담실에서 관련 인물의 후속 질문과 증거 제시를 확인하세요.'
-        : '목표와 힌트를 다시 확인해 남은 진행 조건을 살펴보세요.'
-
-  const allObjectivesCompleted =
-    objectiveItems.length > 0 &&
-    objectiveItems.every(
-      (item) => objectiveStatusLabel(item.status) === '완료',
-    )
-
-  const goalStatusText =
-    !sessionId
-      ? '게임을 시작하면 수사 목표를 확인할 수 있습니다.'
-      : !currentObjectives
-        ? '현재 챕터의 수사 목표를 확인하는 중입니다.'
-        : currentObjectives.error
-          ? '수사 목표를 불러오지 못했습니다. 목표 다시 확인을 이용해 주세요.'
-          : activeGoal
-            ? `${objectiveTitle(activeGoal)} · ${objectiveDescription(activeGoal)}`
-            : allObjectivesCompleted
-              ? '현재 표시된 수사 목표를 모두 완료했습니다.'
-              : objectiveItems.length === 0
-                ? '현재 챕터에 표시할 수사 목표가 없습니다.'
-                : '현재 진행 가능한 목표를 확인해 주세요.'
-
-  const nextActionText =
-    !sessionId
-      ? '게임을 시작한 후 현장 조사와 면담을 진행할 수 있습니다.'
-      : fieldBusy
-        ? '조사 또는 상태 갱신이 끝날 때까지 기다려 주세요.'
-        : accessError
-          ? '상태 다시 확인을 이용해 조사 가능 여부를 확인하세요.'
-          : !currentAccess
-            ? '장소 및 조사 가능 여부를 확인하는 중입니다.'
-            : session?.canAccuse
-              ? '최종 추리 또는 남은 수사 목표를 확인하세요.'
-              : allObjectivesCompleted
-                ? `현재 공개된 목표는 모두 완료했습니다. ${nextRecommendedText}`
-                : inInterview && canCompleteSc0203 && !visibleSc0203Result?.dialogue.length
-                  ? '학적 변경 경위 면담 버튼으로 공식 면담 기록을 확인할 수 있습니다.'
-                  : inInterview && selectedNpcName
-                    ? `${selectedNpcName}에게 질문하거나 확보한 증거를 제시하세요.${nextFieldRoute ? ` 현장 조사 가능: ${nextFieldRoute.path}` : ''}`
-                    : inInterview
-                      ? '면담할 인물을 선택하세요.'
-                      : nextFieldRoute
-                        ? `현재 조사 가능: ${nextFieldRoute.path}`
-                        : canInterview
-                          ? '현재 화면에서 추가로 확보할 수 있는 현장 자료가 없습니다. 면담실에서 진술을 확인하거나 목표·힌트를 참고하세요.'
-                          : '현재 조사 가능한 지점이 없습니다. 목표·힌트에서 다음 진행 조건을 확인하세요.'
-
   // 복원 대상은 현재 세션의 유효한 장소, 세부 장소, 면담 인물로 제한합니다.
   useLayoutEffect(() => {
     if (!locationEnabled || !sessionId) {
@@ -935,9 +823,8 @@ export default function Play() {
 
     // 기존 팝업 식별자는 우측 탭으로 복원합니다.
     const restoredTool = isDockTool(saved?.tool) ? saved.tool : safeModal && isDockTool(safeModal.kind) ? safeModal.kind : null
-    setDockTool(restoredTool)
+    setDockTool(isDockTool(requestedTool) ? requestedTool : restoredTool)
     setExpandedTool(false)
-    setGoalOpen(false)
     setModal(isDockTool(safeModal?.kind) ? null : safeModal)
     setPanel(saved?.notesOpen === true)
     setHelpOpen(saved?.helpOpen === true && !safeModal)
@@ -947,7 +834,7 @@ export default function Play() {
 
     setTutorialStep(seen ? null : tutorialKind === 'interview' ? 'npc' : 'inspect')
     setLocationSessionId(sessionId)
-  }, [locationEnabled, sessionId, locationSessionId, availablePlaces, canInterview, interviewNpcs, setPanel, currentAccess])
+  }, [locationEnabled, sessionId, locationSessionId, availablePlaces, canInterview, interviewNpcs, setPanel, currentAccess, requestedTool])
 
   // 복원이 완료되기 전에 기본 위치로 저장 정보를 덮어쓰지 않습니다.
   useLayoutEffect(() => {
@@ -1040,6 +927,23 @@ export default function Play() {
     if (target.toolId === 'evidence') {
       setExpandedTool(false)
       setDockTool('evidence')
+      return
+    }
+
+    if (target.toolId === 'relations' || target.toolId === 'statements' || target.toolId === 'timeline') {
+      setExpandedTool(false)
+      setDockTool(target.toolId)
+      return
+    }
+
+    if (target.toolId === 'inference' || target.toolId === 'puzzle') {
+      setExpandedTool(false)
+      setDockTool('evidence')
+      return
+    }
+
+    if (target.toolId === 'reconstruction') {
+      navigate('/accuse')
       return
     }
 
@@ -1422,7 +1326,6 @@ export default function Play() {
         <div><small>CASE 001 · SERIN ARCHIVE</small><h1>마지막 기록: 졸업하지 못한 밤</h1></div>
         <span>{session?.currentChapter ?? ''}</span>
         <div className={styles.actions}>
-          <button type="button" data-tutorial="field-goal" aria-expanded={goalOpen} aria-controls={goalOpen ? 'play-goals' : undefined} onClick={() => setGoalOpen((old) => !old)}>목표</button>
           <div className={styles.hintAnchor} ref={hintAnchorRef}>
             <button type="button" data-tutorial="interview-hint" aria-expanded={modal?.kind === 'hint'} aria-controls={modal?.kind === 'hint' ? 'play-hint' : undefined} onClick={() => setModal((old) => old?.kind === 'hint' ? null : { kind: 'hint' })}>힌트</button>
             {modal?.kind === 'hint' && <section id="play-hint" className={styles.hintPopover} aria-label="힌트">
@@ -1448,6 +1351,9 @@ export default function Play() {
               <DetectivePartner
                 key={sessionId}
                 sessionId={sessionId}
+                objectives={objectiveItems}
+                chapter={chapter}
+                chapterLabel={chapterName(chapter)}
                 onNavigate={navigateToDetectiveGuide}
               />
             )
@@ -1555,38 +1461,6 @@ export default function Play() {
             <button type="button" disabled={starting} onClick={() => { setRestoreError(''); setRestoreRetry((n) => n + 1) }}>다시 시도</button>
             <button type="button" onClick={() => navigate('/')}>메인으로 돌아가기</button>
           </div>}
-          {goalOpen && <section id="play-goals" className={`${styles.notice} ${styles.goalNotice}`} aria-label="현재 목표">
-            <strong>현재 목표{chapter ? ` · ${chapterName(chapter)}` : ''}</strong>
-
-          {!sessionId ? <p>게임을 시작하면 현재 수사 목표를 확인할 수 있습니다.</p>
-            : !currentObjectives ? <p role="status">목표를 불러오는 중입니다.</p>
-            : currentObjectives.error ? <p role="alert">{goalStatusText}</p>
-            : objectiveItems.length === 0 ? <p>{goalStatusText}</p>
-            : <>
-              {/* 진행 중 목표는 앞의 3개만 펼치고, 나머지와 완료한 목표는 접어 둔다(면담 화면이 가려지지 않게) */}
-              {goalActive.length > 0
-                ? <ul className={styles.objectiveList}>{goalActive.slice(0, GOAL_SHOWN).map(renderGoal)}</ul>
-                : <p>{goalStatusText}</p>}
-              {goalActive.length > GOAL_SHOWN && <details className={styles.goalDetail}><summary>진행 중인 목표 {goalActive.length - GOAL_SHOWN}개 더 보기</summary>
-                <ul className={styles.objectiveList}>{goalActive.slice(GOAL_SHOWN).map(renderGoal)}</ul>
-              </details>}
-              {goalDone.length > 0 && <details className={styles.goalDetail}><summary>완료한 목표 {goalDone.length}개</summary>
-                <ul className={styles.objectiveList}>{goalDone.map(renderGoal)}</ul>
-              </details>}
-            </>}
-          {sessionId && !session.canAccuse && allObjectivesCompleted && (
-            <section className={styles.progressGuide} aria-label="다음 진행 추천">
-              <strong>다음 진행 추천</strong>
-              <p>{nextRecommendedText}</p>
-              <div className={styles.progressGuideActions}>
-                {nextFieldRoute && <button type="button" disabled={fieldBusy} onClick={() => selectPlace(nextFieldRoute.placeId)}>현장 조사로 이동</button>}
-                {nextNpc && <button type="button" disabled={fieldBusy || !canInterview} onClick={() => selectNpc(nextNpc.id)}>{nextNpc.name} 면담 열기</button>}
-              </div>
-            </section>
-          )}
-          {sessionId && <button type="button" disabled={fieldBusy} onClick={() => setObjectiveRetry((n) => n + 1)}>목표 다시 확인</button>}
-           <details className={styles.goalDetail}><summary>다음 행동 · 수사관의 혼잣말</summary><p>{nextActionText}</p></details>
-          </section>}
           {inInterview ? <>
             <div className={styles.titlebar}>
               <h2>면담실 <small>2층</small></h2>
@@ -1648,6 +1522,9 @@ export default function Play() {
                       key={sessionId}
                       sessionId={sessionId}
                       inline
+                      objectives={objectiveItems}
+                      chapter={chapter}
+                      chapterLabel={chapterName(chapter)}
                       onClose={() => setDetectiveSession(null)}
                       onNavigate={navigateToDetectiveGuide}
                     />

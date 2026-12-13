@@ -101,6 +101,9 @@
 .item { position: relative; }
 /* 증거 비교 */
 .compareBar { display: flex; align-items: center; gap: 12px; width: 100%; }
+.recordNav { display: flex; flex-wrap: wrap; gap: 5px; width: 100%; }
+.recordNav a { padding: 5px 8px; color: var(--paper-300); background: rgba(198,164,115,.08); border: 1px solid var(--ink-600); border-radius: 5px; font-size: 11px; text-decoration: none; }
+.recordNav a:hover, .recordNav a:focus-visible, .recordNav a[aria-current="page"] { color: var(--paper-100); border-color: var(--brass-500); background: rgba(198,164,115,.16); }
 .compareHint { font-size: 13px; color: var(--paper-300); }
 .pickNo { position: absolute; top: 6px; left: 6px; width: 22px; height: 22px; display: grid; place-items: center; font: 700 12px/1 var(--font-mono); font-style: normal; color: var(--ink-950); background: var(--brass-400); border-radius: 50%; }
 .compare { width: 100%; align-self: flex-start; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }

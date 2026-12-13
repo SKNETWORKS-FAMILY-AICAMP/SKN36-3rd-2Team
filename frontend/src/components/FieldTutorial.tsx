@@ -26,7 +26,7 @@ const INTERVIEW_STEPS = [
   { id: 'present', selector: 'interview-present', title: '증거 제시', text: '증거 제시 버튼을 눌러 확보한 증거를 선택하세요. 선택 가능한 증거와 제시 조건은 현재 면담 화면의 안내를 확인하세요.' },
   { id: 'picked', selector: 'interview-picked', title: '선택한 증거 확인', text: '입력창 위에 붙은 증거를 확인하세요. 질문을 함께 작성하거나 그대로 제시할 수 있습니다.' },
   { id: 'notes', selector: 'interview-statements', title: '진술 · 노트', text: '오른쪽 진술 탭에서 저장한 질문과 답변을 확인하세요. 진술 대조로 2개를 비교할 수 있습니다. 노트 탭에서는 나만의 추리를 작성하며, 진술과 노트를 함께 열 수도 있습니다.' },
-  { id: 'hint', selector: 'interview-hint', title: '목표 · 힌트', text: '상단 목표에서 현재 목표와 다음 행동을 확인하세요. 수사 진행이 어렵다면 힌트 탭을 열고 힌트 확인 버튼을 누르세요.' },
+  { id: 'hint', selector: 'interview-hint', title: '동료 형사 · 힌트', text: '상단 동료 형사 패널에서 현재 목표와 다음 행동을 확인하세요. 수사 진행이 어렵다면 힌트 탭을 열고 힌트 확인 버튼을 누르세요.' },
 ] as const
 
 type InterviewStep = (typeof INTERVIEW_STEPS)[number]['id']

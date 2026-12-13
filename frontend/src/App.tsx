@@ -9,6 +9,7 @@ import Story from './screens/Story/Story'
 import Play from './screens/Play/Play'
 import Accuse from './screens/Accuse/Accuse'
 import Final from './screens/Final/Final'
+import Archive from './screens/Archive/Archive'
 import { useEffect } from 'react'
 import { preloadPublicImages } from './data/preloadPublicImages'
 import { useNoteStore } from './store/noteStore'
@@ -70,6 +71,7 @@ function AnimatedRoutes() {
         <Route path="/notes" element={<OpenNotes />} />
         <Route path="/accuse" element={<Accuse />} />
         <Route path="/final" element={<Final />} />
+        <Route path="/archive" element={<Archive />} />
         <Route path="*" element={<Placeholder title="찾을 수 없는 화면" />} />
         </Routes>
       </motion.div>

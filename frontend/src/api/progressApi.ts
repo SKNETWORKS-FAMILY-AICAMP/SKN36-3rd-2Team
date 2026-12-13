@@ -23,6 +23,10 @@ export interface InferenceResult {
   accepted: boolean
   created: boolean
   revision: number
+  status?: 'accepted' | 'already_known' | 'no_new' | 'needs_more_investigation' | 'chapter_ready' | 'follow_up_required'
+  meaning?: string | null
+  chapterReady?: boolean | null
+  chapterBlockers?: string[]
 }
 
 /** 추론 제출(증거 2~3개). 오답도 200 + accepted:false */

@@ -1032,6 +1032,12 @@ export default function Play() {
       return
     }
 
+    if (target.toolId === 'evidence') {
+      setExpandedTool(false)
+      setDockTool('evidence')
+      return
+    }
+
     if (target.locationId) {
       selectPlace(target.locationId)
     }

@@ -927,6 +927,11 @@ export interface DetectiveGuidance {
   nextLocationId?: string | null
   nextCharacterId?: string | null
   nextActionLabel?: string | null
+  nextToolId?: 'evidence' | null
+  targetChapter?: string | null
+  chapterReady?: boolean | null
+  chapterBlockers?: string[]
+  revisitChapter?: string | null
 }
 
 /** Ollama가 꺼져 있어도 현재 세션의 공개 상태만으로 다음 행동을 안내한다. */

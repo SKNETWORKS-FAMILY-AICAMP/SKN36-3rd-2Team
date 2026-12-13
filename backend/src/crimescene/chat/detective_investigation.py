@@ -140,6 +140,9 @@ def build_investigation_guide(
     dialogue_mode=False,
     npc_names=None,
     objective_labels=None,
+    chapter_rules=None,
+    advanceable_chapters=(),
+    chapter_blockers=None,
 ):
     """Build a safe, release-bound next-action projection.
 
@@ -172,6 +175,24 @@ def build_investigation_guide(
         and getattr(action, "chapter", None) == state.current_chapter
     }
 
+    # The current objective remains chapter-scoped, but a blocked CH04 gate
+    # must still point a player back to an already-unlocked branch.  Keep this
+    # second view read-only and limited to approved actions in revisitable
+    # chapters; it is only a navigation projection, never a new gate.
+    from crimescene.scenario.chapter_progress import can_revisit_investigation_chapter
+
+    revisitable_chapters = {state.current_chapter}
+    revisitable_chapters.update(
+        chapter for chapter in state.unlocked_chapters
+        if can_revisit_investigation_chapter(state, chapter)
+    )
+    cross_actions = {
+        action_id: action
+        for action_id, action in candidates.items()
+        if action_id in approved
+        and getattr(action, "chapter", None) in revisitable_chapters
+    }
+
     rules = tuple(
         rule for rule in objective_rules
         if getattr(rule, "chapter", None) == state.current_chapter
@@ -201,23 +222,24 @@ def build_investigation_guide(
 
     visited = set()
 
-    def find_action_for_evidence(evidence_id, trail=()):
+    def find_action_for_evidence(evidence_id, trail=(), pool=None):
+        pool = actions if pool is None else pool
         options = [
             (action_id, action)
-            for action_id, action in actions.items()
+            for action_id, action in pool.items()
             if getattr(action, "evidence_id", None) == evidence_id
             and action_id not in trail
         ]
         options.sort(key=lambda item: item[0])
 
         for action_id, action in options:
-            step = resolve_action(action_id, action, (*trail, action_id))
+            step = resolve_action(action_id, action, (*trail, action_id), pool)
             if step is not None:
                 return step
 
         return None
 
-    def resolve_action(action_id, action, trail=()):
+    def resolve_action(action_id, action, trail=(), pool=None):
         if action_id in visited:
             return None
 
@@ -231,6 +253,7 @@ def build_investigation_guide(
             prerequisite = find_action_for_evidence(
                 evidence_id,
                 trail,
+                pool,
             )
             if prerequisite is not None:
                 return prerequisite
@@ -241,6 +264,7 @@ def build_investigation_guide(
                 prerequisite = find_action_for_evidence(
                     evidence_id,
                     trail,
+                    pool,
                 )
                 if prerequisite is not None:
                     return prerequisite
@@ -309,6 +333,7 @@ def build_investigation_guide(
                     | set(getattr(action, "any_evidence", ()))
                 )
             ),
+            "chapter": getattr(action, "chapter", None),
         }
 
     step = None
@@ -336,6 +361,80 @@ def build_investigation_guide(
             and required_flags.issubset(flags)
         ):
             comparisons.append(tuple(sorted(evidence_ids)))
+
+    # Approved comparisons from a revisitable branch are actionable too.  A
+    # player can submit them without changing chapters; do not include an
+    # uncollected or already-completed rule.
+    cross_comparisons = []
+    for rule in inference_rules:
+        rule_chapter = getattr(rule, "chapter", None)
+        if rule_chapter == state.current_chapter or rule_chapter not in revisitable_chapters:
+            continue
+        inference_id = getattr(rule, "inference_id", None)
+        if inference_id in flags:
+            continue
+        evidence_ids = set(getattr(rule, "evidence_ids", ()))
+        required_flags = set(getattr(rule, "required_flags", ()))
+        if evidence_ids and evidence_ids.issubset(acquired) and required_flags.issubset(flags):
+            cross_comparisons.append(tuple(sorted(evidence_ids)))
+
+    target_rule = (chapter_rules or {}).get("CH04") if hasattr(chapter_rules, "get") else None
+    readiness = None
+    if (
+        target_rule is not None
+        or "CH04" in set(advanceable_chapters)
+        or "CH04" in set(state.unlocked_chapters)
+        or bool((chapter_blockers or {}).get("CH04"))
+    ):
+        readiness = {
+            "targetChapter": "CH04",
+            "ready": "CH04" in set(advanceable_chapters) or "CH04" in set(state.unlocked_chapters),
+            "blockers": list((chapter_blockers or {}).get("CH04", ())),
+            "revisitChapter": None,
+            "mandatory": True,
+        }
+    if target_rule is not None and readiness is not None and not readiness["ready"]:
+        missing_evidence = set(getattr(target_rule, "required_evidence", ())) - acquired
+        readiness["missingEvidenceCount"] = len(missing_evidence)
+        missing_flags = set(getattr(target_rule, "required_flags", ())) - flags
+        if missing_evidence:
+            cross_step = None
+            for evidence_id in sorted(missing_evidence):
+                cross_step = find_action_for_evidence(evidence_id, pool=cross_actions)
+                if cross_step is not None:
+                    break
+            if cross_step is not None:
+                readiness["revisitChapter"] = cross_step.get("chapter")
+                readiness["nextAction"] = cross_step
+        elif missing_flags:
+            for comparison in cross_comparisons:
+                readiness["nextAction"] = {
+                    "kind": "COMPARISON",
+                    "actionLabel": "승인된 증거 비교",
+                    "location": "증거 비교 화면",
+                    "locationId": None,
+                    "characterId": None,
+                    "characterName": None,
+                    "sourceEvidenceIds": list(comparison),
+                    "chapter": state.current_chapter,
+                    "toolId": "evidence",
+                }
+                break
+        if readiness.get("nextAction") is None and readiness["blockers"]:
+            readiness["nextAction"] = {
+                "kind": "BLOCKED",
+                "actionLabel": "필수 후속 조사",
+                "location": "현재 공개된 조사 장소",
+                "locationId": None,
+                "characterId": None,
+                "characterName": None,
+                "sourceEvidenceIds": [],
+                "chapter": state.current_chapter,
+            }
+    if readiness is not None:
+        readiness.setdefault("missingEvidenceCount", 0)
+    if readiness is not None and readiness.get("nextAction") and readiness["nextAction"].get("chapter") != state.current_chapter:
+        readiness["revisitChapter"] = readiness["nextAction"].get("chapter")
 
     e28_acquired = "E28" in acquired
     followup_interview = (
@@ -370,6 +469,8 @@ def build_investigation_guide(
                 for item in (step or {}).get("sourceEvidenceIds", [])
             )
         ),
+        "chapterReadiness": readiness,
+        "comparisonsAcrossChapters": cross_comparisons,
     }
 
 
@@ -956,6 +1057,36 @@ def render_investigation_guide(context):
             "확보한 알리바이 자료를 제시해 후속 진술을 확인하세요."
         )
 
+    readiness = guide.get("chapterReadiness")
+    if isinstance(readiness, dict) and readiness.get("targetChapter") == "CH04":
+        if readiness.get("ready"):
+            parts.append("최종 추리 단계로 이동할 준비가 되었습니다. 다음 챕터에서 진행하세요.")
+        else:
+            blockers = [str(item) for item in readiness.get("blockers", ()) if item]
+            if blockers:
+                parts.append("CH04 준비 상태: " + " ".join(dict.fromkeys(blockers)))
+            next_action = readiness.get("nextAction")
+            revisit = readiness.get("revisitChapter")
+            if isinstance(next_action, dict):
+                if revisit and revisit != context.get("chapter"):
+                    parts.append(
+                        f"다음 필수 조사는 {revisit} 재방문에서 이어집니다. "
+                        "챕터 이동 메뉴에서 해당 기록 조사를 선택하세요."
+                    )
+                elif next_action.get("kind") == "COMPARISON":
+                    ids_for_compare = next_action.get("sourceEvidenceIds", ())
+                    if ids_for_compare:
+                        parts.append(
+                            "다음 필수 단계는 확보한 자료의 승인된 비교입니다: "
+                            + " + ".join(ids_for_compare) + "."
+                        )
+                elif next_action.get("actionLabel"):
+                    parts.append(
+                        "다음 필수 행동: "
+                        + str(next_action["actionLabel"])
+                        + "."
+                    )
+
     rendered = reply(parts, ids)
     if isinstance(step, dict):
         rendered["nextLocationId"] = step.get("locationId")
@@ -965,6 +1096,22 @@ def render_investigation_guide(context):
         rendered["nextLocationId"] = None
         rendered["nextCharacterId"] = None
         rendered["nextActionLabel"] = None
+
+    if isinstance(readiness, dict):
+        rendered["targetChapter"] = readiness.get("targetChapter")
+        rendered["chapterReady"] = bool(readiness.get("ready"))
+        rendered["chapterBlockers"] = list(readiness.get("blockers", ()))
+        rendered["revisitChapter"] = readiness.get("revisitChapter")
+        next_action = readiness.get("nextAction")
+        if isinstance(next_action, dict) and not rendered.get("nextLocationId"):
+            rendered["nextLocationId"] = next_action.get("locationId")
+            rendered["nextCharacterId"] = next_action.get("characterId")
+            rendered["nextActionLabel"] = next_action.get("actionLabel")
+            rendered["nextToolId"] = next_action.get("toolId")
+        elif isinstance(next_action, dict):
+            rendered["nextToolId"] = next_action.get("toolId")
+    else:
+        rendered["nextToolId"] = None
 
     return rendered
 

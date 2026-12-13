@@ -348,6 +348,12 @@ class DetectiveGuidanceResponse(BaseModel):
     nextLocationId: str | None = None
     nextCharacterId: str | None = None
     nextActionLabel: str | None = None
+    nextToolId: str | None = None
+    # 공개 진행 상태만 반환한다. 내부 증거·플래그·스토리 ID는 포함하지 않는다.
+    targetChapter: str | None = None
+    chapterReady: bool | None = None
+    chapterBlockers: list[str] = Field(default_factory=list)
+    revisitChapter: str | None = None
 
 
 # ============================================================
@@ -3765,12 +3771,12 @@ def create_app(
             internal_partner=True,
         )
 
+        from crimescene.api.inference_http import objective_display_text
+        from crimescene.api.investigation_http import ACTION_CANDIDATES
         from crimescene.chat.detective_investigation import (
             build_investigation_guide,
             rule_based_guidance,
         )
-        from crimescene.api.inference_http import objective_display_text
-        from crimescene.api.investigation_http import ACTION_CANDIDATES
 
         resources = getattr(request.app.state, "dialogue_resources", None)
         personas = getattr(resources, "personas", {})
@@ -3819,6 +3825,19 @@ def create_app(
             ),
             npc_names=npc_names,
             objective_labels=objective_labels,
+            chapter_rules=getattr(request.app.state, "chapter_unlock_rules", None),
+            advanceable_chapters=advanceable_chapters(
+                before,
+                rules=getattr(request.app.state, "chapter_unlock_rules", None),
+                dialogue_enabled=getattr(request.app.state, "dialogue_driven_enabled", False),
+                interview_approved=getattr(request.app.state, "dialogue_interview_gate", False),
+            ),
+            chapter_blockers=chapter_blockers(
+                before,
+                rules=getattr(request.app.state, "chapter_unlock_rules", None),
+                dialogue_enabled=getattr(request.app.state, "dialogue_driven_enabled", False),
+                interview_approved=getattr(request.app.state, "dialogue_interview_gate", False),
+            ),
         )
 
         result = rule_based_guidance(context, body.question)
@@ -3839,6 +3858,11 @@ def create_app(
             nextLocationId=result.get("nextLocationId"),
             nextCharacterId=result.get("nextCharacterId"),
             nextActionLabel=result.get("nextActionLabel"),
+            nextToolId=result.get("nextToolId"),
+            targetChapter=result.get("targetChapter"),
+            chapterReady=result.get("chapterReady"),
+            chapterBlockers=list(result.get("chapterBlockers") or ()),
+            revisitChapter=result.get("revisitChapter"),
         )
 
 

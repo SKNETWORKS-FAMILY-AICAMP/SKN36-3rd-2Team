@@ -156,6 +156,7 @@ def test_valid_inference_persists(runtime):
     assert response.status_code == 200
     assert response.json()["accepted"] is True
     assert response.json()["created"] is True
+    assert response.json()["status"] == "accepted"
 
     after = repository.load_state(sid)
 
@@ -174,6 +175,7 @@ def test_duplicate_inference_is_idempotent(runtime):
 
     assert response.status_code == 200
     assert response.json()["created"] is False
+    assert response.json()["status"] == "already_known"
     assert repository.load_state(sid) == before
 
 
@@ -186,6 +188,7 @@ def test_wrong_evidence_pair(runtime):
 
     assert response.status_code == 200
     assert response.json()["accepted"] is False
+    assert response.json()["status"] == "no_new"
     assert repository.load_state(sid) == before
 
 

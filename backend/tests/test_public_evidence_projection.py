@@ -136,6 +136,7 @@ def test_relationship_and_timeline_http_use_only_approved_public_records(runtime
         assert graph.headers["Cache-Control"] == "private, no-store"
         assert len(graph.json()["edges"]) == 1
         assert graph.json()["edges"][0]["relation"] == "E01 · 신고 전 상의 예정"
+        assert graph.json()["edges"][0]["evidenceIds"] == ["E01"]
         point, = [item for item in timeline.json()["items"] if item["timeKind"] == "PLANNED"]
         assert point["recordedAt"] == "2026-10-17T20:10:00"
         assert point["occurredAt"] is None

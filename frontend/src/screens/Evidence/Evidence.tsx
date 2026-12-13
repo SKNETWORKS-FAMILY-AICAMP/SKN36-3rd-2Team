@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FileText, Lock } from 'lucide-react'
 import TopNav from '../../components/TopNav'
 import Toasts from '../../components/Toasts'
@@ -33,8 +33,9 @@ const ROUTE_FILTERS: { key: RouteFilter; label: string }[] = [
 const LOCKED_EVIDENCE_LABEL = '잠김 · 목표 또는 면담의 후속 행동 필요'
 
 // onClose: 통합 화면 팝업을 닫는 함수(「이 증거로 질문」 뒤에 부른다)
-export default function Evidence({ embedded = false, onNpcSelect, onClose }: EmbedProps & { onClose?: () => void } = {}) {
+export default function Evidence({ embedded = false, onNpcSelect, initialEvidenceId, onClose }: EmbedProps & { onClose?: () => void } = {}) {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const session = useGameStore((s) => s.session)
   const ensure = useGameStore((s) => s.ensureSession)
   const cache = useGameStore((s) => s.evidence)
@@ -82,6 +83,14 @@ export default function Evidence({ embedded = false, onNpcSelect, onClose }: Emb
   const found = session?.foundEvidence ?? []
   const slots = evidenceSlots(session?.evidenceTotal)
   const foundKey = found.join(',')
+  const requestedEvidenceId = initialEvidenceId ?? searchParams.get('evidenceId')
+  useEffect(() => {
+    if (!requestedEvidenceId || !found.includes(requestedEvidenceId)) return
+    markSeen(requestedEvidenceId)
+    setSelected(requestedEvidenceId)
+    setDocIdx(0)
+  }, [requestedEvidenceId, foundKey])
+
   useEffect(() => {
     found.forEach((id) => void loadEvidence(id))
     // eslint-disable-next-line react-hooks/exhaustive-deps

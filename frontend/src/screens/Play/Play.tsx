@@ -203,6 +203,7 @@ export default function Play() {
 
   const [modal, setModal] = useState<Modal | null>(null)
   const [dockTool, setDockTool] = useState<DockTool | null>(null)
+  const [evidenceFocusId, setEvidenceFocusId] = useState<string | null>(null)
   const [expandedTool, setExpandedTool] = useState(false)
   const [goalOpen, setGoalOpen] = useState(false)
   const [splitRatio, setSplitRatio] = useState(55)
@@ -218,6 +219,10 @@ export default function Play() {
     setDockTool((old) => old === kind ? null : kind)
   }
   const closeTool = () => { setExpandedTool(false); setDockTool(null) }
+  const openEvidence = (evidenceId?: string) => {
+    setEvidenceFocusId(evidenceId ?? null)
+    setDockTool('evidence')
+  }
   const resizeSplit = (next: number) => {
     const height = workspaceRef.current?.clientHeight ?? 0
     const available = height - 8
@@ -1754,8 +1759,8 @@ export default function Play() {
               </div>
             </div>
             <div className={`${styles.embeddedPanel} ${styles.dockBody} ${dockTool === 'evidence' || dockTool === 'relations' ? styles.wideContent : ''}`} data-tutorial={dockTool === 'statements' ? 'interview-statements-panel' : undefined}>
-              {dockTool === 'evidence' && <Evidence embedded onNpcSelect={selectNpc} onClose={() => { closeTool(); if (canInterview) selectPlace('interview') }} />}
-              {dockTool === 'relations' && <Relations embedded onNpcSelect={selectNpc} />}
+              {dockTool === 'evidence' && <Evidence embedded initialEvidenceId={evidenceFocusId} onNpcSelect={selectNpc} onClose={() => { closeTool(); if (canInterview) selectPlace('interview') }} />}
+              {dockTool === 'relations' && <Relations embedded onNpcSelect={selectNpc} onEvidenceSelect={openEvidence} />}
               {dockTool === 'statements' && <Notebook compact mode="statements" />}
               {dockTool === 'timeline' && <Timeline embedded />}
             </div>

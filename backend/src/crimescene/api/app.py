@@ -433,6 +433,8 @@ class RelationshipEdgeResponse(BaseModel):
     sourceId: str
     targetId: str
     relation: str
+    # 공개된 관계를 뒷받침하는, 현재 확보한 증거만 연결한다.
+    evidenceIds: list[str] = Field(default_factory=list)
 
 
 class RelationshipResponse(BaseModel):
@@ -3012,6 +3014,10 @@ def create_app(
         ]
 
         edges: dict[str, RelationshipEdgeResponse] = {}
+        trusted_by_id = {
+            edge.edge_id: edge
+            for edge in (getattr(resources, "trusted_edges", ()) or ())
+        }
 
         try:
             for character_id in sorted(visible_ids & set(EXPECTED_CHARACTER_IDS)):
@@ -3036,6 +3042,16 @@ def create_app(
                         sourceId=relation.source_id,
                         targetId=relation.target_id,
                         relation=relation.relation,
+                        evidenceIds=sorted({
+                            evidence_id
+                            for evidence_id in (
+                                getattr(trusted_by_id.get(relation.edge_id), "required_evidence", ())
+                                or ()
+                            )
+                            if state.evidence.get(evidence_id) is not None
+                            and state.evidence[evidence_id].stage in {"found", "resolved"}
+                            and evidence_id not in {"E26", "E30"}
+                        }),
                     )
 
         except (Neo4jError, ServiceUnavailable, SessionExpired):

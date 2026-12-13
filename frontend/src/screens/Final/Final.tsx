@@ -357,6 +357,7 @@ export default function Final() {
   const [imageRetry, setImageRetry] = useState(0)
   const [failedImages, setFailedImages] = useState<string[]>([])
   const [failedCardUrl, setFailedCardUrl] = useState<string | null>(null)
+  const [sceneImageStatus, setSceneImageStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
 
   useEffect(() => {
     void ensure().catch((error: unknown) => {
@@ -387,9 +388,15 @@ export default function Final() {
     : ''
   // The filled DEEP album remains in the existing result gallery.
   // A non-spoiler, already-public background covers missing scene art.
+  const sceneFallbackUrl = `${import.meta.env.BASE_URL}assets/backgrounds/bg_corridor.webp`
   const sceneUrl = !protectedMedia || !final ? ''
     : protectedSceneUrl && !failedImages.includes(protectedSceneUrl) ? protectedSceneUrl
-    : `${import.meta.env.BASE_URL}assets/backgrounds/bg_corridor.webp`
+    : sceneFallbackUrl
+  const protectedSceneUnavailable = Boolean(protectedSceneUrl && failedImages.includes(protectedSceneUrl))
+
+  useEffect(() => {
+    setSceneImageStatus(sceneUrl ? 'loading' : 'idle')
+  }, [sceneUrl])
 
   // 같은 세션은 엔딩 진행 위치를 복원합니다.
   useEffect(() => {
@@ -556,8 +563,16 @@ export default function Final() {
       <div className={`${styles.page} ${styles.cinematicPage}`}>
         <div className={styles.cinematicBackdrop} aria-hidden="true" />
         {sceneUrl && !failedImages.includes(sceneUrl) && (
-          <img key={sceneUrl} className={styles.cinematicImage} src={sceneUrl} alt="" onError={() => setFailedImages((old) => [...old, sceneUrl])} />
+          <img key={sceneUrl} className={styles.cinematicImage} src={sceneUrl} alt="" onLoad={() => setSceneImageStatus('ready')} onError={() => { setSceneImageStatus('error'); setFailedImages((old) => [...old, sceneUrl]) }} />
         )}
+        {sceneImageStatus === 'loading' && <p className={styles.cinematicMediaNotice} role="status">엔딩 장면을 불러오는 중입니다.</p>}
+        {protectedSceneUnavailable && <p className={styles.cinematicMediaNotice} role="status">
+          승인된 엔딩 장면을 불러오지 못해 공개 배경으로 표시합니다.
+          <button type="button" className="btn" onClick={() => {
+            setFailedImages((old) => old.filter((url) => url !== protectedSceneUrl))
+            setSceneImageStatus('loading')
+          }}>이미지 다시 시도</button>
+        </p>}
 
         <GameSettingsButton className={styles.cinematicSettings} />
         <main className={styles.cinematicMain}>

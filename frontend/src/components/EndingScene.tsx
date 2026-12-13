@@ -8,10 +8,15 @@ import styles from './EndingScene.module.css'
 import type { SceneLine } from '../data/endingScenes'
 export type { SceneLine }
 
+const PUBLIC_SCENE_FALLBACK = `${import.meta.env.BASE_URL}assets/backgrounds/bg_corridor.webp`
+
 /** 엔딩 대화 장면: 클릭·Enter·Space로 한 줄씩 넘긴다. 대사 내용은 서버가 준 것만 표시한다. */
 export default function EndingScene({ lines, onDone }: { lines: SceneLine[]; onDone: () => void; fallbackId?: string }) {
   const [i, setI] = useState(0)
   const [failedImage, setFailedImage] = useState<string | null>(null)
+  const [fallbackFailed, setFallbackFailed] = useState(false)
+  const [imageLoading, setImageLoading] = useState(true)
+  const [imageAttempt, setImageAttempt] = useState(0)
   const line = lines[i]
   const npc = NPC_PUBLIC.find((n) => n.id === line?.speaker)
   const label = npc ? npc.name : line && line.speaker !== 'narration' ? line.speaker : null
@@ -26,7 +31,13 @@ export default function EndingScene({ lines, onDone }: { lines: SceneLine[]; onD
       : null
 
   const bg = imageUrl && failedImage !== imageUrl ? imageUrl : null
+  const displayImage = bg ?? (!fallbackFailed ? PUBLIC_SCENE_FALLBACK : null)
+  const usingFallback = !bg && !fallbackFailed
   const cardVisible = Boolean(line?.card && bg)
+
+  useEffect(() => {
+    setImageLoading(Boolean(displayImage))
+  }, [displayImage])
 
   const showInvestigator =
     line?.speaker === '\uc218\uc0ac\uad00' && !bg && !line.evidenceSrc
@@ -49,12 +60,16 @@ export default function EndingScene({ lines, onDone }: { lines: SceneLine[]; onD
 
   if (!line) return null
   return (
-    <div className={`${styles.root} ${cardVisible ? styles.cardMode : ''}`} onClick={next} role="dialog" aria-label="엔딩 대화">
+    <div className={`${styles.root} ${cardVisible ? styles.cardMode : ''}`} onClick={next} role="dialog" aria-label="엔딩 대화" aria-busy={imageLoading}>
       <h1 className="sr-only">엔딩</h1>
       <div className={styles.stage}>
         <AnimatePresence mode="wait">
-          {bg && (
-            <motion.img key={bg} className={styles.scene} src={bg} onError={() => setFailedImage(bg)} alt={line.card ? line.text : ''} draggable={false} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7 }} />
+          {displayImage && (
+            <motion.img key={`${displayImage}:${imageAttempt}`} className={styles.scene} src={displayImage} onLoad={() => setImageLoading(false)} onError={() => {
+              setImageLoading(false)
+              if (displayImage === PUBLIC_SCENE_FALLBACK) setFallbackFailed(true)
+              else setFailedImage(displayImage)
+            }} alt={line.card && bg ? line.text : ''} draggable={false} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7 }} />
           )}
           {line.evidenceSrc && (
             <motion.img key={line.evidenceSrc} className={styles.evidence} src={line.evidenceSrc} alt="제시한 증거 사진" draggable={false} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }} />
@@ -71,6 +86,11 @@ export default function EndingScene({ lines, onDone }: { lines: SceneLine[]; onD
           )}
         </AnimatePresence>
       </div>
+      {imageLoading && <p className={styles.imageLoading} role="status">엔딩 장면을 불러오는 중입니다.</p>}
+      {usingFallback && !imageLoading && <div className={styles.fallbackNotice} role="status">
+        <span>승인된 장면 이미지를 사용할 수 없어 공개 배경으로 표시합니다.</span>
+        {imageUrl && <button type="button" onClick={(event) => { event.stopPropagation(); setFailedImage(null); setFallbackFailed(false); setImageAttempt((value) => value + 1); setImageLoading(true) }}>이미지 다시 시도</button>}
+      </div>}
       <button type="button" className="scene-skip" onClick={(e) => { e.stopPropagation(); onDone() }}>건너뛰기</button>
       {cardVisible ? (
         <div className={styles.cardBar}>

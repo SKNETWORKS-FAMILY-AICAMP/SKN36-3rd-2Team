@@ -15,6 +15,8 @@ IMAGE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
 
+MAX_ENDING_IMAGE_BYTES = 10 * 1024**2
+
 ENDING_IMAGES = MappingProxyType({
     "NO_EVIDENCE": (),
     "UNSOLVED": ("escaped.png",),
@@ -124,6 +126,9 @@ def resolve_ending_image(
             not resolved.is_relative_to(directory)
             or resolved != candidate
             or not resolved.is_file()
+            or resolved.suffix.casefold() != ".png"
+            or resolved.stat().st_size <= 0
+            or resolved.stat().st_size > MAX_ENDING_IMAGE_BYTES
         ):
             raise image_unavailable()
 
@@ -207,8 +212,9 @@ def resolve_ending_webp(
             not resolved.is_relative_to(directory)
             or resolved != candidate
             or not resolved.is_file()
+            or resolved.suffix.casefold() != ".webp"
             or resolved.stat().st_size <= 0
-            or resolved.stat().st_size > 10 * 1024**2
+            or resolved.stat().st_size > MAX_ENDING_IMAGE_BYTES
         ):
             raise image_unavailable()
 

@@ -5,12 +5,25 @@ import { ENDINGS, loadEndingScene, loadSeenEndings, type EndingKey } from '../da
 import { defaultScene, type SceneLine } from '../data/endingScenes'
 import EndingScene from './EndingScene'
 import styles from './EndingsDialog.module.css'
+import { useGameStore } from '../store/gameStore'
 
 /** 엔딩 기록: 본 엔딩은 이름과 한 줄 요약, 못 본 엔딩은 잠긴 칸으로만 보여준다 */
 export default function EndingsDialog({ current, onClose }: { current?: EndingKey; onClose: () => void }) {
   const seen = loadSeenEndings()
+  const session = useGameStore((s) => s.session)
   const [replay, setReplay] = useState<SceneLine[] | null>(null)
-  const play = (k: EndingKey) => setReplay(loadEndingScene(k) ?? defaultScene(k, '관계자'))
+  const play = (k: EndingKey) => {
+    const saved = loadEndingScene(k) ?? defaultScene(k, '관계자')
+    const protectedSession = session?.phase === 'FINISHED' ? session.sessionId : null
+    // Local ending records are only a replay convenience. They never grant
+    // access to an image belonging to another server session.
+    const safe = saved.map((line) => {
+      if (!line.protectedImage || line.endingSessionId === protectedSession) return line
+      const { protectedImage: _protectedImage, endingSessionId: _endingSessionId, ...publicLine } = line
+      return publicLine
+    })
+    setReplay(safe)
+  }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !replay) onClose() }
     window.addEventListener('keydown', onKey)

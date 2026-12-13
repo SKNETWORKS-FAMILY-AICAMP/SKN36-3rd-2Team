@@ -2,6 +2,8 @@ import csv
 import hashlib
 import json
 
+import pytest
+
 from crimescene.api.runtime_release_drafts import prepare_runtime_drafts
 
 
@@ -84,3 +86,18 @@ def test_runtime_drafts_are_pending_and_do_not_overwrite_inputs(tmp_path):
     assert json.loads(paths["staging"].read_text())["status"] == "PENDING_REVIEW"
     assert json.loads(paths["responsibility"].read_text())["status"] == "PENDING_REVIEW"
     assert json.loads(paths["interlude"].read_text())["approval_ref"] == ""
+    assert json.loads(paths["interlude"].read_text())["status"] == "PENDING_REVIEW"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("candidate_only", False),
+    ("candidate_release_version", "v0.24.0"),
+    ("candidate_manifest_sha256", "f" * 64),
+])
+def test_drafts_reject_candidate_fields(tmp_path, field, value):
+    with pytest.raises(PermissionError, match="Candidate"):
+        prepare_runtime_drafts(manifest={field: value}, release_version="v0.24.0",
+            source_dir=tmp_path, release_root=tmp_path, staging_approval=tmp_path,
+            responsibility_approval=tmp_path, interlude_approval=tmp_path,
+            output_dir=tmp_path / "drafts")
+    assert not (tmp_path / "drafts").exists()

@@ -101,6 +101,9 @@ def configure_published_investigations(
             release_version,
         )
 
+    if not isinstance(manifest, dict) or {"candidate_only", "candidate_release_version", "candidate_manifest_sha256"}.intersection(manifest):
+        raise PermissionError("Candidate or invalid manifest cannot be loaded")
+
     if manifest["content_version"] != "case001_1120":
         raise ValueError("Invalid content version")
 

@@ -11,6 +11,8 @@ import argparse
 import copy
 import hashlib
 import json
+import os
+import shutil
 from pathlib import Path
 
 from crimescene.api.responsibility_inference_runtime import (
@@ -35,18 +37,15 @@ def _read_json(path: Path, *, max_bytes=128 * 1024):
 
 
 def _write_new(path: Path, value):
-    if path.exists() or path.is_symlink():
-        raise FileExistsError(f"Refusing existing draft: {path}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(
-        json.dumps(
-            value,
-            ensure_ascii=False,
-            sort_keys=True,
-            indent=2,
-        ).encode("utf-8")
-        + b"\n"
-    )
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        if os.name == "posix":
+            os.fchmod(stream.fileno(), 0o600)
+        stream.write(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8") + b"\n")
+        stream.flush()
+        os.fsync(stream.fileno())
 
 
 def prepare_runtime_drafts(
@@ -60,6 +59,9 @@ def prepare_runtime_drafts(
     interlude_approval,
     output_dir,
 ):
+    if not isinstance(manifest, dict) or {"candidate_only", "candidate_release_version", "candidate_manifest_sha256"}.intersection(manifest):
+        raise PermissionError("Candidate or invalid manifest cannot be loaded")
+
     if release_version != "v0.24.0":
         raise ValueError("Only v0.24.0 drafts are supported")
     checksum = manifest_checksum(manifest)
@@ -108,6 +110,7 @@ def prepare_runtime_drafts(
         raise ValueError("Invalid chapter interlude approval")
     interlude = copy.deepcopy(existing_interlude)
     interlude.update({
+        "status": "PENDING_REVIEW",
         "base_release_version": release_version,
         "base_manifest_sha256": hashlib.sha256(
             json.dumps(
@@ -128,9 +131,18 @@ def prepare_runtime_drafts(
         ),
         "interlude": output / "chapter_interlude_approval.v0.24.0.draft.json",
     }
-    _write_new(paths["staging"], staging)
-    _write_new(paths["responsibility"], responsibility)
-    _write_new(paths["interlude"], interlude)
+    if output.parent.resolve(strict=True) != output.parent.absolute():
+        raise PermissionError("Unsafe draft output parent")
+    output.mkdir(mode=0o700, exist_ok=False)
+    try:
+        if os.name == "posix":
+            output.chmod(0o700)
+        _write_new(paths["staging"], staging)
+        _write_new(paths["responsibility"], responsibility)
+        _write_new(paths["interlude"], interlude)
+    except Exception:
+        shutil.rmtree(output)
+        raise
     return paths
 
 

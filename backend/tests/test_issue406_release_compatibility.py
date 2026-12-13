@@ -159,3 +159,18 @@ def test_v024_component_inheritance_requires_final_checksum(monkeypatch):
     ).hexdigest()
     monkeypatch.setenv("CRIMESCENE_V024_FINAL_MANIFEST_SHA256", checksum)
     assert resolve_component_release_version(manifest, "v0.24.0") == "v0.20.0"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("candidate_only", False),
+    ("candidate_release_version", "v0.24.0"),
+    ("candidate_manifest_sha256", "f" * 64),
+])
+def test_v024_candidate_fields_cannot_bypass_release_binding(monkeypatch, field, value):
+    manifest = {field: value}
+    digest = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    monkeypatch.setenv("CRIMESCENE_V024_FINAL_MANIFEST_SHA256", digest)
+    with pytest.raises(PermissionError, match="Candidate"):
+        configure_expanded_chapters(app=SimpleNamespace(), manifest=manifest, release_version="v0.24.0")
+    with pytest.raises(PermissionError, match="Candidate"):
+        resolve_component_release_version(manifest, "v0.24.0")

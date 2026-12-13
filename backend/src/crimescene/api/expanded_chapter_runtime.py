@@ -124,6 +124,9 @@ def configure_expanded_chapters(
 ):
     """Reject unverified release/chapter policy combinations."""
 
+    if not isinstance(manifest, dict) or {"candidate_only", "candidate_release_version", "candidate_manifest_sha256"}.intersection(manifest):
+        raise PermissionError("Candidate or invalid manifest cannot be loaded")
+
     expected_checksum = configured_release_manifest_checksum(release_version)
 
     if release_version == "v0.24.0" and expected_checksum is None:
@@ -190,6 +193,9 @@ def configure_expanded_chapters(
 
 def resolve_component_release_version(manifest, release_version):
     """Inherit unchanged components only for verified releases."""
+    if not isinstance(manifest, dict) or {"candidate_only", "candidate_release_version", "candidate_manifest_sha256"}.intersection(manifest):
+        raise PermissionError("Candidate or invalid manifest cannot be loaded")
+
     if release_version not in {
         "v0.21.0", "v0.22.0", "v0.23.0", "v0.24.0"
     }:

@@ -1371,6 +1371,9 @@ class ContentRelease(models.Model):
             raise ValidationError({
                 "manifest": "콘텐츠 스냅샷은 JSON 객체여야 합니다."
             })
+        if {"candidate_only", "candidate_release_version", "candidate_manifest_sha256"}.intersection(self.manifest):
+            raise ValidationError({"manifest": "Candidate manifest cannot be published."})
+
 
     def save(self, *args, **kwargs):
         """최초 생성만 허용하고 게시 후 수정을 거부합니다."""

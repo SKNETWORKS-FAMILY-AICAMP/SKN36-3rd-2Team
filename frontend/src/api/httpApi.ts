@@ -942,7 +942,7 @@ export interface DetectiveGuidance {
   nextLocationId?: string | null
   nextCharacterId?: string | null
   nextActionLabel?: string | null
-  nextToolId?: 'evidence' | null
+  nextToolId?: 'evidence' | 'relations' | 'statements' | 'timeline' | 'inference' | 'puzzle' | 'reconstruction' | null
   targetChapter?: string | null
   chapterReady?: boolean | null
   chapterBlockers?: string[]

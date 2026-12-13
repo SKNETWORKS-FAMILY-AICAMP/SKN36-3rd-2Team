@@ -9,6 +9,7 @@ import { CircleHelp, NotebookPen } from 'lucide-react'
 
 import GameHelp from './GameHelp'
 import DetectivePartner from './DetectivePartner'
+import type { DetectiveNavigationTarget } from './DetectiveOllamaChat'
 import GameSettingsButton from './GameSettingsButton'
 import { useGameStore } from '../store/gameStore'
 import { useNoteStore } from '../store/noteStore'
@@ -17,11 +18,10 @@ import styles from './TopNav.module.css'
 const HELP_SEEN_KEY = 'serin-help-seen-session-v2'
 
 const ITEMS = [
-  ['/story', '스토리'],
-  ['/chat', '인물 대화'],
-  ['/evidence', '증거 보관함'],
-  ['/relations', '인물 관계도'],
-  ['/accuse', '범인 지목'],
+  ['/play', '현장 조사'],
+  ['/chat', 'NPC 면담'],
+  ['/evidence', '수사 기록'],
+  ['/accuse', '최종 추리'],
 ] as const
 
 export default function TopNav() {
@@ -80,6 +80,34 @@ export default function TopNav() {
     setHelpOpen(false)
   }
 
+  const navigateFromDetective = (target: DetectiveNavigationTarget) => {
+    if (target.characterId) {
+      navigate(`/chat/${encodeURIComponent(target.characterId)}`)
+      return
+    }
+    if (target.toolId === 'evidence' || target.toolId === 'inference' || target.toolId === 'puzzle') {
+      navigate('/evidence')
+      return
+    }
+    if (target.toolId === 'relations') {
+      navigate('/relations')
+      return
+    }
+    if (target.toolId === 'statements') {
+      navigate('/chat')
+      return
+    }
+    if (target.toolId === 'timeline') {
+      navigate('/play?tool=timeline')
+      return
+    }
+    if (target.toolId === 'reconstruction') {
+      navigate('/accuse')
+      return
+    }
+    navigate('/play')
+  }
+
   return (
     <>
       <header className={styles.bar}>
@@ -113,6 +141,7 @@ export default function TopNav() {
             <DetectivePartner
               key={sessionId}
               sessionId={sessionId}
+              onNavigate={navigateFromDetective}
             />
           )}
           {/* 사건 기록 보관함 버튼 자리(StoryEventOverlay가 채운다) */}

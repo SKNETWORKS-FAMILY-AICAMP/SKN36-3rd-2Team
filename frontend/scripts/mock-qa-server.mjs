@@ -66,7 +66,23 @@ const server = http.createServer(async (req, res) => {
   if (parts[3] === 'evidence' && parts.length === 6 && parts[5] === 'photo') return send(res, 404, { detail: 'No mock photo' })
   if (parts[3] === 'timeline' && req.method === 'GET') return send(res, 200, { revision: game().revision, contradictionMarkingAvailable: false, items: evidence.map((item, i) => ({ id: `tl-${item.evidenceId}`, title: item.name, description: '공개된 synthetic 타임라인 기록', chapterId: 'CH04', sourceIds: [item.evidenceId], discoveryOrder: i + 1, discoveredRevision: 1, timeKind: 'RECORDED', timeLabel: `기록 ${i + 1}` })) })
   if (parts[3] === 'relations' && req.method === 'GET') return send(res, 200, { nodes: [{ id: 'C01', label: 'C01' }, { id: 'V01', label: 'V01' }], edges: [{ id: 'mock-edge', sourceId: 'C01', targetId: 'V01', relation: '자료 공동 언급', evidenceIds: ['E01'] }] })
-  if (parts[3] === 'objectives' && req.method === 'GET') return send(res, 200, { items: [] })
+  if (parts[3] === 'objectives' && req.method === 'GET') return send(res, 200, { items: [
+    { objectiveId: 'OBJ_SYNTHETIC_CURRENT', status: 'ACTIVE', chapter: 'CH04', title: '공개 기록 교차 검토', description: '확보한 공개 자료를 비교하고 다음 조사 행동을 확인하세요.' },
+    { objectiveId: 'OBJ_SYNTHETIC_DONE', status: 'COMPLETED', chapter: 'CH04', title: '자료 목록 확인', description: '확보한 자료 목록을 확인했습니다.' },
+  ] })
+  if (parts[3] === 'detective' && parts[4] === 'conversation' && req.method === 'GET') return send(res, 200, { enabled: true, turns: [], hypotheses: [], job: null })
+  if (parts[3] === 'detective' && parts[4] === 'guidance' && req.method === 'POST') {
+    await readJson(req)
+    return send(res, 200, {
+      answer: '현재 목표: 공개 기록 교차 검토\n\n다음 행동: 확보한 공개 자료를 비교 화면에서 검토하세요.',
+      evidenceIds: ['E01', 'E02'], model: 'rules', nextToolId: 'evidence', nextActionLabel: '증거 비교',
+      targetChapter: 'CH04', chapterReady: false, chapterBlockers: ['추가 공개 자료 검토'], revisitChapter: null,
+    })
+  }
+  if (parts[3] === 'detective' && parts[4] === 'jobs' && req.method === 'POST') {
+    const body = await readJson(req)
+    return send(res, 200, { id: 'mock-job', question: body?.question ?? '', status: 'succeeded', error: null })
+  }
   if (parts[3] === 'inferences' && req.method === 'POST') { await readJson(req); return send(res, 200, { accepted: true, created: false, inferenceIds: [], revision: game().revision, status: 'already_known', meaning: '이 자료 관계는 이미 수사 기록에 반영되어 있습니다.', chapterReady: false, chapterBlockers: [] }) }
   if (parts[3] === 'reconstruction' && req.method === 'POST') {
     const body = await readJson(req)

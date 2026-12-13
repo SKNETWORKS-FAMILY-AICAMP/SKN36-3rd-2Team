@@ -8,12 +8,38 @@ import styles from './DetectivePartner.module.css'
 import RemoteDetectiveConnection from './RemoteDetectiveConnection'
 import DetectiveOllamaChat from './DetectiveOllamaChat'
 import type { DetectiveNavigationTarget } from './DetectiveOllamaChat'
+import { objectiveDescription, objectiveStatusLabel, objectiveTitle, type ObjectiveItem } from '../api/objectiveApi'
 
 interface Props {
   sessionId: string
   inline?: boolean
   onClose?: () => void
   onNavigate?: (target: DetectiveNavigationTarget) => void
+  objectives?: ObjectiveItem[]
+  chapter?: string | null
+  chapterLabel?: string
+}
+
+function ObjectiveSummary({ objectives = [], chapter, chapterLabel }: Pick<Props, 'objectives' | 'chapter' | 'chapterLabel'>) {
+  const active = objectives.filter((item) => objectiveStatusLabel(item.status) !== '완료')
+  const completed = objectives.filter((item) => objectiveStatusLabel(item.status) === '완료')
+  return (
+    <section className={styles.objectiveSummary} aria-label="현재 수사 상황">
+      <header className={styles.objectiveSummaryHead}>
+        <div><small>현재 수사 상황</small><h3>{chapterLabel || chapter || '수사 진행 중'}</h3></div>
+        <span>{active.length ? `진행 중 ${active.length}개` : '필수 목표 확인'}</span>
+      </header>
+      {active.length === 0 ? (
+        <p className={styles.objectiveEmpty}>현재 공개된 필수 목표를 모두 확인했습니다. 다음 조사 안내를 확인하세요.</p>
+      ) : (
+        <ul className={styles.objectiveList}>
+          {active.slice(0, 3).map((item) => <li key={item.objectiveId}><strong>{objectiveTitle(item)}</strong><p>{objectiveDescription(item)}</p></li>)}
+        </ul>
+      )}
+      {active.length > 3 && <details><summary>진행 중인 목표 {active.length - 3}개 더 보기</summary><ul className={styles.objectiveList}>{active.slice(3).map((item) => <li key={item.objectiveId}><strong>{objectiveTitle(item)}</strong><p>{objectiveDescription(item)}</p></li>)}</ul></details>}
+      {completed.length > 0 && <details className={styles.completedObjectives}><summary>완료한 목표 {completed.length}개</summary><ul className={styles.objectiveList}>{completed.map((item) => <li key={item.objectiveId}><strong>{objectiveTitle(item)}</strong><p>{objectiveDescription(item)}</p></li>)}</ul></details>}
+    </section>
+  )
 }
 
 export default function DetectivePartner({
@@ -21,6 +47,9 @@ export default function DetectivePartner({
   inline = false,
   onClose,
   onNavigate,
+  objectives,
+  chapter,
+  chapterLabel,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const preview = useRef<HTMLTextAreaElement>(null)
@@ -111,6 +140,10 @@ export default function DetectivePartner({
             <X size={18} />
           </button>
         </header>
+
+        {(inline || dialogOpen) && objectives && (
+          <ObjectiveSummary objectives={objectives} chapter={chapter} chapterLabel={chapterLabel} />
+        )}
 
         {(inline || dialogOpen) && (
           <DetectiveOllamaChat

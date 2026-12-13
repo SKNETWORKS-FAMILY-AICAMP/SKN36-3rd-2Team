@@ -163,6 +163,75 @@
   color: #d7c5a7;
 }
 
+.guidance {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px;
+  border: 1px solid #80633d;
+  border-radius: 7px;
+  background: rgba(48, 39, 28, .9);
+}
+
+.guidanceHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: #f0d9a8;
+  font-size: 12px;
+}
+
+.guidanceHeader small {
+  color: #a99e8d;
+  font: 10px var(--font-mono, monospace);
+}
+
+.guidanceFacts,
+.hintLevels {
+  display: grid;
+  gap: 7px;
+}
+
+.guidanceFacts > div,
+.hintLevel {
+  padding: 8px 9px;
+  border-left: 2px solid #9b8056;
+  background: rgba(23, 21, 19, .65);
+}
+
+.guidanceFacts small,
+.hintLevel span {
+  color: #bca47e;
+  font-size: 10px;
+  letter-spacing: .04em;
+}
+
+.guidanceFacts p,
+.hintLevel p {
+  margin: 4px 0 0;
+  color: #e5ded0;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.guidanceActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.guidanceNote {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #a99e8d;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .error {
   background: #34201c;
   border-color: #875246;

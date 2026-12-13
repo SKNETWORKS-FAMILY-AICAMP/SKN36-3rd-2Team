@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { FileText, Lock } from 'lucide-react'
 import TopNav from '../../components/TopNav'
 import Toasts from '../../components/Toasts'
@@ -229,6 +229,13 @@ export default function Evidence({ embedded = false, onNpcSelect, onEvidenceSele
                 <span className={styles.compareHint} aria-live="polite">비교할 증거를 3개까지 고르세요 · {picks.length} / 3</span>
               )}
             </div>
+            <nav className={styles.recordNav} aria-label="수사 기록 메뉴">
+              <Link to="/evidence" aria-current="page">증거함</Link>
+              <Link to="/relations">인물 관계도</Link>
+              <Link to="/chat">저장 진술</Link>
+              <Link to="/play?tool=timeline">타임라인</Link>
+              <Link to="/notes">메모</Link>
+            </nav>
           </header>
 
           <div className={styles.filterBar} role="search">

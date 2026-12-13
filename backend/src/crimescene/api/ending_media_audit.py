@@ -45,7 +45,12 @@ def _checksum(path: Path) -> str | None:
     return value if _SHA256.fullmatch(value) else None
 
 
-def _file_record(path: Path, root: Path) -> dict[str, Any]:
+def _file_record(
+    path: Path,
+    root: Path,
+    *,
+    expected_suffix: str,
+) -> dict[str, Any]:
     """Return metadata without returning the absolute path or file content."""
 
     record: dict[str, Any] = {
@@ -60,15 +65,22 @@ def _file_record(path: Path, root: Path) -> dict[str, Any]:
         resolved = path.resolve(strict=True)
         record["present"] = resolved.is_file()
         record["readable"] = os.access(resolved, os.R_OK)
-        record["size"] = resolved.stat().st_size
-        record["checksum"] = _checksum(resolved)
-        record["safePath"] = (
+        size = resolved.stat().st_size
+        safe_path = (
             record["present"]
             and resolved.is_relative_to(root)
             and resolved == path
             and not record["symlink"]
-            and 0 < record["size"] <= MAX_ENDING_IMAGE_BYTES
+            and resolved.suffix.casefold() == expected_suffix
+            and 0 < size <= MAX_ENDING_IMAGE_BYTES
         )
+        record["size"] = size
+        record["safePath"] = safe_path
+        # Never hash a path that failed containment, symlink, type or size
+        # validation. This keeps the audit from reading an unsafe file merely
+        # to report its checksum.
+        if safe_path:
+            record["checksum"] = _checksum(resolved)
     except (OSError, RuntimeError, ValueError):
         pass
     return record
@@ -80,7 +92,11 @@ def _scan_directory(directory: Path) -> dict[str, dict[str, Any]]:
         result[code] = {
             "requiredCount": len(names),
             "files": {
-                name: _file_record(directory / name, directory)
+                name: _file_record(
+                    directory / name,
+                    directory,
+                    expected_suffix=".png",
+                )
                 for name in names
             },
         }
@@ -95,11 +111,19 @@ def audit_ending_media() -> dict[str, Any]:
     private = _scan_directory(private_directory)
 
     packaged_cards = {
-        code: _file_record(packaged_directory / name, packaged_directory)
+        code: _file_record(
+            packaged_directory / name,
+            packaged_directory,
+            expected_suffix=".webp",
+        )
         for code, name in ENDING_WEBP_CARDS.items()
     }
     packaged_scenes = {
-        code: _file_record(packaged_directory / name, packaged_directory)
+        code: _file_record(
+            packaged_directory / name,
+            packaged_directory,
+            expected_suffix=".webp",
+        )
         for code, name in ENDING_WEBP_SCENES.items()
     }
 

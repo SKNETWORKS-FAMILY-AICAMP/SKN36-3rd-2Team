@@ -487,3 +487,86 @@
 
 /* 내레이션(화자 없는 줄): 기울임꼴·세피아로 대사와 구분 */
 .narration { font-style: italic; color: #d9c29a; }
+
+/* CASE001_V2_FULLSCREEN_ENDING
+   엔딩은 중앙 패널이 아니라 장면 전체와 하단 대사 그라데이션을 사용한다. */
+.root.cinematic {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.root.cinematic .heading {
+  position: absolute;
+  inset: clamp(18px, 4vw, 48px) clamp(18px, 5vw, 64px) auto;
+  z-index: 3;
+  padding: 0;
+  pointer-events: none;
+}
+.root.cinematic .chapter {
+  display: inline-block;
+  padding-left: 12px;
+  border-left: 2px solid var(--brass-400);
+  text-shadow: 0 2px 12px #000;
+}
+.root.cinematic .title {
+  margin-top: 10px;
+  text-shadow: 0 2px 16px #000;
+}
+.root.cinematic .stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 0;
+  padding-top: 0;
+  background: transparent;
+}
+.root.cinematic .portraitWrap,
+.root.cinematic .portrait {
+  max-height: min(78dvh, 760px);
+}
+.root.cinematic .dialogue {
+  position: relative;
+  z-index: 4;
+  width: 100%;
+  min-height: 0;
+  max-height: 48dvh;
+  margin: auto 0 0;
+  padding: clamp(72px, 12vh, 150px) clamp(18px, 6vw, 80px) clamp(18px, 3vh, 32px);
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(180deg, transparent 0%, rgba(5, 5, 6, .74) 30%, rgba(5, 5, 6, .96) 68%);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.root.cinematic .name { display: none; }
+.root.cinematic .message {
+  min-height: 72px;
+  padding: 8px 0 16px;
+  font-size: clamp(17px, 2vw, 24px);
+  text-shadow: 0 2px 8px #000;
+}
+.root.cinematic .controls {
+  max-width: 1040px;
+  margin: 0 auto;
+  border-top-color: rgba(191, 157, 93, .32);
+}
+.root.cinematic .progress { color: var(--paper-300); }
+
+@media (max-width: 700px) {
+  .root.cinematic .heading { inset: 16px 18px auto; }
+  .root.cinematic .dialogue {
+    max-height: 58dvh;
+    padding: 64px 18px 16px;
+  }
+  .root.cinematic .portrait { max-height: 60dvh; }
+}

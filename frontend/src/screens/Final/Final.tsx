@@ -13,6 +13,7 @@ import CharacterPortrait from '../../components/CharacterPortrait'
 import VisualNovelDialogue from '../../components/VisualNovelDialogue'
 import LoadingStatus from '../../components/LoadingStatus'
 import GameSettingsButton from '../../components/GameSettingsButton'
+import StoryHistory from '../../components/StoryHistory'
 import { npcName } from '../../data/characters'
 import {
   useGameStore,
@@ -562,6 +563,7 @@ export default function Final() {
         <main className={styles.cinematicMain}>
           <VisualNovelDialogue
             key={`ending-novel-${sessionId}-${step}`}
+            cinematic
             storageKey={`serin-novel-ending-${sessionId}-${step}`}
             chapter={scene.chapter}
             title={scene.title}
@@ -770,6 +772,14 @@ export default function Final() {
         </section>
 
         <div className={styles.finalActions}>
+          {sessionId && (
+            <StoryHistory
+              sessionId={sessionId}
+              revision={finishedSession?.revision}
+              readOnly
+              label="사건 기록 다시 보기"
+            />
+          )}
           <button
             type="button"
             className="btn"

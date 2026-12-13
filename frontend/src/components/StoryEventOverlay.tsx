@@ -513,12 +513,12 @@ export default function StoryEventOverlay() {
           </span>
         </div>
 
-        <p className={styles.kicker}>
-          {cinematic ? '챕터 전환' : '사건 기록'}
-          {cinematic
-            ? sceneLeft > 1 && <span className={styles.pendingCount}>남은 장면 {sceneLeft}개</span>
-            : items.length > 1 && <span className={styles.pendingCount}>미확인 {items.length}개</span>}
-        </p>
+        {!cinematic && (
+          <p className={styles.kicker}>
+            사건 기록
+            {items.length > 1 && <span className={styles.pendingCount}>미확인 {items.length}개</span>}
+          </p>
+        )}
 
         <h2
           id="story-event-title"

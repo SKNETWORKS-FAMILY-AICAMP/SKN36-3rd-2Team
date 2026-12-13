@@ -1,12 +1,17 @@
 """Issue #406: release compatibility without approval bypass."""
 
+import hashlib
+import json
 from types import SimpleNamespace
 
 import pytest
 
 from crimescene.api.expanded_chapter_runtime import (
+    CANDIDATE_MANIFEST_SHA256,
     RELEASE_MANIFEST_CHECKSUMS,
+    configured_release_manifest_checksum,
     configure_expanded_chapters,
+    resolve_component_release_version,
 )
 from crimescene.chat.npc_evidence_recovery import (
     supports_schedule_recovery,
@@ -117,3 +122,55 @@ def test_unknown_release_cannot_enable_chapter_rules():
 def test_release_checksum_mapping_is_immutable():
     with pytest.raises(TypeError):
         RELEASE_MANIFEST_CHECKSUMS["v0.99.0"] = "0" * 64
+
+
+def test_v024_candidate_checksum_is_not_a_runtime_release(monkeypatch):
+    monkeypatch.setenv(
+        "CRIMESCENE_V024_FINAL_MANIFEST_SHA256",
+        CANDIDATE_MANIFEST_SHA256,
+    )
+    assert configured_release_manifest_checksum("v0.24.0") is None
+
+
+def test_v024_requires_separate_final_checksum(monkeypatch):
+    monkeypatch.delenv("CRIMESCENE_V024_FINAL_MANIFEST_SHA256", raising=False)
+    with pytest.raises(PermissionError, match="Final v0.24 manifest"):
+        configure_expanded_chapters(
+            app=SimpleNamespace(
+                state=SimpleNamespace(e26_section_a_approved=True)
+            ),
+            manifest={"approved_e26_inference": True},
+            release_version="v0.24.0",
+        )
+
+
+def test_v024_component_inheritance_requires_final_checksum(monkeypatch):
+    manifest = {
+        "case_id": "CASE-001",
+        "content_version": "case001_1120",
+        "scope": "LOCAL_INTEGRATION_TEST",
+        "approved_fund_gap_puzzle": {"release_version": "v0.20.0"},
+        "approved_truth": {"release_version": "v0.20.0"},
+    }
+    checksum = hashlib.sha256(
+        json.dumps(
+            manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode()
+    ).hexdigest()
+    monkeypatch.setenv("CRIMESCENE_V024_FINAL_MANIFEST_SHA256", checksum)
+    assert resolve_component_release_version(manifest, "v0.24.0") == "v0.20.0"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("candidate_only", False),
+    ("candidate_release_version", "v0.24.0"),
+    ("candidate_manifest_sha256", "f" * 64),
+])
+def test_v024_candidate_fields_cannot_bypass_release_binding(monkeypatch, field, value):
+    manifest = {field: value}
+    digest = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    monkeypatch.setenv("CRIMESCENE_V024_FINAL_MANIFEST_SHA256", digest)
+    with pytest.raises(PermissionError, match="Candidate"):
+        configure_expanded_chapters(app=SimpleNamespace(), manifest=manifest, release_version="v0.24.0")
+    with pytest.raises(PermissionError, match="Candidate"):
+        resolve_component_release_version(manifest, "v0.24.0")

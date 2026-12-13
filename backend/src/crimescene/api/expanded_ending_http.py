@@ -131,6 +131,41 @@ def create_expanded_ending_router(
             raise HTTPException(409, "Game state changed") from None
 
         accepted = FINAL_FLAG in updated.flags
+
+        review_meaning = "전체 근거의 연결성을 다시 확인해 주세요."
+
+        if not accepted and truth.proof_policy == "four_axes_v2":
+            labels = {
+                "motive": "동기",
+                "access": "접근",
+                "timeline": "시간",
+                "coverup": "은폐",
+            }
+
+            rules = {
+                rule.axis: rule
+                for rule in truth.proof_axes
+            }
+
+            guidance = []
+
+            for axis, label in labels.items():
+                sizes = sorted({
+                    len(option)
+                    for option in rules[axis].evidence_options
+                })
+
+                size_text = "~".join(map(str, sizes))
+                guidance.append(f"{label} {size_text}개")
+
+            review_meaning = (
+                "각 항목에 직접 관련된 핵심 증거만 선택해 주세요. "
+                "정답 조합에 불필요한 증거를 추가하면 "
+                "인정되지 않을 수 있습니다. "
+                "항목별 제출 개수: "
+                + " / ".join(guidance)
+            )
+
         return ReconstructionResponse(
             accepted=accepted,
             created=created,
@@ -139,7 +174,7 @@ def create_expanded_ending_router(
             meaning=(
                 "사건 재구성이 수사 기록에 반영되었습니다."
                 if accepted
-                else "전체 근거의 연결성을 다시 확인해 주세요."
+                else review_meaning
             ),
         )
 

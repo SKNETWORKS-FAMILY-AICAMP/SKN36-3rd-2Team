@@ -29,6 +29,9 @@ class InternalContentReleaseView(APIView):
         )
 
         manifest = release.manifest
+        if not isinstance(manifest, dict) or {"candidate_only", "candidate_release_version", "candidate_manifest_sha256"}.intersection(manifest):
+            raise Http404
+
 
         if not isinstance(manifest, dict):
             raise Http404
@@ -341,6 +344,30 @@ class InternalE30ConsentReviewView(InternalContentReleaseView):
                 != f"sha256:{e30_review_digest(previous.manifest)}"
             ):
                 raise Http404
+
+        if version == "v0.24.0":
+            if review_version != "v0.24.1":
+                raise Http404
+
+            previous_contracts = (
+                ("v0.23.1", "v0.23.0", "sha256:bd551c61d3b9f6099d31d26f65567b840d26e9c5ffc71089bca6485136545c27"),
+                ("v0.22.1", "v0.22.0", "sha256:9a78e6720b754c673e70d147362c079b644c4d2053a6a498b6aa62b3a80c66b2"),
+            )
+            for old_review, old_version, old_checksum in previous_contracts:
+                previous = get_object_or_404(
+                    ContentRelease, case=review.case, version=old_review,
+                )
+                inherited = {
+                    **expected,
+                    "base_release_version": old_version,
+                    "base_release_checksum": old_checksum,
+                }
+                if (
+                    not isinstance(previous.manifest, dict)
+                    or previous.manifest != inherited
+                    or previous.checksum != f"sha256:{e30_review_digest(previous.manifest)}"
+                ):
+                    raise Http404
 
         response = Response({
             "case_id": case_id,

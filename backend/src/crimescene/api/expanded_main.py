@@ -310,7 +310,16 @@ async def _load_expanded_lifespan(
                     review_version,
                 )
 
-                if RELEASE_VERSION == "v0.23.0":
+                if RELEASE_VERSION in {"v0.23.0", "v0.24.0"}:
+                    expected_review_version = (
+                        "v0.23.1"
+                        if RELEASE_VERSION == "v0.23.0"
+                        else "v0.24.1"
+                    )
+                    if review_version != expected_review_version:
+                        raise ValueError(
+                            "Independent E30 consent review version required"
+                        )
                     verified = django.get_e30_consent_approval(
                         case_id="CASE-001",
                         release_version=RELEASE_VERSION,
@@ -344,6 +353,13 @@ async def _load_expanded_lifespan(
                 ):
                     raise ValueError(
                         "Independent subject review version required"
+                    )
+                if (
+                    RELEASE_VERSION == "v0.24.0"
+                    and subject_review_version != "v0.24.2"
+                ):
+                    raise ValueError(
+                        "v0.24.2 subject review required"
                     )
 
                 def check_e30_subject_approval(state):

@@ -143,6 +143,40 @@ def test_validator_accepts_supported_time_for_review():
     assert len(result["segments"]) == 1
 
 
+def test_validator_rejects_a_different_requested_year():
+    plan, candidate = build_candidate(
+        "2026년 컨디션을 확인했습니다.",
+        "2026년 신기범 컨디션 확인 기록",
+    )
+    payload = json.loads(plan.messages[1]["content"])
+    payload["game_time"] = {"requested_year": 2016}
+    plan.messages[1]["content"] = json.dumps(payload)
+
+    assert _build_validation_payload(
+        plan,
+        candidate,
+        (),
+        0,
+    ) is None
+
+
+def test_validator_accepts_a_matching_requested_year():
+    plan, candidate = build_candidate(
+        "2016년 학생 상담 기록입니다.",
+        "2016년 학생 상담 기록",
+    )
+    payload = json.loads(plan.messages[1]["content"])
+    payload["game_time"] = {"requested_year": 2016}
+    plan.messages[1]["content"] = json.dumps(payload)
+
+    assert _build_validation_payload(
+        plan,
+        candidate,
+        (),
+        0,
+    ) is not None
+
+
 def test_validator_preserves_non_temporal_response():
     plan, candidate = build_candidate(
         "당시 그곳에 있었습니다.",

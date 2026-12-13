@@ -114,6 +114,18 @@ _ALIBI_ACTIVITY = re.compile(
 )
 ALIBI_ACTIVITY_QUESTION = "그날 무엇을 했나요?"
 
+# 동행 여부를 묻는 표현도 기존 알리바이 승인 응답으로만 연결한다.
+# 새로운 사실이나 공개 권한을 만들지 않도록 장소·행동 질문과 같은
+# 조사 인텐트로 정규화하고, 실제 답변은 기존 승인 응답 선택기가 결정한다.
+_ALIBI_COMPANION = re.compile(
+    r"(?:그날(?:\s*밤)?|사건\s*당일(?:\s*밤)?|"
+    r"사망한\s*날(?:\s*밤)?|당시)\s*"
+    r"누구(?:와|하고|랑)?\s*(?:함께\s*)?"
+    r"(?:있었어|있었어요|있었나요|있었습니까|계셨나요|계셨어요|"
+    r"계셨죠|계셨습니까|있었죠)"
+    r"[?!.~]*"
+)
+
 
 # Issue #406: narrowly scoped investigation intents.
 MEETING_QUESTION = "사건 당일 신기범을 만났나요?"
@@ -173,6 +185,8 @@ def normalize_npc_question(question: str) -> str:
         return question
     text = " ".join(question.split())
     if _ALIBI_ACTIVITY.fullmatch(text):
+        return ALIBI_ACTIVITY_QUESTION
+    if _ALIBI_COMPANION.fullmatch(text):
         return ALIBI_ACTIVITY_QUESTION
     if _ALIBI.fullmatch(text):
         return ALIBI_QUESTION

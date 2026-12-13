@@ -28,6 +28,8 @@ release = fixtures.release
     [
         ("C02", "E28", "그날 밤 어디에 있었어요?"),
         ("C02", "E29", "그날 밤 어디에 있었어요?"),
+        # An unrelated attached document must not resurrect C02's E28 alibi.
+        ("C02", "E24", "그날 밤 어디에 있었어요?"),
         ("C04", "E04", "그날 밤 어디에 있었어요?"),
         ("C04", "E22", "신기범과 무슨 사이인가요?"),
         ("C07", "E19", "신기범과 무슨 사이인가요?"),

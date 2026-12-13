@@ -18,6 +18,7 @@ from crimescene.chat.npc_approved_responses import (
     load_approved_responses,
 )
 from crimescene.chat.npc_question_normalization import (
+    ALIBI_ACTIVITY_QUESTION,
     ALIBI_QUESTION,
     normalize_npc_question,
 )
@@ -167,6 +168,22 @@ def test_alibi_style_normalization_without_provider(question, monkeypatch):
         lambda *a, **kw: pytest.fail("Unnecessary provider call"),
     )
     assert normalize_npc_question(question) == ALIBI_QUESTION
+    assert (
+        classify_semantic_route(question, (), current_revision=0)
+        == SemanticRoute.INVESTIGATION
+    )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "사건 당일 누구와 함께 있었나요?",
+        "그날 누구랑 있었어요?",
+        "사망한 날 누구하고 함께 계셨죠?",
+    ],
+)
+def test_companion_alibi_uses_existing_approved_activity_intent(question):
+    assert normalize_npc_question(question) == ALIBI_ACTIVITY_QUESTION
     assert (
         classify_semantic_route(question, (), current_revision=0)
         == SemanticRoute.INVESTIGATION

@@ -245,6 +245,7 @@ def build_candidate(
         "approved_investigation_actions",
         "approved_npc_fixed_responses",
         "approved_presentation_stage_rules",
+        "approved_response_intent_bindings",
     ):
         if key in delta:
             if not isinstance(delta[key], dict):
@@ -252,6 +253,11 @@ def build_candidate(
             current = copy.deepcopy(candidate.get(key, {}))
             current.update(copy.deepcopy(delta[key]))
             candidate[key] = current
+
+    if "approved_e26_sections" in delta:
+        if delta["approved_e26_sections"] != ["A"]:
+            raise PermissionError("Only Section A can be reviewed")
+        candidate["approved_e26_sections"] = ["A"]
 
     for key in ("approved_npc_cards",):
         if key in delta:

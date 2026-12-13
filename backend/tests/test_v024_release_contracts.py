@@ -19,6 +19,7 @@ from crimescene.api.expanded_release_runtime import LEGACY_DOCUMENT_IDS
 from crimescene.api.v024_release_candidate import (
     _merge_existing_safe,
     _merge_response_safe,
+    _preflight_dataset,
     _resolve_source_hash,
 )
 from crimescene.scenario.schemas.access_policy import AccessPolicy
@@ -196,3 +197,36 @@ def test_source_hash_rejects_parent_symlink(tmp_path):
             {"source_file": "linked/card.txt"},
             root,
         )
+
+
+def test_preflight_uses_revision_sibling_when_default_root_is_absent(
+    tmp_path, monkeypatch
+):
+    revision = tmp_path / "case001_1120_rag_revision3"
+    revision.mkdir()
+    manifest_bytes = json.dumps(
+        {
+            "collection": "case001_rag_1120_revision3",
+            "status": "STAGING_ONLY",
+            "runtime_enabled": False,
+            "file_hashes": {},
+        },
+        sort_keys=True,
+    ).encode("utf-8")
+    (revision / "manifest.json").write_bytes(manifest_bytes)
+    monkeypatch.setattr(
+        "crimescene.ingest.expanded_dataset.load_verified_dataset",
+        lambda *args, **kwargs: ([], [], [], {}),
+    )
+    target, *_ = _preflight_dataset(
+        tmp_path / "case001_1120_rag",
+        {
+            "rag_binding": {
+                "dataset_revision": "revision3",
+                "collection": "case001_rag_1120_revision3",
+                "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+            }
+        },
+        {"approved_evidence": {}, "approved_npc_cards": {}},
+    )
+    assert target == revision

@@ -292,9 +292,15 @@ def _preflight_dataset(dataset_root, candidate, base_manifest):
         raise PermissionError("Unapproved RAG revision")
     _require_sha(binding["manifest_sha256"], "rag manifest checksum")
     root_input = Path(dataset_root)
-    if root_input.is_symlink() or not root_input.is_dir():
+    if root_input.is_symlink() or (
+        root_input.exists() and not root_input.is_dir()
+    ):
         raise ValueError("Invalid dataset root")
-    target = root_input.resolve(strict=True).parent / (
+    parent_input = root_input.parent
+    if parent_input.is_symlink() or not parent_input.is_dir():
+        raise ValueError("Invalid dataset root parent")
+    parent = parent_input.resolve(strict=True)
+    target = parent / (
         f"case001_1120_rag_{revision}"
     )
     manifest_path = target / "manifest.json"

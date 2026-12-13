@@ -149,7 +149,13 @@ def public_relationship_edges(candidates):
             if len(ids) > 3:
                 sources += f" 외 {len(ids) - 3}건"
             relation = f"{sources} · 자료 공동 언급 (관계 미확정)"
-        edges.append({"id": f"public_{identity}", "sourceId": a, "targetId": b, "relation": relation})
+        edges.append({
+            "id": f"public_{identity}",
+            "sourceId": a,
+            "targetId": b,
+            "relation": relation,
+            "evidenceIds": sorted(ids),
+        })
     return tuple(edges)
 
 

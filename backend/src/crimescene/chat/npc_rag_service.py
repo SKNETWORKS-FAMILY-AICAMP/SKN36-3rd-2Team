@@ -228,13 +228,12 @@ def prepare_npc_chat_rag(
 
     temporal = {}
 
-    if (
-        state.content_version == "case001_1120"
-        and state.current_chapter == "CH01"
-    ):
+    if state.content_version == "case001_1120":
         temporal = temporal_question_context(
             question,
-            resources.ch01_reference_date,
+            resources.ch01_reference_date
+            if state.current_chapter == "CH01"
+            else None,
         )
 
     if type(smalltalk_only) is not bool:
@@ -430,6 +429,13 @@ def prepare_npc_chat_rag(
         if len(expanded) <= 4000:
             vector_query = expanded
 
+    requested_year = temporal.get("requested_year")
+    if requested_year:
+        base_query = vector_query or search_question
+        expanded = f"{base_query} {requested_year}년 {requested_year}"
+        if len(expanded) <= 4000:
+            vector_query = expanded
+
     candidates = search_policy_scoped_multisource_candidates(
         search_question,
         qdrant_client=resources.qdrant_client,
@@ -601,7 +607,7 @@ def prepare_npc_chat_rag(
         )
     )
 
-    if state.content_version == "case001_1120" and state.current_chapter == "CH01":
+    if state.content_version == "case001_1120":
         if temporal and reply_plan.can_call_llm:
             system, user = reply_plan.messages
             payload = json.loads(user["content"])

@@ -9,6 +9,7 @@ from crimescene.chat.npc_temporal_grounding import (
     CH01_SCENES_SHA256,
     approved_ch01_date,
     date_claims_supported,
+    requested_year_supported,
     temporal_question_context,
 )
 from crimescene.retriever.npc_response_gate import FALLBACK_REPLY
@@ -94,6 +95,20 @@ def test_yesterday_is_not_incident_day_or_signing_day():
         "requested_date": "2026-10-16",
     }
     assert temporal_question_context("어제 뭐 했어?", None) == {}
+
+
+def test_explicit_year_is_carried_without_a_reference_date():
+    assert temporal_question_context("2016년 학생 상담은?", None) == {
+        "requested_year": 2016,
+    }
+    assert requested_year_supported(
+        2016,
+        ("2016년 학생 상담 기록",),
+    )
+    assert not requested_year_supported(
+        2016,
+        ("2026년 컨디션 확인 기록",),
+    )
 
 
 @pytest.mark.parametrize(

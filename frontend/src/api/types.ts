@@ -93,7 +93,7 @@ export interface EvidenceDetail {
 
 export interface RelationGraph {
   nodes: { id: string; unlocked: boolean }[]
-  edges: { id: string; source: string; target: string; label: string }[]
+  edges: { id: string; source: string; target: string; label: string; evidenceIds?: string[] }[]
 }
 
 export type AccuseResult = 'FULL' | 'ESTIMATED' | 'WRONG' | 'NOT_ENOUGH_EVIDENCE'

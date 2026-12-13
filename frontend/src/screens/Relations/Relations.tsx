@@ -17,7 +17,7 @@ import {
   type CharacterId,
 } from '../../data/characters'
 
-import { useGameStore } from '../../store/gameStore'
+import { evidenceName, useGameStore } from '../../store/gameStore'
 import styles from './Relations.module.css'
 import type { EmbedProps } from '../embed'
 
@@ -40,10 +40,11 @@ type SelectedId = CharacterId | typeof VICTIM_ID
 const hasBoardPosition = (id: string): boolean =>
   Object.prototype.hasOwnProperty.call(BOARD_POS, id)
 
-export default function Relations({ embedded = false, onNpcSelect }: EmbedProps = {}) {
+export default function Relations({ embedded = false, onNpcSelect, onEvidenceSelect }: EmbedProps = {}) {
   const navigate = useNavigate()
 
   const session = useGameStore((s) => s.session)
+  const evidence = useGameStore((s) => s.evidence)
   const ensure = useGameStore((s) => s.ensureSession)
 
   const [graph, setGraph] = useState<RelationGraph | null>(null)
@@ -55,6 +56,11 @@ export default function Relations({ embedded = false, onNpcSelect }: EmbedProps 
   const [error, setError] = useState<string | null>(null)
 
   const sid = session?.sessionId
+
+  const openEvidence = (evidenceId: string) => {
+    if (onEvidenceSelect) onEvidenceSelect(evidenceId)
+    else navigate(`/evidence?evidenceId=${encodeURIComponent(evidenceId)}`)
+  }
 
   const stamp = [
     session?.unlockedNpcs.join(',') ?? '',
@@ -430,6 +436,22 @@ export default function Relations({ embedded = false, onNpcSelect }: EmbedProps 
                       </button>
                       {' · '}
                       {edge.label}
+                      {edge.evidenceIds?.length ? (
+                        <span className={styles.edgeEvidence}>
+                          {' · 근거 '}
+                          {edge.evidenceIds.map((evidenceId) => (
+                            <button
+                              key={evidenceId}
+                              type="button"
+                              className={styles.evidenceLink}
+                              onClick={() => openEvidence(evidenceId)}
+                              title="증거 상세 보기"
+                            >
+                              {evidenceName(evidenceId, evidence, session)}
+                            </button>
+                          ))}
+                        </span>
+                      ) : null}
                     </li>
                   ))}
 

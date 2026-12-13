@@ -29,6 +29,7 @@ from crimescene.chat.npc_temporal_grounding import (
     clock_claims_supported,
     date_claims_supported,
     requested_date_supported,
+    requested_year_supported,
 )
 from crimescene.retriever.npc_output_guard import (
     _reject_duplicate_json_keys,
@@ -366,6 +367,11 @@ def _build_validation_payload(
         requested_date = payload.get("game_time", {}).get("requested_date")
         if requested_date and not requested_date_supported(requested_date, clock_sources):
             logger.warning("NPC_REQUESTED_DATE_UNSUPPORTED")
+            return None
+
+        requested_year = payload.get("game_time", {}).get("requested_year")
+        if requested_year and not requested_year_supported(requested_year, clock_sources):
+            logger.warning("NPC_REQUESTED_YEAR_UNSUPPORTED")
             return None
 
         if not date_claims_supported(segment.text, clock_sources) or not clock_claims_supported(

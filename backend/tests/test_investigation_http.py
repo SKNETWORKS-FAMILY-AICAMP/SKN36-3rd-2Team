@@ -446,6 +446,11 @@ def get_locations(runtime):
     return client.get(f"/api/games/{sid}/locations")
 
 
+def get_npc_actions(runtime):
+    _, client, _, sid, _ = runtime
+    return client.get(f"/api/games/{sid}/npc-actions")
+
+
 def location_actions(payload):
     actions = {}
 
@@ -667,6 +672,115 @@ def test_location_response_does_not_expose_private_rules(runtime):
 
             for action in subspace["actions"]:
                 assert_public_action(action)
+
+
+def test_npc_action_contract_is_separate_and_public(runtime):
+    _, _, repository, sid, _ = runtime
+    before = repository.load_state(sid)
+    before_selection = repository.load_selection(sid)
+
+    response = get_npc_actions(runtime)
+
+    assert response.status_code == 200
+    payload = response.json()
+
+    assert set(payload) == {
+        "currentChapter", "revision", "selectedNpc", "actions",
+    }
+    assert payload["selectedNpc"] not in {
+        "C05", "C09", "C04", "C06",
+    }
+    assert {
+        (item["npcId"], item["actionId"])
+        for item in payload["actions"]
+    } == {
+        ("C05", "inspect-e15-a"),
+        ("C09", "inspect-e16-a"),
+        ("C04", "inspect-e22-a"),
+        ("C06", "inspect-e28-a"),
+    }
+    for item in payload["actions"]:
+        assert set(item) == {
+            "actionId", "npcId", "available", "acquired",
+            "needsDialogue", "selectedNpcMatches", "chapterMatches",
+            "reason",
+        }
+        assert item["available"] is False
+        assert item["acquired"] is False
+        assert item["selectedNpcMatches"] is False
+        assert "evidence" not in item
+        assert "flag" not in item
+        assert "card" not in item
+
+    assert repository.load_state(sid) == before
+    assert repository.load_selection(sid) == before_selection
+
+
+def test_npc_action_positive_and_acquired_state(runtime):
+    app, client, repository, sid, _ = runtime
+
+    state = repository.load_state(sid)
+    updated = GameState.model_validate({
+        **state.model_dump(),
+        "unlocked_characters": [
+            *state.unlocked_characters,
+            "C04",
+        ],
+        "revision": state.revision + 1,
+    })
+    repository.commit_state(expected_state=state, updated_state=updated)
+    app.state.approved_investigation_actions |= frozenset({
+        "inspect-e22-a",
+    })
+    app.state.approved_acquisition_routes["E22"] = proposed_routes(
+        "E22", "CH03"
+    )
+
+    selected = client.post(
+        f"/api/games/{sid}/characters/C04/select"
+    )
+    assert selected.status_code == 200
+
+    response = get_npc_actions(runtime)
+    assert response.status_code == 200
+    item = next(
+        item for item in response.json()["actions"]
+        if item["actionId"] == "inspect-e22-a"
+    )
+    assert item["available"] is True
+    assert item["acquired"] is False
+    assert item["selectedNpcMatches"] is True
+    assert item["chapterMatches"] is True
+    assert item["reason"] is None
+
+    collected = perform(runtime, "inspect-e22-a")
+    assert collected.status_code == 200
+
+    after = get_npc_actions(runtime)
+    assert after.status_code == 200
+    item = next(
+        item for item in after.json()["actions"]
+        if item["actionId"] == "inspect-e22-a"
+    )
+    assert item["available"] is False
+    assert item["acquired"] is True
+    assert item["reason"] == "이미 확보한 자료입니다."
+
+
+def test_npc_action_other_session_denied(runtime):
+    _, _, repository, sid, _ = runtime
+    before = repository.load_state(sid)
+
+    app, _, _, _, _ = runtime
+    with TestClient(app) as outsider:
+        created = outsider.post("/api/games")
+        assert created.status_code == 201
+        response = outsider.get(
+            f"/api/games/{sid}/npc-actions"
+        )
+
+    assert response.status_code == 404
+    assert repository.load_state(sid) == before
 
 
 def test_location_exact_action_mapping(runtime):
@@ -1212,6 +1326,52 @@ def test_legacy_availability_matches_inspection(runtime):
     assert response.json()["evidenceId"] == "E04"
 
     assert client.get(url).json()["items"] == []
+
+    duplicate_before = repository.load_state(sid)
+    duplicate = client.post(
+        f"{url}/E04/inspect",
+        json={
+            "expectedRevision": duplicate_before.revision,
+            "presentedEvidenceIds": ["E01"],
+        },
+    )
+    assert duplicate.status_code == 200
+    assert duplicate.json()["created"] is False
+    assert repository.load_state(sid) == duplicate_before
+
+
+def test_legacy_inspection_stale_revision_is_read_only(runtime):
+    from crimescene.api.expanded_acquisition_runtime import (
+        build_legacy_acquisition_candidate,
+    )
+    from crimescene.scenario.acquisition_policy import AcquisitionPolicy
+
+    app, client, repository, sid, _ = runtime
+    active_npc = repository.load_selection(sid)[0]
+    app.state.approved_acquisition_routes = {
+        "E01": AcquisitionPolicy.model_validate(
+            build_legacy_acquisition_candidate(
+                "E01",
+                {
+                    "origin": "case001_v7_1",
+                    "legacy_rule": {
+                        "holder": active_npc,
+                        "prerequisites": [],
+                        "presentation": [],
+                    },
+                },
+            )
+        ),
+    }
+
+    before = repository.load_state(sid)
+    stale = client.post(
+        f"/api/games/{sid}/legacy-evidence/E01/inspect",
+        json={"expectedRevision": before.revision - 1},
+    )
+
+    assert stale.status_code == 409
+    assert repository.load_state(sid) == before
 
 
 def test_legacy_availability_other_session_denied(runtime):

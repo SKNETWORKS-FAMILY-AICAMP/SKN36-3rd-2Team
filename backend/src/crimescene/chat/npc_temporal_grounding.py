@@ -21,11 +21,20 @@ def approved_ch01_date(manifest: dict) -> str | None:
 
 
 def temporal_question_context(question: str, reference: str | None) -> dict:
-    if reference is None:
+    if not isinstance(question, str):
         return {}
+
+    context = {}
+    year_match = re.search(r"(?<![0-9])(?P<year>[12][0-9]{3})\s*년", question)
+    if year_match:
+        context["requested_year"] = int(year_match["year"])
+
+    if reference is None:
+        return context
+
     base = date.fromisoformat(reference)
     match = re.match(r"^(어제|그제|오늘|사건 당일|사건 전날)(?:\s|$)", question)
-    context = {"reference_date": base.isoformat()}
+    context["reference_date"] = base.isoformat()
     if match:
         offset = {"어제": -1, "그제": -2, "오늘": 0, "사건 당일": 0, "사건 전날": -1}[
             match[1]
@@ -73,6 +82,22 @@ def requested_date_supported(requested: str, sources: tuple[str, ...]) -> bool:
         and (match["year"] is None or int(match["year"]) == target.year)
         for source in sources
         for match in DATE_PATTERN.finditer(source)
+    )
+
+
+YEAR_PATTERN = re.compile(r"(?<![0-9])(?P<year>[12][0-9]{3})\s*년")
+
+
+def requested_year_supported(requested: int, sources: tuple[str, ...]) -> bool:
+    """명시 연도 질문은 같은 연도가 승인 인용문에 있어야 한다."""
+
+    if type(requested) is not int or not 1000 <= requested <= 2999:
+        return False
+
+    return any(
+        int(match["year"]) == requested
+        for source in sources
+        for match in YEAR_PATTERN.finditer(source)
     )
 
 

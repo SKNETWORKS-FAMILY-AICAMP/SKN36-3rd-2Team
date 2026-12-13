@@ -20,6 +20,7 @@ import { useNoteStore } from '../../store/noteStore'
 import { api } from '../../api/client'
 import { ApiHttpError, SERVER_PRESENT_MAX } from '../../api/httpApi'
 import { inspectLegacyEvidence, investigateWithNpc, listLegacyEvidence, progressErrorText } from '../../api/progressApi'
+import { getNpcActions, type NpcActionAccessResponse } from '../../api/locationApi'
 import { NPC_ACTIONS } from '../../data/npcActions'
 import { evidencePhoto } from '../../data/evidenceImages'
 
@@ -39,6 +40,10 @@ const typed = new WeakSet<Message>()
 // Issue #59: NPC 대화 입력 최대 길이
 const MAX_MESSAGE_LENGTH = 200
 const CONSENT_DECLINED_KEY = 'serin-consent-declined'
+
+function actionAvailability(data: NpcActionAccessResponse, actionId: string) {
+  return data.actions.find((action) => action.actionId === actionId)
+}
 
 export default function Chat({
   embedded = false,
@@ -139,7 +144,67 @@ export default function Chat({
   const overServer = draft.length > SERVER_PRESENT_MAX
   // 면담 중 자료 확인: 그 인물·챕터일 때만 버튼을 보이고, 받을 수 있는지는 서버가 정한다
   const npcAction = npcId ? NPC_ACTIONS[npcId] : undefined
-  const showNpcAction = !!npcAction && session?.phase === 'INVESTIGATION' && session.currentChapter === npcAction.chapter
+  const [npcActionAccess, setNpcActionAccess] = useState<{
+    sessionId: string
+    npcId: string
+    chapter: string
+    revision: number
+    available: boolean
+  } | null>(null)
+  useEffect(() => {
+    setNpcActionAccess(null)
+    if (
+      !session ||
+      !npcId ||
+      !npcAction ||
+      session.phase !== 'INVESTIGATION' ||
+      session.currentChapter !== npcAction.chapter
+    ) return
+
+    let alive = true
+    // 인물 전환과 revision 갱신이 연속으로 일어날 때 오래된 응답이
+    // 새 화면의 버튼을 되살리지 않도록 짧게 묶고 현재 상태를 확인한다.
+    const timer = window.setTimeout(() => {
+      void getNpcActions(session.sessionId)
+        .then((data) => {
+          const current = useGameStore.getState().session
+          if (
+            !alive ||
+            !current ||
+            current.sessionId !== session.sessionId ||
+            current.currentChapter !== session.currentChapter ||
+            current.revision !== session.revision ||
+            data.currentChapter !== session.currentChapter ||
+            data.revision !== session.revision
+          ) return
+          const access = actionAvailability(data, npcAction.actionId)
+          setNpcActionAccess({
+            sessionId: session.sessionId,
+            npcId,
+            chapter: session.currentChapter,
+            revision: session.revision,
+            available: access?.available === true,
+          })
+        })
+        .catch(() => {
+          // 접근 조회 실패 시 행동 버튼을 노출하지 않는다.
+        })
+    }, 250)
+
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+    }
+  }, [session?.sessionId, session?.phase, session?.currentChapter, session?.revision, npcId, npcAction?.actionId, npcAction?.chapter])
+  const showNpcAction = Boolean(
+    npcAction &&
+    session &&
+    npcActionAccess?.available &&
+    npcActionAccess.sessionId === session.sessionId &&
+    npcActionAccess.npcId === npcId &&
+    npcActionAccess.chapter === session.currentChapter &&
+    npcActionAccess.revision === session.revision,
+  )
   const [actionBusy, setActionBusy] = useState(false)
   const [actionMsg, setActionMsg] = useState<string | null>(null)
   useEffect(() => setActionMsg(null), [npcId])
@@ -165,20 +230,43 @@ export default function Chat({
   const draftKey = draft.join(',')
   useEffect(() => {
     setLegacy(null)
-    if (!session || !npcId || session.phase !== 'INVESTIGATION') return
+    if (
+      !session ||
+      !npcId ||
+      session.phase !== 'INVESTIGATION' ||
+      typing !== null
+    ) return
     let alive = true
-    // 인물을 빠르게 바꾸면 인물 선택 요청이 몰려 429가 나므로, 0.4초 멈춘 뒤에만 조회한다
+    // 인물 전환·면담 응답 직후에는 서버 revision이 바뀔 수 있으므로,
+    // 0.4초 멈춘 뒤 현재 snapshot을 기준으로만 조회한다.
     const timer = window.setTimeout(() => listLegacyEvidence(session.sessionId, npcId, draft)
       .then((r) => {
-        if (!alive) return
+        const current = useGameStore.getState().session
+        if (
+          !alive ||
+          !current ||
+          current.sessionId !== session.sessionId ||
+          current.currentChapter !== session.currentChapter ||
+          current.activeCharacterId !== npcId ||
+          r.revision !== current.revision
+        ) {
+          // NPC 선택 POST 또는 면담 응답이 먼저 revision을 바꾼 경우
+          // 이전 목록을 화면에 적용하지 않고 최신 상태를 다시 받는다.
+          if (alive) void useGameStore.getState().refresh().catch(() => undefined)
+          return
+        }
         setLegacy({ revision: r.revision, ids: r.items.map((i) => i.evidenceId) })
-        // 다른 인물을 고르면 서버 revision이 1 오르므로 화면 상태도 맞춘다
-        if (r.revision !== useGameStore.getState().session?.revision) void useGameStore.getState().refresh().catch(() => undefined)
       })
-      .catch(() => { /* 조회 실패는 버튼만 숨긴다 */ }), 400)
+      .catch((error) => {
+        if (!alive) return
+        setLegacy(null)
+        if (error instanceof ApiHttpError && [409, 429, 503].includes(error.status)) {
+          setActionMsg(progressErrorText(error))
+        }
+      }), 400)
     return () => { alive = false; window.clearTimeout(timer) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.sessionId, session?.phase, npcId, draftKey, foundCount])
+  }, [session?.sessionId, session?.phase, session?.currentChapter, session?.revision, session?.activeCharacterId, npcId, draftKey, foundCount, typing])
   const takeLegacy = async (evidenceId: string) => {
     if (!session || !legacy || legacyBusy) return
     setLegacyBusy(true); setActionMsg(null)
@@ -456,6 +544,8 @@ export default function Chat({
 
   const found = session?.foundEvidence ?? []
   const busy = typing !== null || collecting !== null
+  // 종료·지목 단계에서는 기록을 열람할 수만 있고 면담/증거 제시 요청은 보내지 않는다.
+  const readOnly = session?.phase === 'FINISHED' || session?.phase === 'ACCUSATION'
 
   // ============================================================
   // Issue #59: 입력 길이 제한 및 전송 검증
@@ -476,6 +566,7 @@ export default function Chat({
       overServer ||
       question.length > MAX_MESSAGE_LENGTH ||
       busy ||
+      readOnly ||
       !session
     ) {
       return
@@ -515,7 +606,7 @@ export default function Chat({
             <li key={n.id}>
               <button
                 type="button"
-                disabled={busy}
+                disabled={readOnly || busy}
                 className={`${styles.polaroid} ${active ? styles.current : ''}`}
                 onClick={() => selectNpc(n.id)}
                 aria-current={active}
@@ -634,7 +725,7 @@ export default function Chat({
                   type="button"
                   key={item.evidenceId}
                   className={styles.collectButton}
-                  disabled={busy}
+                  disabled={readOnly || busy}
                   onClick={() =>
                     void collect(item.evidenceId)
                   }
@@ -861,7 +952,7 @@ export default function Chat({
               type="button"
               className="btn"
               onClick={() => setPickOpen(true)}
-              disabled={busy}
+              disabled={readOnly || busy}
               data-tutorial="interview-present"
             >
               <FileSearch size={16} />
@@ -869,19 +960,19 @@ export default function Chat({
             </button>
             {officialInterview && (
               <button type="button" className="btn btn--primary"
-                disabled={busy || officialInterview.busy}
+                disabled={readOnly || busy || officialInterview.busy}
                 onClick={() => void officialInterview.onComplete()}>
                 {officialInterview.busy ? '면담 확인 중…' : officialInterview.completed ? '공식 면담 기록 다시 확인' : '학적 변경 경위 공식 면담 (진행 필수)'}
               </button>
             )}
             {showNpcAction && (
-              <button type="button" className="btn" onClick={() => void checkNpcAction()} disabled={busy || actionBusy}>
+              <button type="button" className="btn" onClick={() => void checkNpcAction()} disabled={readOnly || busy || actionBusy}>
                 <FolderSearch size={16} />
                 {actionBusy ? '확인 중…' : '관련 자료 확인'}
               </button>
             )}
             {legacy?.ids.map((id) => (
-              <button key={id} type="button" className="btn" onClick={() => void takeLegacy(id)} disabled={busy || legacyBusy}>
+              <button key={id} type="button" className="btn" onClick={() => void takeLegacy(id)} disabled={readOnly || busy || legacyBusy}>
                 <FolderSearch size={16} />
                 {legacyBusy ? '확인 중…' : `자료 확보${evidence[id]?.title ?? session?.evidenceNames?.[id] ? ` · ${label(id)}` : ''}`}
               </button>
@@ -905,7 +996,7 @@ export default function Chat({
               type="button"
               className="btn"
               onClick={() => void askHint()}
-              disabled={hintBusy}
+              disabled={readOnly || hintBusy}
               data-tutorial="interview-hint"
             >
               <Lightbulb size={16} />
@@ -914,10 +1005,13 @@ export default function Chat({
 
             {/* Issue #59: 최대 200자 입력창 */}
 
+            {readOnly && <p className={styles.actionMsg} role="status">종료된 수사 기록은 읽기 전용입니다. 새 면담이나 증거 제시는 시작할 수 없습니다.</p>}
+
             <div className={styles.inputRow}>
             <div className={styles.messageField} data-tutorial="interview-input">
               <textarea
                 value={text}
+                readOnly={readOnly}
                 rows={1}
                 maxLength={MAX_MESSAGE_LENGTH}
                 placeholder={embedded ? `${npc.name}에게 질문하기` : `${npc.name}에게 질문하기 (Enter 전송 · Shift+Enter 줄바꿈)`}
@@ -955,6 +1049,7 @@ export default function Chat({
               type="submit"
               className={`${styles.send} ${draft.length ? styles.sendPresent : ''}`}
               disabled={
+                readOnly ||
                 busy ||
                 (!text.trim() && !draft.length) ||
                 overServer ||

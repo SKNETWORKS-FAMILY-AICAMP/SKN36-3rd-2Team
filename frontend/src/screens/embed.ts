@@ -6,6 +6,8 @@
 export interface EmbedProps {
   embedded?: boolean
   onNpcSelect?: (npcId: string) => void
+  onEvidenceSelect?: (evidenceId: string) => void
+  initialEvidenceId?: string | null
 }
 
 /** 통합 화면에서 알림을 눌렀을 때 Play가 열 대상 */

@@ -22,6 +22,24 @@ export interface LocationAccessResponse {
   locations: LocationAccess[]
 }
 
+export interface NpcActionAccess {
+  actionId: string
+  npcId: string
+  available: boolean
+  acquired: boolean
+  needsDialogue: boolean
+  selectedNpcMatches: boolean
+  chapterMatches: boolean
+  reason?: string | null
+}
+
+export interface NpcActionAccessResponse {
+  currentChapter: string
+  revision: number
+  selectedNpc?: string | null
+  actions: NpcActionAccess[]
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -68,6 +86,37 @@ function isLocationResponse(value: unknown): value is LocationAccessResponse {
   )
 }
 
+function isNpcAction(value: unknown): value is NpcActionAccess {
+  return (
+    isRecord(value) &&
+    typeof value.actionId === 'string' &&
+    typeof value.npcId === 'string' &&
+    typeof value.available === 'boolean' &&
+    typeof value.acquired === 'boolean' &&
+    typeof value.needsDialogue === 'boolean' &&
+    typeof value.selectedNpcMatches === 'boolean' &&
+    typeof value.chapterMatches === 'boolean' &&
+    (value.reason === undefined ||
+      value.reason === null ||
+      typeof value.reason === 'string')
+  )
+}
+
+function isNpcActionResponse(value: unknown): value is NpcActionAccessResponse {
+  return (
+    isRecord(value) &&
+    typeof value.currentChapter === 'string' &&
+    typeof value.revision === 'number' &&
+    Number.isInteger(value.revision) &&
+    value.revision >= 0 &&
+    (value.selectedNpc === undefined ||
+      value.selectedNpc === null ||
+      typeof value.selectedNpc === 'string') &&
+    Array.isArray(value.actions) &&
+    value.actions.every(isNpcAction)
+  )
+}
+
 export async function getLocations(
   sessionId: string,
 ): Promise<LocationAccessResponse> {
@@ -81,6 +130,24 @@ export async function getLocations(
 
   if (!isLocationResponse(result)) {
     throw new Error('장소 접근 권한 응답 형식이 올바르지 않습니다.')
+  }
+
+  return result
+}
+
+export async function getNpcActions(
+  sessionId: string,
+): Promise<NpcActionAccessResponse> {
+  const result = await request<unknown>(
+    `/games/${encodeURIComponent(sessionId)}/npc-actions`,
+    {
+      method: 'GET',
+      cache: 'no-store',
+    },
+  )
+
+  if (!isNpcActionResponse(result)) {
+    throw new Error('NPC 조사 접근 권한 응답 형식이 올바르지 않습니다.')
   }
 
   return result

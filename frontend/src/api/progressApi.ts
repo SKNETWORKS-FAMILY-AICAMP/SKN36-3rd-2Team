@@ -57,6 +57,7 @@ export function progressErrorText(error: unknown): string {
     return '아직 확인할 수 없습니다. 다른 단서를 먼저 찾아 보세요.'
   }
   if (status === 409) return '게임 상태가 바뀌었습니다. 다시 시도해 주세요.'
+  if (status === 429) return '요청이 잠시 몰렸습니다. 잠시 후 다시 시도해 주세요.'
   if (status === 503) return '지금은 자료를 불러올 수 없습니다. 잠시 후 다시 시도해 주세요.'
   return error instanceof Error ? error.message : '요청에 실패했습니다.'
 }

@@ -54,9 +54,10 @@
 .cinematicPage {
   position: relative;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
+  align-items: stretch;
+  justify-content: stretch;
+  min-height: 100dvh;
+  height: 100dvh;
   overflow: hidden;
   background: #090a0c;
 }
@@ -67,8 +68,8 @@
   background:
     linear-gradient(
       180deg,
-      rgba(5, 6, 8, 0.3),
-      rgba(5, 6, 8, 0.82)
+      rgba(5, 6, 8, 0.14),
+      rgba(5, 6, 8, 0.64)
     ),
     radial-gradient(
       ellipse at 50% 35%,
@@ -81,15 +82,28 @@
 .cinematicMain {
   position: relative;
   z-index: 1;
-  width: min(900px, 100%);
-  margin: auto;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  min-height: 100dvh;
+  margin: 0;
 }
 
 .cinematicScene {
-  padding: clamp(24px, 5vw, 56px);
-  border: 1px solid rgba(190, 158, 104, 0.25);
-  background: rgba(10, 10, 12, 0.85);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+  width: 100%;
+  box-sizing: border-box;
+  padding: clamp(32px, 8vh, 84px) 16px clamp(24px, 5vh, 48px);
+  border: 0;
+  background: linear-gradient(180deg, transparent 0%, rgba(10, 10, 12, .58) 30%, rgba(10, 10, 12, .94) 100%);
+  box-shadow: none;
+}
+
+.cinematicScene > * {
+  width: min(1040px, 100%);
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .sceneChapter {
@@ -101,7 +115,8 @@
 }
 
 .cinematicScene .sceneTitle {
-  margin: 0 0 36px;
+  margin-top: 0;
+  margin-bottom: 36px;
   font-size: clamp(29px, 4vw, 46px);
   line-height: 1.35;
   color: var(--paper-100);
@@ -111,7 +126,7 @@
 .sceneLines {
   display: grid;
   gap: 16px;
-  min-height: 220px;
+  min-height: 0;
 }
 
 .sceneLines p {
@@ -129,7 +144,7 @@
   display: flex;
   align-items: center;
   gap: 20px;
-  margin-top: 40px;
+  margin-top: 32px;
   padding-top: 20px;
   border-top: 1px solid rgba(190, 158, 104, 0.2);
 }
@@ -180,12 +195,11 @@
 
 @media (max-width: 620px) {
   .cinematicPage {
-    padding: 20px 14px;
     overflow: auto;
   }
 
   .cinematicScene {
-    padding: 24px 18px;
+    padding: 72px 16px 18px;
   }
 
   .sceneLines {
@@ -199,6 +213,16 @@
 
   .sceneNext {
     width: 100%;
+  }
+}
+
+@media (max-height: 560px) and (min-width: 621px) {
+  .cinematicScene {
+    padding-top: 44px;
+  }
+
+  .cinematicScene .sceneTitle {
+    margin-bottom: 18px;
   }
 }
 

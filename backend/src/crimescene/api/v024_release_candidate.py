@@ -24,6 +24,7 @@ from crimescene.scenario.acquisition_policy import AcquisitionPolicy
 
 CONTENT_VERSION = "case001_1120"
 PROTECTED_IDS = frozenset({"E26", "E27", "E29", "E30"})
+EXCLUDED_NPC_CARD_IDS = frozenset({"K-C10-10"})
 HEX64 = set("0123456789abcdef")
 RAG_COLLECTIONS = {
     "revision1": "case001_rag_1120_revision1",
@@ -366,6 +367,24 @@ def _preflight_dataset(dataset_root, candidate, base_manifest):
     return target, records, documents, cards, policies
 
 
+def _validate_excluded_npc_cards(candidate, base_manifest):
+    base_cards = set(base_manifest.get("approved_npc_cards", {}))
+    new_cards = set(candidate.get("approved_npc_cards", {})) - base_cards
+    if EXCLUDED_NPC_CARD_IDS.intersection(new_cards):
+        raise PermissionError("Excluded NPC card cannot be approved")
+    base_response_ids = {
+        (item.get("card_id"), item.get("intent"))
+        for item in base_manifest.get("approved_npc_responses", [])
+    }
+    for item in candidate.get("approved_npc_responses", []):
+        identity = (item.get("card_id"), item.get("intent"))
+        if (
+            identity not in base_response_ids
+            and item.get("card_id") in EXCLUDED_NPC_CARD_IDS
+        ):
+            raise PermissionError("Excluded NPC response cannot be approved")
+
+
 def build_candidate(
     *,
     base_manifest,
@@ -516,6 +535,7 @@ def build_candidate(
         if candidate.get("approved_acquisition_routes", {}).get(key) != before_protected["approved_acquisition_routes"].get(key):
             raise PermissionError("Protected acquisition contract changed")
     _validate_e07(candidate, catalog)
+    _validate_excluded_npc_cards(candidate, base_manifest)
     new_evidence = set(candidate.get("approved_evidence", {})) - set(
         base_manifest.get("approved_evidence", {})
     )

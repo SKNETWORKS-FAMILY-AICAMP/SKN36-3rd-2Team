@@ -21,6 +21,7 @@ from crimescene.api.v024_release_candidate import (
     _merge_response_safe,
     _preflight_dataset,
     _resolve_source_hash,
+    _validate_excluded_npc_cards,
 )
 from crimescene.scenario.schemas.access_policy import AccessPolicy
 
@@ -179,6 +180,14 @@ def test_candidate_merges_reject_existing_contract_overwrite_and_duplicate():
         _merge_response_safe(
             [{"card_id": "C10", "intent": "RELATIONSHIP"}],
             [{"card_id": "C10", "intent": "RELATIONSHIP"}],
+        )
+
+
+def test_k_c10_10_is_excluded_from_actual_release_candidates():
+    with pytest.raises(PermissionError):
+        _validate_excluded_npc_cards(
+            {"approved_npc_cards": {"K-C10-10": {}}, "approved_npc_responses": []},
+            {"approved_npc_cards": {}, "approved_npc_responses": []},
         )
 
 

@@ -357,7 +357,7 @@ def test_e26_http_collects_once(runtime):
 
     response = perform(runtime, "inspect-e26-a")
 
-    assert response.status_code == 200, response.text
+    assert response.status_code == 200
     assert response.json()["created"] is True
     assert response.json()["evidenceId"] == "E26"
 
@@ -1309,10 +1309,42 @@ def test_legacy_availability_matches_inspection(runtime):
     assert response.status_code == 200
     assert response.json() == {
         "revision": collected.revision,
-        "items": [{"evidenceId": "E04"}],
+        "items": [],
     }
 
     assert repository.load_state(sid) == collected
+
+    spoof = client.post(
+        f"{url}/E04/inspect",
+        json={
+            "expectedRevision": collected.revision,
+            "presentedEvidenceIds": ["E01"],
+        },
+    )
+    assert spoof.status_code == 403
+    assert repository.load_state(sid) == collected
+
+    # A draft/query parameter cannot create presentation history. Simulate
+    # the actual NPC chat transaction recording E01 before checking E04.
+    presented = GameState.model_validate({
+        **collected.model_dump(),
+        "presented": {
+            **collected.presented,
+            active_npc: ["E01"],
+        },
+        "revision": collected.revision + 1,
+    })
+    collected = repository.commit_state(
+        expected_state=collected,
+        updated_state=presented,
+    )
+
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.json() == {
+        "revision": collected.revision,
+        "items": [{"evidenceId": "E04"}],
+    }
 
     response = client.post(
         f"{url}/E04/inspect",
@@ -1338,6 +1370,139 @@ def test_legacy_availability_matches_inspection(runtime):
     assert duplicate.status_code == 200
     assert duplicate.json()["created"] is False
     assert repository.load_state(sid) == duplicate_before
+
+
+def test_legacy_multi_step_contracts_require_recorded_presentations(runtime):
+    """Legacy E03/E06 must use server presentation history, not draft chips."""
+    from crimescene.api.expanded_acquisition_runtime import (
+        build_legacy_acquisition_candidate,
+    )
+    from crimescene.scenario.acquisition_policy import AcquisitionPolicy
+
+    app, client, repository, sid, settings = runtime
+    active_npc = repository.load_selection(sid)[0]
+
+    def policy(eid, prerequisites, presentations):
+        return AcquisitionPolicy.model_validate(
+            build_legacy_acquisition_candidate(
+                eid,
+                {
+                    "origin": "case001_v7_1",
+                    "legacy_rule": {
+                        "holder": active_npc,
+                        "prerequisites": prerequisites,
+                        "presentation": presentations,
+                    },
+                },
+            )
+        )
+
+    app.state.approved_acquisition_routes = {
+        "E03": policy("E03", ["E02"], [f"{active_npc}:E02"]),
+        "E06": policy(
+            "E06",
+            ["E03", "E04", "E05"],
+            [f"{active_npc}:E04", f"{active_npc}:E05"],
+        ),
+    }
+    url = f"/api/games/{sid}/legacy-evidence"
+
+    state = repository.load_state(sid)
+    state = repository.commit_state(
+        expected_state=state,
+        updated_state=GameState.model_validate({
+            **state.model_dump(),
+            "evidence": {
+                **state.evidence,
+                "E02": {"stage": "found"},
+            },
+            "score": state.score + app.state.dialogue_resources.evidence_rules["E02"].score,
+            "revision": state.revision + 1,
+        }),
+    )
+    settings["django_prerequisites"] = ["E02"]
+
+    # A draft attachment in POST must not satisfy E02 presentation.
+    response = client.post(
+        f"{url}/E03/inspect",
+        json={
+            "expectedRevision": state.revision,
+            "presentedEvidenceIds": ["E02"],
+        },
+    )
+    assert response.status_code == 403
+    assert client.get(url).json()["items"] == []
+
+    state = repository.commit_state(
+        expected_state=state,
+        updated_state=GameState.model_validate({
+            **state.model_dump(),
+            "presented": {**state.presented, active_npc: ["E02"]},
+            "revision": state.revision + 1,
+        }),
+    )
+    assert client.get(url).json()["items"] == [{"evidenceId": "E03"}]
+    assert repository.load_state(sid) == state
+
+    response = client.post(
+        f"{url}/E03/inspect",
+        json={
+            "expectedRevision": state.revision,
+            "presentedEvidenceIds": ["E02"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    state = repository.load_state(sid)
+
+    # E06 requires all three pieces of evidence, but only E04/E05 are
+    # presentations. One missing presentation must keep it unavailable.
+    state = repository.commit_state(
+        expected_state=state,
+        updated_state=GameState.model_validate({
+            **state.model_dump(),
+            "evidence": {
+                **state.evidence,
+                "E04": {"stage": "found"},
+                "E05": {"stage": "found"},
+            },
+            "score": state.score
+            + app.state.dialogue_resources.evidence_rules["E04"].score
+            + app.state.dialogue_resources.evidence_rules["E05"].score,
+            "presented": {**state.presented, active_npc: ["E02", "E04"]},
+            "revision": state.revision + 1,
+        }),
+    )
+    settings["django_prerequisites"] = ["E03", "E04", "E05"]
+
+    assert client.get(url).json()["items"] == []
+    response = client.post(
+        f"{url}/E06/inspect",
+        json={
+            "expectedRevision": state.revision,
+            "presentedEvidenceIds": ["E04", "E05"],
+        },
+    )
+    assert response.status_code == 403
+
+    state = repository.commit_state(
+        expected_state=state,
+        updated_state=GameState.model_validate({
+            **state.model_dump(),
+            "presented": {**state.presented, active_npc: ["E02", "E04", "E05"]},
+            "revision": state.revision + 1,
+        }),
+    )
+    assert client.get(url).json()["items"] == [{"evidenceId": "E06"}]
+
+    response = client.post(
+        f"{url}/E06/inspect",
+        json={
+            "expectedRevision": state.revision,
+            "presentedEvidenceIds": ["E04", "E05"],
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["evidenceId"] == "E06"
 
 
 def test_legacy_inspection_stale_revision_is_read_only(runtime):

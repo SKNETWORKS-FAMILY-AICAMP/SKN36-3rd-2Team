@@ -60,6 +60,22 @@ _OCCUPATION_ACTION = re.compile(
     r"[.!?~]*"
 )
 
+# 도메인 업무 질문도 프로필 검색으로 연결한다. 업무라는 단어만으로
+# 사실을 공개하지 않고, 감사·회계·검증 문맥이 함께 있을 때만 확장한다.
+_AUDIT_OCCUPATION = re.compile(
+    r"(?:(?:당신|선생님)(?:은|의)?\s*)?"
+    r"(?:데이터\s*)?(?:감사|회계\s*감사|감사\s*업무|감사\s*일)"
+    r"(?:를|을|이|가|은|는)?\s*"
+    r"(?:담당(?:하시는|하는|하셨던)?\s*)?"
+    r"(?:업무|일|직무|역할)?\s*"
+    r"(?:이|가|은|는)?\s*"
+    r"(?:뭐(?:예요|에요|야|죠)?|무엇(?:인가요|입니까|이죠)?|"
+    r"뭔가요|어떤가요|무슨\s*일인가요|담당하(?:나요|셨나요|시나요))"
+    r"[.!?~]*"
+)
+
+_AUDIT_TERMS = re.compile(r"감사|회계|검증|감사\s*업무|감사\s*일|감사\s*직무")
+
 
 def is_occupation_question(question: str) -> bool:
     value = _bounded_profile_question(question)
@@ -67,6 +83,7 @@ def is_occupation_question(question: str) -> bool:
     return bool(
         _OCCUPATION_QUESTION.fullmatch(value)
         or _OCCUPATION_ACTION.fullmatch(value)
+        or _AUDIT_OCCUPATION.fullmatch(value)
     )
 
 
@@ -231,6 +248,8 @@ def profile_search_suffix(question: str) -> str:
         return ""
 
     if is_occupation_question(question):
+        if _AUDIT_TERMS.search(question):
+            return "데이터 감사 회계 감사 검증 파일 변경 업무 직무 담당 역할"
         return "직업 직책 소속 담당 업무 직무 과거 직업 현재 역할"
 
     if normalize_npc_question(question) == RELATION_QUESTION:

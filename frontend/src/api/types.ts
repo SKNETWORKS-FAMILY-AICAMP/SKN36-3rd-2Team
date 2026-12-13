@@ -43,6 +43,18 @@ export interface SessionState {
   /** 민감 기록 열람 동의를 지금 요청할 수 있는지 / 이미 동의했는지 (서버 판단). 동의만으로 기록이 열리지는 않는다 */
   consentAvailable?: boolean
   consentGranted?: boolean
+  /** 서버가 실제로 검증해 기록한 재구성 완료 상태 */
+  reconstructionCompleted?: boolean
+  /** 기존 세션에는 비어 있을 수 있는 공개 추론 기록 */
+  inferenceHistory?: InferenceHistoryItem[]
+}
+
+export interface InferenceHistoryItem {
+  status: 'verified'
+  meaning: string
+  /** 보호 증거가 포함된 조합은 서버가 비워서 반환한다. */
+  evidenceIds: string[]
+  revision: number
 }
 
 /** 사건 재구성 항목: 동기·접근·시간·은폐. 항목마다 보유 증거 2~3개, 3항목 이상 제출 */
@@ -129,6 +141,16 @@ export interface AccuseResponse {
   endingKind?: 'NORMAL' | 'DEEP'
   /** 성공 엔딩에서만 반환되는 서버 검증 사실 */
   truth?: EndingTruth | null
+}
+
+export type ReconstructionResultStatus = 'accepted' | 'already_known' | 'needs_review'
+
+export interface ReconstructionResponse {
+  accepted: boolean
+  created: boolean
+  revision: number
+  status?: ReconstructionResultStatus
+  meaning?: string
 }
 
 /** 서버 엔딩(GET /ending)을 최종 화면용 응답으로 바꾼다. 지목·포기·새로고침 복구가 같이 쓴다. */

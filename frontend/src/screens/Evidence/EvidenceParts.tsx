@@ -44,7 +44,7 @@ function loadFoundChapters(sessionId: string, revision: number) {
   return foundCache.map
 }
 
-function useFoundChapter(id: string) {
+export function useFoundChapter(id: string) {
   const sessionId = useGameStore((s) => s.session?.sessionId)
   const revision = useGameStore((s) => s.session?.revision ?? 0)
   const [ch, setCh] = useState<string>()

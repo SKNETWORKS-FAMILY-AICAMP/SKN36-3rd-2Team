@@ -7,6 +7,7 @@ export interface EmbedProps {
   embedded?: boolean
   onNpcSelect?: (npcId: string) => void
   onEvidenceSelect?: (evidenceId: string) => void
+  onTimelineSelect?: () => void
   initialEvidenceId?: string | null
 }
 

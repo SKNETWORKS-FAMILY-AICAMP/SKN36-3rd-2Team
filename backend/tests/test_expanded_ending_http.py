@@ -219,6 +219,12 @@ def test_full_ending(runtime):
 
     assert response.status_code == 200
     assert response.json()["accepted"] is True
+    assert response.json()["status"] == "accepted"
+    assert response.json()["meaning"] == "사건 재구성이 수사 기록에 반영되었습니다."
+
+    state = runtime[2].load_state(runtime[3])
+    assert runtime[1].get(f"/api/games/{runtime[3]}").json()["reconstructionCompleted"] is True
+    assert state.inference_history == []
 
     assert accuse(runtime).status_code == 200
 
@@ -267,6 +273,8 @@ def test_wrong_reconstruction_not_granted(runtime):
 
     assert response.status_code == 200
     assert response.json()["accepted"] is False
+    assert response.json()["status"] == "needs_review"
+    assert response.json()["meaning"] == "전체 근거의 연결성을 다시 확인해 주세요."
 
     _, _, repository, sid, _ = runtime
 
@@ -301,6 +309,17 @@ def test_reconstruction_idempotent(runtime):
     assert response.status_code == 200
     assert response.json()["created"] is False
     assert repository.load_state(sid) == before
+
+
+def test_finished_session_reconstruction_is_read_only(runtime):
+    prepare(runtime)
+
+    assert reconstruct(runtime).status_code == 200
+    assert accuse(runtime).status_code == 200
+
+    response = reconstruct(runtime)
+
+    assert response.status_code == 403
 
 
 def test_legacy_truth_cannot_finish_expanded_game(runtime):

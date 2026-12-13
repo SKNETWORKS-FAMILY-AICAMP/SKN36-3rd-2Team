@@ -41,6 +41,30 @@ class EvidenceState(BaseModel):
     ] | None = None
 
 
+class InferenceRecord(BaseModel):
+    """서버가 실제로 검증·기록한 추론 제출 이력.
+
+    이전 SQLite 저장에는 이 필드가 없으므로 GameState의 기본값으로
+    호환성을 유지한다. 내부 inference_id는 API에서 그대로 노출하지 않는다.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        frozen=True,
+    )
+
+    inference_id: str = Field(
+        pattern=r"^INF_[A-Z0-9_]+$",
+        min_length=5,
+    )
+    evidence_ids: tuple[str, ...] = Field(
+        min_length=2,
+        max_length=3,
+    )
+    revision: int = Field(ge=0)
+
+
 class GameState(BaseModel):
     """CASE-001 플레이어의 현재 게임 진행 상태.
 
@@ -95,6 +119,12 @@ class GameState(BaseModel):
 
     # 게임 진행 플래그
     flags: list[str]
+
+    # 실제 서버가 승인한 추론 제출만 기록한다. 기존 세션에는 비어 있다.
+    inference_history: list[InferenceRecord] = Field(
+        default_factory=list,
+        max_length=100,
+    )
 
     # Explicit player consent; not subject consent or safety approval.
     e30_player_consent: bool = False

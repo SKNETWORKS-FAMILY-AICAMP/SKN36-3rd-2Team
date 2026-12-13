@@ -161,8 +161,20 @@ def test_valid_inference_persists(runtime):
     after = repository.load_state(sid)
 
     assert "INF_ACCESS_WINDOW" in after.flags
+    assert len(after.inference_history) == 1
+    assert after.inference_history[0].inference_id == "INF_ACCESS_WINDOW"
+    assert after.inference_history[0].evidence_ids == ("E21", "E23")
     assert after.revision == before.revision + 1
     assert after.score == before.score
+
+    state_response = runtime[1].get(f"/api/games/{sid}")
+    assert state_response.status_code == 200
+    assert state_response.json()["inferenceHistory"] == [{
+        "status": "verified",
+        "meaning": "서버가 승인한 증거 관계가 수사 기록에 남아 있습니다.",
+        "evidenceIds": ["E21", "E23"],
+        "revision": after.revision,
+    }]
 
 
 def test_duplicate_inference_is_idempotent(runtime):

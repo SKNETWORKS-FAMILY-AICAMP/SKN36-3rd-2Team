@@ -7,6 +7,10 @@ from dataclasses import dataclass
 from datetime import date, time
 
 from crimescene.chat.expanded_personas import NAMES
+from crimescene.api.public_relationship_projection import (
+    public_relationship_status,
+    public_relationship_type,
+)
 from crimescene.scenario.acquisition_policy import AcquisitionPolicy
 from crimescene.scenario.document_access import select_authorized_player_documents
 from crimescene.scenario.evidence_disclosure import redact_uncollected_evidence_references
@@ -144,17 +148,33 @@ def public_relationship_edges(candidates):
         identity = hashlib.sha256(f"CASE-001:public-record:{a}:{b}".encode()).hexdigest()
         if (a, b) in planned:
             relation = "E01 · 신고 전 상의 예정"
+            candidate_kind = "PLANNED"
         else:
             sources = ", ".join(sorted(ids)[:3])
             if len(ids) > 3:
                 sources += f" 외 {len(ids) - 3}건"
             relation = f"{sources} · 자료 공동 언급 (관계 미확정)"
+            candidate_kind = "CO_MENTION"
+        confirmation_status = public_relationship_status(
+            "documented_in_game",
+            relation,
+            candidate_kind=candidate_kind,
+        )
         edges.append({
             "id": f"public_{identity}",
             "sourceId": a,
             "targetId": b,
             "relation": relation,
+            "relationType": public_relationship_type(
+                relation,
+                status=confirmation_status,
+            ),
+            "confirmationStatus": confirmation_status,
+            "temporalContext": "UNKNOWN",
+            "incidentYear": None,
             "evidenceIds": sorted(ids),
+            "statementCharacterIds": [],
+            "inferenceRefs": [],
         })
     return tuple(edges)
 

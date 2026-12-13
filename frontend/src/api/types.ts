@@ -105,7 +105,19 @@ export interface EvidenceDetail {
 
 export interface RelationGraph {
   nodes: { id: string; unlocked: boolean }[]
-  edges: { id: string; source: string; target: string; label: string; evidenceIds?: string[] }[]
+  edges: {
+    id: string
+    source: string
+    target: string
+    label: string
+    relationType?: string
+    confirmationStatus?: 'VERIFIED_FACT' | 'CHARACTER_CLAIM' | 'PLANNED_EVENT' | 'CO_MENTION' | 'VERIFIED_CONFLICT'
+    temporalContext?: string
+    incidentYear?: number | null
+    evidenceIds?: string[]
+    statementCharacterIds?: string[]
+    inferenceRefs?: string[]
+  }[]
 }
 
 export type AccuseResult = 'FULL' | 'ESTIMATED' | 'WRONG' | 'NOT_ENOUGH_EVIDENCE'

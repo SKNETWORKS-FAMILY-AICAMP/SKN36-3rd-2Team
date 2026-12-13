@@ -70,6 +70,13 @@ from crimescene.api.evidence_image_service import (
 from crimescene.api.story_event_progress import (
     stage_story_events,
 )
+from crimescene.api.public_relationship_projection import (
+    public_inference_refs,
+    public_relationship_status,
+    public_relationship_type,
+    public_statement_character_ids,
+    public_temporal_context,
+)
 from crimescene.chat.llm_client import LLMProviderError
 from crimescene.chat.npc_history_display import render_stored_npc_message
 from crimescene.chat.npc_persona import EXPECTED_CHARACTER_IDS
@@ -446,8 +453,27 @@ class RelationshipEdgeResponse(BaseModel):
     sourceId: str
     targetId: str
     relation: str
+    # 공개된 관계의 의미를 구분하기 위한 표시용 메타데이터입니다.
+    # 서버가 승인한 관계만 이 projection에 도달하므로 프론트엔드는
+    # 이 값을 근거로 새로운 관계를 추론하지 않습니다.
+    relationType: str = "documented_relation"
+    confirmationStatus: Literal[
+        "VERIFIED_FACT",
+        "CHARACTER_CLAIM",
+        "PLANNED_EVENT",
+        "CO_MENTION",
+        "VERIFIED_CONFLICT",
+    ] = "VERIFIED_FACT"
+    temporalContext: str = "UNKNOWN"
+    incidentYear: int | None = None
     # 공개된 관계를 뒷받침하는, 현재 확보한 증거만 연결한다.
     evidenceIds: list[str] = Field(default_factory=list)
+    # 실제로 공개된 면담 주체가 있을 때만 제공한다. 원문/내부 문서 ID는
+    # 반환하지 않는다.
+    statementCharacterIds: list[str] = Field(default_factory=list)
+    # 현재 GameState에는 관계와 추론을 직접 연결하는 공개 계약이 없으므로
+    # 근거가 확인된 경우에만 확장할 수 있도록 빈 배열을 기본값으로 둔다.
+    inferenceRefs: list[str] = Field(default_factory=list)
 
 
 class RelationshipResponse(BaseModel):
@@ -3071,21 +3097,51 @@ def create_app(
                     ):
                         continue
 
+                    source_edge = trusted_by_id.get(relation.edge_id)
+                    if source_edge is None:
+                        # search_character_relations already validates this;
+                        # keep the endpoint fail-closed if that contract ever
+                        # changes.
+                        continue
+
+                    confirmation_status = public_relationship_status(
+                        source_edge.truth_status,
+                        source_edge.relation,
+                    )
+                    relation_type = public_relationship_type(
+                        source_edge.relation,
+                        status=confirmation_status,
+                    )
+                    public_evidence_ids = sorted({
+                        evidence_id
+                        for evidence_id in (
+                            getattr(source_edge, "required_evidence", ()) or ()
+                        )
+                        if state.evidence.get(evidence_id) is not None
+                        and state.evidence[evidence_id].stage in {"found", "resolved"}
+                        and evidence_id not in {"E26", "E30"}
+                    })
+
                     edges[relation.edge_id] = RelationshipEdgeResponse(
                         id=relation.edge_id,
                         sourceId=relation.source_id,
                         targetId=relation.target_id,
                         relation=relation.relation,
-                        evidenceIds=sorted({
-                            evidence_id
-                            for evidence_id in (
-                                getattr(trusted_by_id.get(relation.edge_id), "required_evidence", ())
-                                or ()
-                            )
-                            if state.evidence.get(evidence_id) is not None
-                            and state.evidence[evidence_id].stage in {"found", "resolved"}
-                            and evidence_id not in {"E26", "E30"}
-                        }),
+                        relationType=relation_type,
+                        confirmationStatus=confirmation_status,
+                        temporalContext=public_temporal_context(
+                            source_edge.incident_year,
+                        ),
+                        incidentYear=source_edge.incident_year,
+                        evidenceIds=public_evidence_ids,
+                        statementCharacterIds=public_statement_character_ids(
+                            source_edge,
+                            visible_ids,
+                        ),
+                        inferenceRefs=public_inference_refs(
+                            public_evidence_ids,
+                            state,
+                        ),
                     )
 
         except (Neo4jError, ServiceUnavailable, SessionExpired):
@@ -3134,6 +3190,10 @@ def create_app(
                 for edge in public_relationship_edges(
                     item for item in candidates if item[0] in approved_ids
                 ):
+                    edge["inferenceRefs"] = public_inference_refs(
+                        edge.get("evidenceIds", ()),
+                        state,
+                    )
                     edges[edge["id"]] = RelationshipEdgeResponse(**edge)
 
         if repository.load_state(session_id) != state:

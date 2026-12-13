@@ -2,12 +2,18 @@
 
 import hashlib
 import json
+import os
+import re
 from types import MappingProxyType
 
 from crimescene.scenario.chapter_progress import ChapterUnlockRule
 
 VERSION = "case001_1120"
 RELEASE = "v0.15.0"
+CANDIDATE_MANIFEST_SHA256 = (
+    "5af78b00e658beadb4721b168c53d5d7c85bdb312f3da2017f4395ae031f7845"
+)
+V024_FINAL_MANIFEST_ENV = "CRIMESCENE_V024_FINAL_MANIFEST_SHA256"
 
 # Bind the local policy to the verified immutable release.
 MANIFEST_SHA256 = (
@@ -46,6 +52,46 @@ FINAL_FLAGS = frozenset({
 })
 
 
+def configured_release_manifest_checksum(release_version):
+    """Return only a separately configured published checksum.
+
+    The v0.24 candidate digest is deliberately not accepted as a runtime
+    release binding.  Until AWS provides the final published manifest digest,
+    v0.24 remains unavailable to the chapter/component loaders.
+    """
+    if release_version != "v0.24.0":
+        return RELEASE_MANIFEST_CHECKSUMS.get(release_version)
+    value = os.getenv(V024_FINAL_MANIFEST_ENV, "").strip()
+    if (
+        not re.fullmatch(r"[0-9a-f]{64}", value)
+        or value == CANDIDATE_MANIFEST_SHA256
+    ):
+        return None
+    return value
+
+
+def _validate_v024_e07_contract(manifest):
+    contract = manifest.get("approved_evidence", {}).get("E07")
+    route = manifest.get("approved_acquisition_routes", {}).get("E07")
+    routes = route.get("routes") if isinstance(route, dict) else None
+    policy = routes[0].get("policy") if isinstance(routes, list) and routes else None
+    if (
+        not isinstance(contract, dict)
+        or contract.get("score") != 2
+        or contract.get("required_evidence") != ["E03", "E04"]
+        or not isinstance(contract.get("legacy_document_id"), str)
+        or not isinstance(contract.get("legacy_content_hash"), str)
+        or "E07" not in manifest.get("approved_legacy_publication_ids", [])
+        or not isinstance(route, dict)
+        or route.get("evidence_id") != "E07"
+        or not isinstance(policy, dict)
+        or policy.get("required_character") != "C08"
+        or policy.get("required_evidence") != ["E03", "E04"]
+        or policy.get("required_presentations") != ["C08:E04"]
+    ):
+        raise PermissionError("Invalid v0.24 E07 publication contract")
+
+
 def build_expanded_chapter_rules():
     """Construct immutable server-side chapter rules."""
 
@@ -78,9 +124,10 @@ def configure_expanded_chapters(
 ):
     """Reject unverified release/chapter policy combinations."""
 
-    expected_checksum = RELEASE_MANIFEST_CHECKSUMS.get(
-        release_version
-    )
+    expected_checksum = configured_release_manifest_checksum(release_version)
+
+    if release_version == "v0.24.0" and expected_checksum is None:
+        raise PermissionError("Final v0.24 manifest checksum unavailable")
 
     if expected_checksum is None:
         if manifest.get("approved_e26_inference") is True:
@@ -122,8 +169,12 @@ def configure_expanded_chapters(
     ).issubset(approved):
         raise PermissionError("Chapter evidence not published")
 
-    if {"E07", "E30"}.intersection(approved):
+    if "E30" in approved:
         raise PermissionError("Protected evidence published")
+    if "E07" in approved:
+        if release_version != "v0.24.0":
+            raise PermissionError("E07 is unavailable before v0.24.0")
+        _validate_v024_e07_contract(manifest)
 
     if app.state.e26_section_a_approved is not True:
         raise PermissionError("E26 section A not approved")
@@ -140,7 +191,7 @@ def configure_expanded_chapters(
 def resolve_component_release_version(manifest, release_version):
     """Inherit unchanged components only for verified releases."""
     if release_version not in {
-        "v0.21.0", "v0.22.0", "v0.23.0"
+        "v0.21.0", "v0.22.0", "v0.23.0", "v0.24.0"
     }:
         return release_version
 
@@ -153,7 +204,8 @@ def resolve_component_release_version(manifest, release_version):
         ).encode("utf-8")
     ).hexdigest()
 
-    if digest != RELEASE_MANIFEST_CHECKSUMS[release_version]:
+    expected_checksum = configured_release_manifest_checksum(release_version)
+    if expected_checksum is None or digest != expected_checksum:
         raise PermissionError("Unapproved inherited component manifest")
 
     if release_version == "v0.22.0":

@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import os
+import re
 from collections.abc import Callable
 
 from fastapi import HTTPException
@@ -20,6 +22,17 @@ from crimescene.scenario.e30_contact import (
 )
 
 ApprovalCheck = Callable[[GameState], bool]
+
+V023_RELEASE_CHECKSUM = (
+    "sha256:bd551c61d3b9f6099d31d26f65567b840d26e9c5ffc71089bca6485136545c27"
+)
+V023_CONSENT_REVIEW_VERSION = "v0.23.1"
+V024_RELEASE_VERSION = "v0.24.0"
+V024_CONSENT_REVIEW_VERSION = "v0.24.1"
+V024_CANDIDATE_MANIFEST_CHECKSUM = (
+    "sha256:5af78b00e658beadb4721b168c53d5d7c85bdb312f3da2017f4395ae031f7845"
+)
+V024_FINAL_MANIFEST_ENV = "CRIMESCENE_V024_FINAL_MANIFEST_SHA256"
 
 
 class E30ConsentRequest(BaseModel):
@@ -87,12 +100,21 @@ def resolve_inherited_e30_review_key(
 ) -> str:
     """Preserve consent only for one verified immutable transition."""
 
-    if (
-        release_version != "v0.23.0"
-        or release_checksum != "sha256:bd551c61d3b9f6099d31d26f65567b840d26e9c5ffc71089bca6485136545c27"
-        or review_version != "v0.23.1"
-        or equivalence_verified is not True
-    ):
+    valid_v023 = (
+        release_version == "v0.23.0"
+        and release_checksum == V023_RELEASE_CHECKSUM
+        and review_version == V023_CONSENT_REVIEW_VERSION
+    )
+    final_v024 = os.getenv(V024_FINAL_MANIFEST_ENV, "").strip()
+    valid_v024 = (
+        release_version == V024_RELEASE_VERSION
+        and review_version == V024_CONSENT_REVIEW_VERSION
+        and re.fullmatch(r"[0-9a-f]{64}", final_v024) is not None
+        and "sha256:" + final_v024 == release_checksum
+        and release_checksum != V024_CANDIDATE_MANIFEST_CHECKSUM
+    )
+    if (not (valid_v023 or valid_v024)
+            or equivalence_verified is not True):
         raise PermissionError(
             "Unverified consent contract inheritance"
         )

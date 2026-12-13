@@ -47,3 +47,21 @@ def test_unverified_transition_rejected(
             review,
             equivalence_verified=verified,
         )
+
+
+def test_v024_inheritance_requires_final_checksum_and_new_review(monkeypatch):
+    final = "a" * 64
+    monkeypatch.setenv("CRIMESCENE_V024_FINAL_MANIFEST_SHA256", final)
+
+    inherited = resolve_inherited_e30_review_key(
+        "v0.24.0",
+        f"sha256:{final}",
+        "v0.24.1",
+        equivalence_verified=True,
+    )
+
+    assert inherited == build_e30_consent_review_key(
+        "v0.22.0",
+        OLD_CHECKSUM,
+        "v0.22.1",
+    )

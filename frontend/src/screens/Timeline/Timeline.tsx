@@ -134,7 +134,7 @@ export function TimelineList({ items, seen, canMark }: { items: TimelineItem[]; 
   )
 }
 
-export default function Timeline({ embedded = false }: EmbedProps = {}) {
+export default function Timeline({ embedded = false, readOnly = false }: EmbedProps = {}) {
   const sessionId = useGameStore((s) => s.session?.sessionId)
   const revision = useGameStore((s) => s.session?.revision)
   const [data, setData] = useState<TimelineData | null>(null)
@@ -167,7 +167,7 @@ export default function Timeline({ embedded = false }: EmbedProps = {}) {
         : !loaded ? <p className={styles.empty} role="status">불러오는 중입니다.</p>
 : !data ? <p className={styles.empty} role="status">서버 준비 중입니다. 알게 된 사실이 생기면 여기에 순서대로 쌓입니다.</p>
         : data.items.length === 0 ? <p className={styles.empty} role="status">아직 알게 된 사실이 없습니다. 증거를 모으고 인물에게 질문해 보세요.</p>
-        : <TimelineList items={data.items} seen={seen} canMark={data.contradictionMarkingAvailable} />}
+        : <TimelineList items={data.items} seen={seen} canMark={data.contradictionMarkingAvailable && !readOnly} />}
     </section>
   )
 }

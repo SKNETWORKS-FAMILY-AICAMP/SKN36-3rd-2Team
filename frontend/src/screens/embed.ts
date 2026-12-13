@@ -5,6 +5,8 @@
  */
 export interface EmbedProps {
   embedded?: boolean
+  /** 종료 세션 아카이브에서 서버 상태를 바꾸는 동작을 숨긴다. */
+  readOnly?: boolean
   onNpcSelect?: (npcId: string) => void
   onEvidenceSelect?: (evidenceId: string) => void
   onTimelineSelect?: () => void

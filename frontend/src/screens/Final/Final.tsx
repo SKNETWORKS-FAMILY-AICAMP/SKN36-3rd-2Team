@@ -798,6 +798,13 @@ export default function Final() {
           <button
             type="button"
             className="btn"
+            onClick={() => navigate('/archive')}
+          >
+            종합 사건 아카이브
+          </button>
+          <button
+            type="button"
+            className="btn"
             onClick={replayStory}
           >
             엔딩 스토리 다시 보기

@@ -27,11 +27,13 @@ function EvidenceThumb({ src }: { src: string }) {
 
 function EvidenceContext({
   detail,
+  readOnly = false,
   onNpcSelect,
   onEvidenceSelect,
   onTimelineSelect,
 }: {
   detail: EvidenceDetail | undefined
+  readOnly?: boolean
   onNpcSelect?: (npcId: string) => void
   onEvidenceSelect?: (evidenceId: string) => void
   onTimelineSelect?: () => void
@@ -82,10 +84,10 @@ function EvidenceContext({
         </div>
       </section>
 
-      <section className={styles.contextSection}>
+      {!readOnly && <section className={styles.contextSection}>
         <h2>추가 조사 방향</h2>
         <p className={styles.contextMuted}>{holderUnlocked ? '관련 인물에게 자료를 제시하거나 원문에 적힌 사실을 후속 질문으로 확인하세요.' : '관련 인물이 아직 해금되지 않아 면담을 권장할 수 없습니다.'}</p>
-      </section>
+      </section>}
     </aside>
   )
 }
@@ -100,7 +102,7 @@ const ROUTE_FILTERS: { key: RouteFilter; label: string }[] = [
 const LOCKED_EVIDENCE_LABEL = '잠김 · 목표 또는 면담의 후속 행동 필요'
 
 // onClose: 통합 화면 팝업을 닫는 함수(「이 증거로 질문」 뒤에 부른다)
-export default function Evidence({ embedded = false, onNpcSelect, onEvidenceSelect, onTimelineSelect, initialEvidenceId, onClose }: EmbedProps & { onClose?: () => void } = {}) {
+export default function Evidence({ embedded = false, readOnly = false, onNpcSelect, onEvidenceSelect, onTimelineSelect, initialEvidenceId, onClose }: EmbedProps & { onClose?: () => void } = {}) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const session = useGameStore((s) => s.session)
@@ -295,10 +297,10 @@ export default function Evidence({ embedded = false, onNpcSelect, onEvidenceSele
                 {/* 동작 버튼을 비교 내용 위에 둔다(스크롤 없이 바로 보이게) */}
                 <div className={styles.compareActions}>
                   {/* 퍼즐을 열지는 서버가 정한다(CH02 수사 중일 때만 조회) */}
-                  <FundGapEntry picks={picks} enabled={picks.length === 2 && session?.currentChapter === 'CH02' && session.phase === 'INVESTIGATION'} />
+                  {!readOnly && <FundGapEntry picks={picks} enabled={picks.length === 2 && session?.currentChapter === 'CH02' && session.phase === 'INVESTIGATION'} />}
                   {/* 수사 중에 증거 2~3개를 고르면 보인다. 맞는 조합인지는 서버가 정한다 */}
-                  <InferenceEntry picks={picks} />
-                  {picks.length === 2 && (
+                  {!readOnly && <InferenceEntry picks={picks} />}
+                  {!readOnly && picks.length === 2 && (
                     <button type="button" className={`btn btn--sm ${styles.askBtn}`} onClick={askWithPicks}>
                       {askWho ? `${askWho}에게 두 증거로 질문` : '두 증거로 질문'}
                     </button>
@@ -353,14 +355,14 @@ export default function Evidence({ embedded = false, onNpcSelect, onEvidenceSele
                     <EvidenceBody
                       body={(cur ? cur.body : detail.body) ?? "증거 원문은 아직 서버에서 제공되지 않았습니다."}
                     />
-                    <button
+                    {!readOnly && <button
                       type="button"
                       className={`btn btn--sm ${styles.askBtn}`}
                       disabled={draft.includes(detail.id) || draft.length >= MAX_DRAFT}
                       onClick={() => { if (addDraft(detail.id)) goAsk() }}
                     >
                       {draft.includes(detail.id) ? '질문 칸에 붙음 ✓' : draft.length >= MAX_DRAFT ? `최대 ${MAX_DRAFT}개까지 붙일 수 있음` : askWho ? `${askWho}에게 이 증거로 질문` : '이 증거로 질문'}
-                    </button>
+                    </button>}
                   </>
                 )
               })()}
@@ -400,6 +402,7 @@ export default function Evidence({ embedded = false, onNpcSelect, onEvidenceSele
         </aside>
         <EvidenceContext
           detail={detail}
+          readOnly={readOnly}
           onNpcSelect={onNpcSelect}
           onEvidenceSelect={onEvidenceSelect ?? ((id) => navigate(`/evidence?evidenceId=${encodeURIComponent(id)}`))}
           onTimelineSelect={onTimelineSelect ?? (() => navigate('/play'))}

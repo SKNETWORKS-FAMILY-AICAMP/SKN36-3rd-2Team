@@ -2,6 +2,7 @@
 
 from crimescene.api.expanded_acquisition_runtime import (
     load_published_acquisition_policies,
+    resolve_legacy_publication_ids,
     validate_e26_release_contract,
 )
 from crimescene.api.expanded_release_runtime import (
@@ -138,6 +139,7 @@ def configure_published_investigations(
 
     app.state.e26_section_a_approved = validate_e26_release_contract(manifest)
     app.state.approved_acquisition_routes = policies
+    app.state.legacy_publication_ids = resolve_legacy_publication_ids(manifest)
     app.state.approved_investigation_actions = frozenset(actions)
     app.state.investigation_release_version = release_version
 

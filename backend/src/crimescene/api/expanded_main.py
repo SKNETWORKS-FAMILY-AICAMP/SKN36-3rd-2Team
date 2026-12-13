@@ -139,6 +139,7 @@ RUNTIME_ATTRIBUTES = (
     "e30_subject_approval_check",
     "e30_protected_content_loader",
     "approved_acquisition_routes",
+    "legacy_publication_ids",
     "e26_section_a_approved",
     "approved_investigation_actions",
     "investigation_release_version",

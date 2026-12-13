@@ -11,7 +11,9 @@ from crimescene.api.django_content_client import (
     ContentServiceNotFoundError,
     DjangoContentClient,
 )
-from crimescene.api.expanded_acquisition_runtime import LEGACY_PUBLICATION_IDS
+from crimescene.api.expanded_acquisition_runtime import (
+    LEGACY_PUBLICATION_IDS,
+)
 from crimescene.scenario.acquisition_policy import (
     AcquisitionPolicy,
     allows_acquisition,
@@ -1214,7 +1216,13 @@ def create_investigation_router(
         if "CH01" not in state.unlocked_chapters:
             raise HTTPException(403, "Chapter unavailable")
 
-        if evidence_id not in LEGACY_PUBLICATION_IDS:
+        legacy_ids = getattr(
+            request.app.state,
+            "legacy_publication_ids",
+            LEGACY_PUBLICATION_IDS,
+        )
+
+        if evidence_id not in legacy_ids:
             raise HTTPException(404, "Evidence not published")
 
         resources = getattr(request.app.state, "dialogue_resources", None)
@@ -1378,7 +1386,13 @@ def create_investigation_router(
 
         items = []
 
-        for evidence_id in sorted(LEGACY_PUBLICATION_IDS):
+        legacy_ids = getattr(
+            request.app.state,
+            "legacy_publication_ids",
+            LEGACY_PUBLICATION_IDS,
+        )
+
+        for evidence_id in sorted(legacy_ids):
             item = state.evidence.get(evidence_id)
 
             if item is not None and item.stage in {"found", "resolved"}:

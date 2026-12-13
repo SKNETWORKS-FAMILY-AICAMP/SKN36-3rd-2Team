@@ -361,6 +361,27 @@ APPROVED_RESPONSE_INTENTS = frozenset({
 )
 
 
+def _manifest_response_intent_bindings(manifest):
+    """Return card-scoped intent extensions, never a global allowlist."""
+    bindings = manifest.get("approved_response_intent_bindings", {})
+    if not isinstance(bindings, dict):
+        raise PermissionError("Invalid response intent bindings")
+
+    normalized = {}
+    for card_id, value in bindings.items():
+        intents = value.get("intents") if isinstance(value, dict) else value
+        if (
+            not isinstance(card_id, str)
+            or not isinstance(intents, list)
+            or not intents
+            or any(not isinstance(intent, str) or not intent for intent in intents)
+            or len(intents) != len(set(intents))
+        ):
+            raise PermissionError("Invalid response intent binding")
+        normalized[card_id] = frozenset(intents)
+    return normalized
+
+
 FIELD_RECORD_PUBLIC_ID = "PUBLIC-K-C05-04-FIELD_RECORD"
 
 _FIELD_RECORD_QUESTIONS = frozenset({
@@ -419,6 +440,14 @@ def load_approved_responses(manifest, dataset_root):
         )
     if not isinstance(contracts, list) or len(contracts) > 100:
         raise ValueError("Invalid approved speech contracts")
+    intent_bindings = _manifest_response_intent_bindings(manifest)
+    contract_card_ids = {
+        item.get("card_id")
+        for item in contracts
+        if isinstance(item, dict)
+    }
+    if not set(intent_bindings).issubset(contract_card_ids):
+        raise PermissionError("Unbound response intent binding")
     paths = list(
         (dataset_root.parent / "case001_1120_source").rglob(
             "08_NPC_KNOWLEDGE_CARDS.csv"
@@ -441,16 +470,22 @@ def load_approved_responses(manifest, dataset_root):
         chapters = contract["chapters"]
         stage = contract["max_stage"]
         mandatory = contract["mandatory"]
+        bound_intents = intent_bindings.get(cid, frozenset())
+        intent_allowed = (
+            intent in APPROVED_RESPONSE_INTENTS
+            or intent in bound_intents
+        )
         if (
             row is None
             or row["npc_id"] != npc
             or contract["source_sha256"] != digest
             or contract["text_sha256"] != hashlib.sha256(speech.encode()).hexdigest()
             or (
-                intent not in APPROVED_RESPONSE_INTENTS
+                not intent_allowed
                 or (
                     intent not in {"ALIBI", "RELATIONSHIP"}
                     and (npc, cid, intent) not in INITIAL_CLAIM_CONTRACTS
+                    and intent not in bound_intents
                 )
             )
             or policy.required_character != npc

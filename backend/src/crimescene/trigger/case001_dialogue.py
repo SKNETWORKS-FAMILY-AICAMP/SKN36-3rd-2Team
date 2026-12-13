@@ -133,31 +133,69 @@ def build_case001_recipients(
             for evidence_id in required:
                 recipients[evidence_id].add(npc)
 
-    # The published acquisition policy is independent of NPC knowledge.
-    # Authorize only the reviewed legacy E04 presentation dependency.
-    # This grants neither E04 itself nor any private knowledge card.
+    # Presentation permission is independent of evidence acquisition.
+    # Only exact, published legacy contracts can supplement recipients.
+    reviewed_dependencies = {
+        "E03": ("C06", {"E02"}, {"C06:E02"}),
+        "E04": ("C04", {"E01"}, {"C04:E01"}),
+        "E06": (
+            "C04",
+            {"E03", "E04", "E05"},
+            {"C04:E04", "C04:E05"},
+        ),
+        "E07": (
+            "C08",
+            {"E03", "E04"},
+            {"C08:E04"},
+        ),
+    }
+
     if approved_acquisition_routes is not None:
         if not isinstance(approved_acquisition_routes, Mapping):
             raise TypeError("Approved acquisition routes must be a mapping")
 
-        acquisition = approved_acquisition_routes.get("E04")
-
-        if (
-            isinstance(acquisition, AcquisitionPolicy)
-            and acquisition.evidence_id == "E04"
-            and len(acquisition.routes) == 1
-            and {"E01", "E04"}.issubset(evidence_rules)
-        ):
-            route = acquisition.routes[0]
+        for target, contract in reviewed_dependencies.items():
+            npc, prerequisites, presentations = contract
+            acquisition = approved_acquisition_routes.get(target)
 
             if (
-                route.route_id == "E04-LEGACY"
-                and route.chapter == "CH01"
-                and route.action_flag == "ACT_LEGACY_E04_INSPECTED"
-                and route.policy.required_character == "C04"
-                and route.policy.required_presentations == ["C04:E01"]
+                not isinstance(acquisition, AcquisitionPolicy)
+                or acquisition.evidence_id != target
+                or len(acquisition.routes) != 1
+                or not ({target} | prerequisites).issubset(evidence_rules)
             ):
-                recipients["E01"].add("C04")
+                continue
+
+            route = acquisition.routes[0]
+            policy = route.policy
+
+            if (
+                route.route_id != f"{target}-LEGACY"
+                or route.chapter != "CH01"
+                or route.action_flag != f"ACT_LEGACY_{target}_INSPECTED"
+                or policy.required_character != npc
+                or set(policy.required_evidence) != prerequisites
+                or len(policy.required_evidence) != len(prerequisites)
+                or set(policy.required_presentations) != presentations
+                or len(policy.required_presentations) != len(presentations)
+                or policy.required_flags
+                or policy.required_topics
+                or policy.required_disclosed_cards
+                or policy.required_ending is not None
+                or policy.required_npc_stage is not None
+            ):
+                continue
+
+            for presentation in presentations:
+                recipient, evidence_id = presentation.split(":", 1)
+
+                if (
+                    recipient == npc
+                    and evidence_id in prerequisites
+                    and evidence_id in evidence_rules
+                    and evidence_id not in {"E26", "E30"}
+                ):
+                    recipients[evidence_id].add(recipient)
 
     return {
         evidence_id: frozenset(npc_ids) for evidence_id, npc_ids in recipients.items()
@@ -312,8 +350,8 @@ def run_case001_npc_dialogue(
             {"approved_acquisition_routes": approved_acquisition_routes}
             if (
                 state.content_version == "case001_1120"
-                and state.current_chapter == "CH01"
-                and presented_evidence_id == "E01"
+                and "CH01" in state.unlocked_chapters
+                and (presented_evidence_id or presented_evidence_ids)
                 and approved_acquisition_routes is not None
             )
             else {}

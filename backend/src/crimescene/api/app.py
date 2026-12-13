@@ -1845,8 +1845,7 @@ def create_app(
 
         if (
             state.content_version == "case001_1120"
-            and state.current_chapter == "CH01"
-            and evidence_ids == ("E01",)
+            and bool(evidence_ids)
         ):
             acquisition_routes = getattr(
                 request.app.state,

@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Bot, Copy, ExternalLink, X } from 'lucide-react'
 import {
@@ -12,6 +12,7 @@ import DetectiveOllamaChat from './DetectiveOllamaChat'
 interface Props {
   sessionId: string
   inline?: boolean
+  autoOpen?: boolean
   onClose?: () => void
   mode?: 'chat' | 'external'
 }
@@ -19,6 +20,7 @@ interface Props {
 export default function DetectivePartner({
   sessionId,
   inline = false,
+  autoOpen = false,
   onClose,
   mode = 'chat',
 }: Props) {
@@ -34,6 +36,17 @@ export default function DetectivePartner({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
+
+  useEffect(() => {
+    if (!autoOpen || inline) return
+
+    const element = dialog.current
+
+    if (element && !element.open) {
+      element.showModal()
+      setDialogOpen(true)
+    }
+  }, [autoOpen, inline])
 
   const reset = () => {
     setDialogOpen(false)
@@ -241,6 +254,7 @@ export default function DetectivePartner({
 
   return (
     <>
+      {!autoOpen && (
       <button
         type="button"
         className="btn btn--sm"
@@ -256,13 +270,17 @@ export default function DetectivePartner({
         <Bot size={16} />
         <span className={styles.buttonLabel}>{title}</span>
       </button>
+      )}
 
       {createPortal(
         <dialog
           ref={dialog}
           className={`${styles.dialog} ${externalMode ? '' : styles.chatDialog}`}
           aria-labelledby={titleId}
-          onClose={reset}
+          onClose={() => {
+            reset()
+            onClose?.()
+          }}
         >
           {content}
         </dialog>,

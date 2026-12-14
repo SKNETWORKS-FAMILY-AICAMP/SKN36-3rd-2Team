@@ -627,3 +627,87 @@
   overflow: visible;
   line-height: 1.9;
 }
+
+
+/* INTERLUDE_CINEMATIC_POLISH_V3 */
+
+.dialog.cinematic {
+  border: 0;
+  box-shadow: none;
+}
+
+/* The fade spans the viewport rather than the text container. */
+.dialog.cinematic::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent 40%,
+    rgba(5, 5, 6, .10) 55%,
+    rgba(5, 5, 6, .66) 82%,
+    rgba(5, 5, 6, .94) 100%
+  );
+}
+
+.dialog.cinematic .lineBox,
+.dialog.cinematic .storyText {
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  min-height: 0;
+  padding: 12px 0 16px;
+}
+
+.dialog.cinematic .lineText,
+.dialog.cinematic .storyText {
+  text-shadow: 0 2px 8px #000, 0 1px 2px #000;
+}
+
+.dialog.cinematic .actions {
+  background: transparent;
+  border: 0;
+  padding: 6px 0 clamp(24px, 5dvh, 48px);
+}
+
+.dialog.cinematic .secondary {
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: #d8c8ad;
+  background: transparent;
+}
+
+.dialog.cinematic .secondary:hover:not(:disabled) {
+  border-color: rgba(197, 164, 113, .35);
+  background: rgba(197, 164, 113, .10);
+}
+
+.dialog.cinematic .primary {
+  border: 0;
+  border-radius: 5px;
+  background: #b79a67;
+}
+
+.dialog.cinematic .primary:hover:not(:disabled) {
+  background: #d0b582;
+}
+
+@media (max-width: 640px) {
+  .dialog.cinematic .lineBox,
+  .dialog.cinematic .storyText {
+    padding: 8px 4px 12px;
+  }
+
+  .dialog.cinematic .actions {
+    padding-bottom: max(18px, env(safe-area-inset-bottom, 0px));
+    gap: 6px;
+  }
+
+  .dialog.cinematic .actions > button {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+}

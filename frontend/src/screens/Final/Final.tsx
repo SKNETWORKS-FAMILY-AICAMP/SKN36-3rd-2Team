@@ -72,6 +72,46 @@ function deepEndingBackground(chapter: string): string {
   return `${import.meta.env.BASE_URL}assets/backgrounds/${filename}`
 }
 
+// FULL and ESTIMATED use public, scene-specific backgrounds.
+// Protected ending assets remain controlled by the server.
+function alternateEndingBackground(
+  kind: 'FULL' | 'ESTIMATED',
+  chapter: string,
+): string {
+  const full = [
+    ['FINAL CHAPTER', 'bg_office_optimized.webp'],
+    ['RECORD 01', 'bg_records.webp'],
+    ['RECORD 02', 'bg_counsel.webp'],
+    ['RECORD 03', 'bg_security.webp'],
+    ['FINAL', 'bg_meeting.webp'],
+    ['VERDICT', 'bg_desk.webp'],
+    ['THE TRUTH', 'bg_stairs.webp'],
+    ['EPILOGUE', 'bg_albumroom.webp'],
+  ] as const
+
+  const estimated = [
+    ['FINAL CHAPTER', 'bg_meeting.webp'],
+    ['RECORD 01', 'bg_records.webp'],
+    ['RECORD 02', 'bg_admin.webp'],
+    ['RECORD 03', 'bg_corridor.webp'],
+    ['VERDICT', 'bg_desk.webp'],
+    ['EPILOGUE', 'bg_albumroom.webp'],
+    ['FINAL', 'bg_meeting.webp'],
+  ] as const
+
+  const backgrounds = kind === 'FULL' ? full : estimated
+
+  const filename = chapter === 'EPILOGUE'
+    ? kind === 'FULL'
+      ? 'bg_lobby_optimized.webp'
+      : 'bg_backdoor.webp'
+    : backgrounds.find(([prefix]) =>
+        chapter.startsWith(prefix)
+      )?.[1] ?? 'bg_corridor.webp'
+
+  return `${import.meta.env.BASE_URL}assets/backgrounds/${filename}`
+}
+
 function loadEndingStep(
   sessionId: string,
   max: number,
@@ -422,7 +462,9 @@ export default function Final() {
 
   const mappedBackground = isDeepStory
     ? deepEndingBackground(currentChapter)
-    : sceneFallbackUrl
+    : sceneKind === 'FULL' || sceneKind === 'ESTIMATED'
+      ? alternateEndingBackground(sceneKind, currentChapter)
+      : sceneFallbackUrl
 
   const sceneUrl = !protectedMedia || !final ? ''
     : [

@@ -155,6 +155,7 @@ RUNTIME_ATTRIBUTES = (
     "story_event_bindings",
     "story_event_conditions",
     "chapter_interludes_enabled",
+    "final_relationship_edges",
 )
 
 
@@ -429,6 +430,18 @@ async def _load_expanded_lifespan(
                     truth_path=TRUTH_PATH,
                     required=require_truth == "true",
                 )
+            )
+
+            from crimescene.api.final_relationship_runtime import (
+                configure_final_relationships,
+            )
+
+            configure_final_relationships(
+                app=app,
+                manifest=manifest,
+                release_version=RELEASE_VERSION,
+                release_root=RELEASE_ROOT,
+                catalog_path=CATALOG_PATH,
             )
 
             app.state.expanded_runtime_ready = True

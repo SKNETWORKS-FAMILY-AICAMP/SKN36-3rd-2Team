@@ -3195,6 +3195,17 @@ def create_app(
                     )
                     edges[edge["id"]] = RelationshipEdgeResponse(**edge)
 
+        from crimescene.api.final_relationship_runtime import (
+            project_final_relationships,
+        )
+
+        for edge in project_final_relationships(
+            state,
+            getattr(request.app.state, "final_relationship_edges", ()),
+            visible_ids,
+        ):
+            edges[edge["id"]] = RelationshipEdgeResponse(**edge)
+
         if repository.load_state(session_id) != state:
             raise HTTPException(
                 status_code=409,

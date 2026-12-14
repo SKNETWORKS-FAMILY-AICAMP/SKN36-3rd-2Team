@@ -143,8 +143,7 @@ export default function Relations({ embedded = false, onNpcSelect, onEvidenceSel
         </div>
         {archiveView && !loading && !error && graph && (
           <p className={styles.archiveCount}>
-            공개 관계 {publicEdges.length} / 표시 {edges.length}
-            {' · 서버 응답 관계 '}{graph.edges.length}개
+            확인된 관계 {publicEdges.length}개 · 표시 {edges.length}개
           </p>
         )}
         <div className={styles.legend} aria-label="관계 상태 범례">{(Object.keys(STATUS_LABEL) as PublicStatus[]).map((status) => <span key={status} className={styles.legendItem}><i className={`${styles.legendLine} ${styles[`status_${status}`]}`} aria-hidden="true" />{statusLabel(status)}</span>)}</div>

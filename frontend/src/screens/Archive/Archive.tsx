@@ -231,6 +231,17 @@ export default function Archive() {
           </div>
           <section className={styles.explanation}><h2>승인된 엔딩 설명</h2><p>{ending?.explanation ?? '서버에 공개된 엔딩 설명이 없습니다.'}</p>{ending?.key === 'FULL' || ending?.key === 'DEEP' ? final?.response.truth && <dl><div><dt>범인</dt><dd>{npcName(final.response.truth.perpetratorId)}</dd></div><div><dt>동기</dt><dd>{final.response.truth.motive}</dd></div><div><dt>사망 원인</dt><dd>{final.response.truth.causeOfDeath}</dd></div><div><dt>범행 수법</dt><dd>{final.response.truth.crimeMethod}</dd></div></dl> : null}</section>
           <div className={styles.progressGrid}><article><h2>챕터 진행</h2><p>{session.unlockedChapters?.join(' · ') ?? '확인 불가'}</p><small>현재 챕터 {session.currentChapter ?? '확인 불가'} · 종료 상태</small></article><article><h2>검증된 추론</h2><p>{session.inferenceHistory?.length ?? 0}건</p><small>서버가 기록한 비교 결과만 포함합니다.</small></article><article><h2>사건 재구성</h2><p>{session.reconstructionCompleted ? '완료' : '미완료 또는 미기록'}</p><small>과거 제출 조합은 서버가 저장하지 않았으면 복원하지 않습니다.</small></article></div>
+          <section className={styles.reportRelations}>
+            <Relations
+              embedded
+              archiveView
+              onNpcSelect={(id) => {
+                setNpcId(id)
+                setTab('conversations')
+              }}
+              onEvidenceSelect={openEvidence}
+            />
+          </section>
           <section className={styles.replayGuide}><h2>미완료 조사와 재플레이</h2><p>현재 엔딩에서 공개되지 않은 자료의 제목·보유자·획득 조건은 추정하지 않습니다. 다른 조사 방향은 새 세션에서 직접 확인할 수 있습니다.</p><button type="button" className="btn" onClick={() => void openNewGame()} disabled={newGameBusy}>{newGameBusy ? '준비 중…' : '새로운 수사 시작'}</button></section>
         </section>
       case 'evidence':
@@ -345,7 +356,7 @@ export default function Archive() {
   }
 
   return <div className={styles.page}>
-    <header className={styles.header}><div><p className={styles.kicker}>CASE 001 · READ-ONLY ARCHIVE</p><h1 className="serif">사건 기록 아카이브</h1><p>종료 세션 · {sessionId.slice(0, 8)}… · 서버 상태를 변경하지 않는 열람 화면</p></div><div className={styles.headerActions}><button type="button" className="btn" onClick={() => navigate('/final')}>최종 화면</button><button type="button" className="btn" disabled={newGameBusy} onClick={() => void openNewGame()}>{newGameBusy ? '준비 중…' : '새로운 수사 시작'}</button></div></header>
+    <header className={styles.header}><div><p className={styles.kicker}>CASE 001 · READ-ONLY ARCHIVE</p><h1 className="serif">사건 기록 아카이브</h1></div><div className={styles.headerActions}><button type="button" className="btn" onClick={() => navigate('/final')}>최종 화면</button><button type="button" className="btn" disabled={newGameBusy} onClick={() => void openNewGame()}>{newGameBusy ? '준비 중…' : '새로운 수사 시작'}</button></div></header>
     <nav className={styles.tabs} aria-label="사건 아카이브 메뉴">{TABS.map((item) => <button key={item.key} type="button" className={tab === item.key ? styles.tabActive : ''} aria-current={tab === item.key ? 'page' : undefined} onClick={() => setTab(item.key)}>{item.label}</button>)}</nav>
     <main className={styles.main}>{renderContent()}</main>
   </div>

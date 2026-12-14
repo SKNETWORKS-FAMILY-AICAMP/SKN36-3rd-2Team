@@ -14,6 +14,7 @@ import VisualNovelDialogue from '../../components/VisualNovelDialogue'
 import LoadingStatus from '../../components/LoadingStatus'
 import GameSettingsButton from '../../components/GameSettingsButton'
 import StoryHistory from '../../components/StoryHistory'
+import Relations from '../Relations/Relations'
 import { npcName } from '../../data/characters'
 import {
   useGameStore,
@@ -869,6 +870,18 @@ export default function Final() {
                 <dd>{response.truth.crimeMethod}</dd>
               </div>
             </dl>
+          </section>
+        )}
+
+        {finishedSession && (
+          <section className={styles.reportRelations}
+            aria-label="최종 인물 관계도">
+            <Relations
+              embedded
+              archiveView
+              onNpcSelect={() => navigate('/archive')}
+              onEvidenceSelect={() => navigate('/archive')}
+            />
           </section>
         )}
 

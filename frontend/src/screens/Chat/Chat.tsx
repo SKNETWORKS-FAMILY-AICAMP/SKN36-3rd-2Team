@@ -88,23 +88,6 @@ export default function Chat({
   useEffect(() => {
     useChatStore.setState({ error: null, canRetry: false })
   }, [npcId, currentChapter])
-  const [waitingSeconds, setWaitingSeconds] = useState(0)
-
-  useEffect(() => {
-    setWaitingSeconds(0)
-
-    if (typing === null || typing !== npcId) return
-
-    const startedAt = Date.now()
-
-    const timer = window.setInterval(() => {
-      setWaitingSeconds(
-        Math.floor((Date.now() - startedAt) / 1000),
-      )
-    }, 1000)
-
-    return () => window.clearInterval(timer)
-  }, [typing, npcId])
   const canRetry = useChatStore((s) => s.canRetry)
   const send = useChatStore((s) => s.send)
   // 진술 저장: 메시지 id는 새로고침하면 바뀌므로 인물+내용으로 구분한다
@@ -897,14 +880,6 @@ export default function Chat({
                     <i />
                     <i />
                   </p>
-                  {waitingSeconds >= 8 && (
-                    <span className={styles.slowNote} role="status">
-                      {waitingSeconds >= 30
-                        ? '응답이 지연되고 있습니다. 중복 질문은 전송하지 마세요.'
-                        : '관련 진술과 수사 기록을 확인하고 있습니다.'}
-                      {' · '}{waitingSeconds}초
-                    </span>
-                  )}
                 </div>
               </div>
             )}

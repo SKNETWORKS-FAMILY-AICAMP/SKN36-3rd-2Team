@@ -62,6 +62,29 @@ def validate_e26_followup_contract(manifest):
             )
 
 
+def validate_e07_release_contract(manifest, release_version):
+    """Keep E07 unavailable to pre-v0.24 runtimes."""
+    approved = manifest.get("approved_evidence", {})
+    if "E07" not in approved:
+        return
+    if release_version != "v0.24.0":
+        raise PermissionError("E07 is unavailable before v0.24.0")
+    contract = approved["E07"]
+    route = manifest.get("approved_acquisition_routes", {}).get("E07")
+    routes = route.get("routes") if isinstance(route, dict) else None
+    policy = routes[0].get("policy") if isinstance(routes, list) and routes else None
+    if (
+        contract.get("score") != 2
+        or contract.get("required_evidence") != ["E03", "E04"]
+        or "E07" not in manifest.get("approved_legacy_publication_ids", [])
+        or not isinstance(policy, dict)
+        or policy.get("required_character") != "C08"
+        or policy.get("required_evidence") != ["E03", "E04"]
+        or policy.get("required_presentations") != ["C08:E04"]
+    ):
+        raise PermissionError("Invalid v0.24 E07 acquisition contract")
+
+
 def configure_published_investigations(
     *,
     app,
@@ -78,8 +101,13 @@ def configure_published_investigations(
             release_version,
         )
 
+    if not isinstance(manifest, dict) or {"candidate_only", "candidate_release_version", "candidate_manifest_sha256"}.intersection(manifest):
+        raise PermissionError("Candidate or invalid manifest cannot be loaded")
+
     if manifest["content_version"] != "case001_1120":
         raise ValueError("Invalid content version")
+
+    validate_e07_release_contract(manifest, release_version)
 
     policies = load_published_acquisition_policies(
         manifest=manifest,

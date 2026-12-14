@@ -329,3 +329,215 @@ def test_protected_evidence_presentation_not_relaxed(
                 eid: frozenset({"C04"}),
             },
         )
+
+
+@pytest.mark.parametrize(
+    "target,npc,prerequisites,presentations",
+    [
+        ("E03", "C06", ["E02"], ["E02"]),
+        ("E04", "C04", ["E01"], ["E01"]),
+        ("E06", "C04", ["E03", "E04", "E05"], ["E04", "E05"]),
+        ("E07", "C08", ["E03", "E04"], ["E04"]),
+    ],
+)
+def test_reviewed_legacy_recipient_contract(
+    target, npc, prerequisites, presentations,
+):
+    candidate = build_legacy_acquisition_candidate(
+        target,
+        {
+            "origin": "case001_v7_1",
+            "legacy_rule": {
+                "holder": npc,
+                "prerequisites": prerequisites,
+                "presentation": [
+                    f"{npc}:{eid}" for eid in presentations
+                ],
+            },
+        },
+        publication_ids={target},
+    )
+
+    policy = AcquisitionPolicy.model_validate(candidate)
+
+    rules = {
+        eid: object()
+        for eid in {*prerequisites, target}
+    }
+
+    assert build_case001_recipients(
+        policies={},
+        npc_cards=(),
+        evidence_rules=rules,
+    ) == {}
+
+    recipients = build_case001_recipients(
+        policies={},
+        npc_cards=(),
+        evidence_rules=rules,
+        approved_acquisition_routes={target: policy},
+    )
+
+    assert recipients == {
+        eid: frozenset({npc})
+        for eid in presentations
+    }
+
+    invalid = policy.model_copy(deep=True)
+    invalid.routes[0].policy.required_character = "C01"
+
+    assert build_case001_recipients(
+        policies={},
+        npc_cards=(),
+        evidence_rules=rules,
+        approved_acquisition_routes={target: invalid},
+    ) == {}
+
+
+@pytest.mark.parametrize(
+    "target,npc,prerequisites,presentations",
+    [
+        ("E03", "C06", ["E02"], ["E02"]),
+        ("E06", "C04", ["E03", "E04", "E05"], ["E04", "E05"]),
+        ("E07", "C08", ["E03", "E04"], ["E04"]),
+    ],
+)
+def test_legacy_presentation_to_acquisition_http(
+    progression_runtime,
+    monkeypatch,
+    target,
+    npc,
+    prerequisites,
+    presentations,
+):
+    from crimescene.api.django_content_client import (
+        DjangoContentClient,
+        EvidenceRequirements,
+    )
+
+    app, client, repository, sid, rules = progression_runtime
+
+    before = repository.load_state(sid)
+
+    state = GameState.model_validate({
+        **before.model_dump(),
+        "unlocked_characters": sorted({"C01", npc}),
+        "evidence": {
+            eid: {"stage": "found"}
+            for eid in prerequisites
+        },
+        "presented": {},
+        "score": sum(rules[eid].score for eid in prerequisites),
+        "revision": before.revision + 1,
+    })
+
+    repository.commit_state(
+        expected_state=before,
+        updated_state=state,
+    )
+
+    policy = AcquisitionPolicy.model_validate(
+        build_legacy_acquisition_candidate(
+            target,
+            {
+                "origin": "case001_v7_1",
+                "legacy_rule": {
+                    "holder": npc,
+                    "prerequisites": prerequisites,
+                    "presentation": [
+                        f"{npc}:{eid}" for eid in presentations
+                    ],
+                },
+            },
+            publication_ids={target},
+        )
+    )
+
+    app.state.approved_acquisition_routes = {target: policy}
+    app.state.legacy_publication_ids = frozenset({target})
+
+    django = Mock(spec=DjangoContentClient)
+    django.get_evidence_requirements.return_value = EvidenceRequirements(
+        evidence_id=target,
+        prerequisites=prerequisites,
+        player_unlock_verification_required=True,
+    )
+    app.state.django_content_client = django
+
+    def fake_chat(question, *, state, session_store, **kwargs):
+        selected = session_store.get_active_npc(state)
+
+        reply = NPCGroundedReply(
+            text=FALLBACK_REPLY,
+            source_ids=(),
+            grounded=False,
+        )
+
+        exchange = session_store.append_verified_exchange(
+            state,
+            selected,
+            user_message=question,
+            reply=reply,
+        )
+
+        return NPCChatTurn(
+            character_id=selected,
+            reply=reply,
+            exchange=exchange,
+            display_text=FALLBACK_REPLY,
+        )
+
+    monkeypatch.setattr(
+        "crimescene.trigger.case001_dialogue.run_npc_chat",
+        fake_chat,
+    )
+
+    base = f"/api/games/{sid}"
+
+    assert client.post(
+        base + f"/characters/{npc}/select"
+    ).status_code == 200
+
+    before = client.get(base + "/legacy-evidence")
+
+    assert before.status_code == 200
+    assert before.json()["items"] == []
+
+    payload = {"question": "Please explain these records."}
+
+    if len(presentations) == 1:
+        payload["presentedEvidenceId"] = presentations[0]
+    else:
+        payload["evidenceIds"] = presentations
+
+    response = client.post(
+        base + "/chat",
+        json=payload,
+    )
+
+    assert response.status_code == 200, response.text
+
+    updated = repository.load_state(sid)
+
+    assert set(updated.presented[npc]) == set(presentations)
+    assert target not in updated.evidence
+
+    available = client.get(base + "/legacy-evidence")
+
+    assert available.status_code == 200, available.text
+    assert available.json()["items"] == [
+        {"evidenceId": target}
+    ]
+
+    result = client.post(
+        base + f"/legacy-evidence/{target}/inspect",
+        json={"expectedRevision": available.json()["revision"]},
+    )
+
+    assert result.status_code == 200, result.text
+    assert result.json()["created"] is True
+
+    final = repository.load_state(sid)
+
+    assert target in final.evidence
+    assert final.score == updated.score + rules[target].score

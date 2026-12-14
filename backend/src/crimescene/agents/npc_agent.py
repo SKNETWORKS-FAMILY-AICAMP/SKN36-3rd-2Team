@@ -138,11 +138,24 @@ class NPCAgent:
         pair_ids = request.presented_evidence_ids
         pair_options = {}
 
+        acquisition_options = (
+            {
+                "approved_acquisition_routes":
+                    self._approved_acquisition_routes
+            }
+            if (
+                context.content_version == "case001_1120"
+                and self._approved_acquisition_routes is not None
+            )
+            else {}
+        )
+
         if pair_ids:
             if context.content_version != "case001_1120":
                 raise PermissionError("Pair presentation unavailable")
 
             recipients = build_case001_recipients(
+                **acquisition_options,
                 policies=self._policies,
                 npc_cards=self._resources.npc_cards,
                 evidence_rules=self._resources.evidence_rules,
@@ -285,16 +298,6 @@ class NPCAgent:
                 raise PermissionError("수집하지 않은 증거입니다.")
 
             # Approved acquisition dependencies may authorize presentation.
-            acquisition_options = (
-                {"approved_acquisition_routes": self._approved_acquisition_routes}
-                if (
-                    context.content_version == "case001_1120"
-                    and evidence_id == "E01"
-                    and self._approved_acquisition_routes is not None
-                )
-                else {}
-            )
-
             recipients = build_case001_recipients(
                 **acquisition_options,
                 policies=self._policies,
@@ -362,14 +365,11 @@ class NPCAgent:
                 self._presentation_stage_rules
             )
 
-        if (
-            evidence_id == "E01"
-            and not pair_ids
-            and self._approved_acquisition_routes is not None
+        if acquisition_options and (
+            evidence_id is not None
+            or pair_options.get("presented_evidence_ids")
         ):
-            stage_options["approved_acquisition_routes"] = (
-                self._approved_acquisition_routes
-            )
+            stage_options.update(acquisition_options)
 
         if self._npc_acquisition is not None:
             stage_options["npc_acquisition"] = self._npc_acquisition

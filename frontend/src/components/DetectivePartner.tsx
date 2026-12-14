@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Bot, Copy, ExternalLink, X } from 'lucide-react'
 import {
   getDetectiveContext,
@@ -13,6 +14,7 @@ import { currentObjective, objectiveDescription, objectiveStatusLabel, objective
 interface Props {
   sessionId: string
   inline?: boolean
+  autoOpen?: boolean
   onClose?: () => void
   onNavigate?: (target: DetectiveNavigationTarget) => void
   objectives?: ObjectiveItem[]
@@ -43,17 +45,19 @@ function ObjectiveSummary({ objectives = [], chapter, chapterLabel }: Pick<Props
       {completed.length > 0 && <details className={styles.completedObjectives}><summary>완료한 목표 {completed.length}개</summary><ul className={styles.objectiveList}>{completed.map((item) => <li key={item.objectiveId}><strong>{objectiveTitle(item)}</strong><p>{objectiveDescription(item)}</p></li>)}</ul></details>}
     </section>
   )
+  mode?: 'chat' | 'external'
 }
 
 export default function DetectivePartner({
   sessionId,
   inline = false,
+  autoOpen = false,
   onClose,
-  onNavigate,
-  objectives,
-  chapter,
-  chapterLabel,
+  mode = 'chat',
 }: Props) {
+  const titleId = useId()
+  const externalMode = mode === 'external'
+  const title = externalMode ? '외부 AI 연결' : '동료 형사'
   const dialog = useRef<HTMLDialogElement>(null)
   const preview = useRef<HTMLTextAreaElement>(null)
   const generation = useRef(0)
@@ -63,6 +67,17 @@ export default function DetectivePartner({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
+
+  useEffect(() => {
+    if (!autoOpen || inline) return
+
+    const element = dialog.current
+
+    if (element && !element.open) {
+      element.showModal()
+      setDialogOpen(true)
+    }
+  }, [autoOpen, inline])
 
   const reset = () => {
     setDialogOpen(false)
@@ -123,8 +138,8 @@ export default function DetectivePartner({
           <Bot size={30} />
 
           <div className={styles.heading}>
-            <h2 id="detective-partner-title">동료 형사</h2>
-            <small>AI INVESTIGATION PARTNER</small>
+            <h2 id={titleId}>{title}</h2>
+            <small>{externalMode ? 'EXTERNAL AI TOOLS' : 'AI INVESTIGATION PARTNER'}</small>
           </div>
 
           <button
@@ -144,21 +159,14 @@ export default function DetectivePartner({
           </button>
         </header>
 
-        {(inline || dialogOpen) && objectives && (
-          <ObjectiveSummary objectives={objectives} chapter={chapter} chapterLabel={chapterLabel} />
-        )}
-
-        {(inline || dialogOpen) && (
+        {!externalMode && (inline || dialogOpen) && (
           <DetectiveOllamaChat
             key={sessionId}
             sessionId={sessionId}
-            onNavigate={onNavigate}
           />
         )}
 
-        <details className={styles.externalOptions}>
-          <summary>추가 수사 도구 및 기록</summary>
-
+        {externalMode && (inline || dialogOpen) && (
           <div className={styles.externalContent}>
         <p className={styles.description}>
           확보한 증거를 바탕으로 자신의 ChatGPT와
@@ -260,14 +268,14 @@ export default function DetectivePartner({
           외부 AI 연결은 선택 기능입니다.
         </small>
           </div>
-        </details>
+        )}
     </>
   )
 
   if (inline) {
     return (
       <aside
-        className={styles.inlinePanel}
+        className={`${styles.inlinePanel} ${styles.chatDialog}`}
         aria-label="동료 형사"
       >
         {content}
@@ -277,10 +285,11 @@ export default function DetectivePartner({
 
   return (
     <>
+      {!autoOpen && (
       <button
         type="button"
         className="btn btn--sm"
-        aria-label="동료 형사 열기"
+        aria-label={`${title} 열기`}
         aria-haspopup="dialog"
         onClick={() => {
           if (!dialog.current?.open) {
@@ -290,17 +299,24 @@ export default function DetectivePartner({
         }}
       >
         <Bot size={16} />
-        <span className={styles.buttonLabel}>동료 형사</span>
+        <span className={styles.buttonLabel}>{title}</span>
       </button>
+      )}
 
-      <dialog
-        ref={dialog}
-        className={styles.dialog}
-        aria-labelledby="detective-partner-title"
-        onClose={reset}
-      >
-        {content}
-      </dialog>
+      {createPortal(
+        <dialog
+          ref={dialog}
+          className={`${styles.dialog} ${externalMode ? '' : styles.chatDialog}`}
+          aria-labelledby={titleId}
+          onClose={() => {
+            reset()
+            onClose?.()
+          }}
+        >
+          {content}
+        </dialog>,
+        document.body,
+      )}
     </>
   )
 }

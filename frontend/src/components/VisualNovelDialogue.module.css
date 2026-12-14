@@ -359,3 +359,410 @@
     padding-top: 56px;
   }
 }
+
+
+/* Final-only cinematic layout. Other story screens keep their layout. */
+.root.cinematic.endingLayout {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(12px, 2.5dvh, 28px);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: clamp(16px, 4dvh, 48px) clamp(18px, 5vw, 64px)
+    max(clamp(32px, 6dvh, 64px), env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+}
+.root.cinematic.endingLayout .heading {
+  position: relative;
+  inset: auto;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  padding: 0 100px 0 0;
+}
+.root.cinematic.endingLayout .stage {
+  position: relative;
+  inset: auto;
+  grid-column: 1;
+  grid-row: 2;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  background: none;
+}
+.root.cinematic.endingLayout .dialogue {
+  grid-column: 1;
+  grid-row: 3;
+  justify-self: center;
+  width: min(1040px, 100%);
+  max-height: 48dvh;
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 16px clamp(14px, 2vw, 28px);
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(10, 10, 12, .66), rgba(5, 5, 6, .94));
+}
+.root.cinematic.endingLayout .message {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 8px 0 14px;
+}
+.root.cinematic.endingLayout .controls {
+  flex: 0 0 auto;
+  margin-top: 8px;
+  padding-top: 12px;
+}
+.root.cinematic.endingLayout .name {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: fit-content;
+  margin: 0 0 8px;
+}
+.root.cinematic.endingLayout.speakerLayout {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: clamp(20px, 5vw, 80px);
+}
+.root.cinematic.endingLayout.speakerLayout .stage {
+  align-items: center;
+  justify-content: flex-end;
+}
+.root.cinematic.endingLayout.speakerLayout .portraitWrap {
+  width: min(100%, 380px);
+  height: min(100%, 54dvh, 520px);
+  max-height: 100%;
+  align-items: center;
+}
+.root.cinematic.endingLayout.speakerLayout .portrait {
+  width: min(100%, 300px);
+  height: min(100%, 54dvh, 520px);
+  max-height: 100%;
+  object-position: center;
+}
+.root.cinematic.endingLayout.speakerLayout .dialogue {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: center;
+  justify-self: start;
+  width: min(100%, 720px);
+  max-height: 100%;
+  padding: clamp(16px, 3vw, 30px);
+  border: 1px solid rgba(191, 157, 93, .35);
+  border-radius: 4px;
+  background: rgba(9, 10, 14, .86);
+}
+@media (max-width: 700px) {
+  .root.cinematic.endingLayout {
+    padding: 14px 14px max(24px, env(safe-area-inset-bottom, 0px));
+    gap: 10px;
+  }
+  .root.cinematic.endingLayout.speakerLayout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .root.cinematic.endingLayout.speakerLayout .stage {
+    justify-content: center;
+  }
+  .root.cinematic.endingLayout.speakerLayout .portraitWrap,
+  .root.cinematic.endingLayout.speakerLayout .portrait {
+    height: min(100%, 34dvh);
+    max-height: 100%;
+  }
+  .root.cinematic.endingLayout.speakerLayout .dialogue {
+    grid-column: 1;
+    grid-row: 3;
+    max-height: 48dvh;
+    padding: 12px 14px;
+  }
+  .root.cinematic.endingLayout .controls { gap: 8px; }
+  .root.cinematic.endingLayout .next { padding: 8px 12px; }
+}
+@media (max-height: 550px) {
+  .root.cinematic.endingLayout {
+    padding-top: 12px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+  }
+  .root.cinematic.endingLayout .title { font-size: 21px; margin-top: 4px; }
+  .root.cinematic.endingLayout .dialogue { max-height: 60dvh; padding: 10px 14px; }
+  .root.cinematic.endingLayout .message { font-size: 16px; line-height: 1.5; }
+  .root.cinematic.endingLayout .controls { margin-top: 4px; padding-top: 8px; }
+}
+
+
+/* ENDING_COMPACT_SIDE_DIALOGUE_V2 */
+
+.root.cinematic.endingLayout.speakerLayout {
+  grid-template-columns:
+    minmax(0, 1fr)
+    minmax(0, 180px)
+    minmax(0, 680px)
+    minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  column-gap: 20px;
+  row-gap: 12px;
+  padding-bottom: clamp(20px, 4dvh, 42px);
+}
+
+.root.cinematic.endingLayout.speakerLayout .stage {
+  position: relative;
+  grid-column: 2;
+  grid-row: 3;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  align-self: end;
+  width: 100%;
+  height: clamp(110px, 25dvh, 225px);
+  min-width: 0;
+  min-height: 0;
+}
+
+.root.cinematic.endingLayout.speakerLayout .portraitWrap {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.root.cinematic.endingLayout.speakerLayout .portrait {
+  width: 100%;
+  height: 100%;
+  max-width: 180px;
+  max-height: 225px;
+  object-fit: contain;
+  object-position: center bottom;
+}
+
+.root.cinematic.endingLayout.speakerLayout .dialogue {
+  box-sizing: border-box;
+  position: relative;
+  inset: auto;
+  transform: none;
+  grid-column: 3;
+  grid-row: 3;
+  align-self: end;
+  justify-self: stretch;
+  width: 100%;
+  max-width: 680px;
+  max-height: 42dvh;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 12px 20px;
+  background: rgba(8, 9, 12, .88);
+  border: 1px solid rgba(191, 157, 93, .35);
+  border-radius: 4px;
+}
+
+.root.cinematic.endingLayout.speakerLayout .name {
+  font-size: 12px;
+  padding: 5px 10px;
+  margin-bottom: 5px;
+}
+
+.root.cinematic.endingLayout.speakerLayout .message {
+  font-size: clamp(16px, 1.15vw, 19px);
+  line-height: 1.65;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 6px 0 10px;
+}
+
+.root.cinematic.endingLayout.speakerLayout .controls {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 8px;
+}
+
+.root.cinematic.endingLayout.speakerLayout .next {
+  font-size: 12px;
+  padding: 8px 14px;
+}
+
+@media (max-width: 700px) {
+  .root.cinematic.endingLayout.speakerLayout {
+    grid-template-columns: 90px minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 8px;
+    padding: 14px 12px max(
+      20px,
+      env(safe-area-inset-bottom, 0px)
+    );
+  }
+
+  .root.cinematic.endingLayout.speakerLayout .stage {
+    grid-column: 1;
+    height: clamp(90px, 18dvh, 140px);
+  }
+
+  .root.cinematic.endingLayout.speakerLayout .portrait {
+    max-width: 90px;
+    max-height: 140px;
+  }
+
+  .root.cinematic.endingLayout.speakerLayout .dialogue {
+    grid-column: 2;
+    max-height: 48dvh;
+    padding: 10px 12px;
+  }
+
+  .root.cinematic.endingLayout.speakerLayout .message {
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  .root.cinematic.endingLayout.speakerLayout .progress {
+    flex-basis: 100%;
+  }
+
+  .root.cinematic.endingLayout.speakerLayout .controls {
+    gap: 6px;
+  }
+
+  .root.cinematic.endingLayout.speakerLayout .next {
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+}
+
+@media (max-height: 550px) {
+  .root.cinematic.endingLayout.speakerLayout .stage {
+    height: min(140px, 30dvh);
+  }
+
+  .root.cinematic.endingLayout.speakerLayout .dialogue {
+    max-height: 58dvh;
+    padding: 8px 12px;
+  }
+
+  .root.cinematic.endingLayout.speakerLayout .message {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+}
+
+
+/* CINEMATIC_DIALOGUE_POLISH_V3 */
+
+/* Full-width cinematic shading instead of a rectangular box. */
+.root.cinematic::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent 42%,
+    rgba(5, 5, 6, .12) 57%,
+    rgba(5, 5, 6, .64) 82%,
+    rgba(5, 5, 6, .92) 100%
+  );
+}
+
+.root.cinematic .dialogue,
+.root.cinematic.endingLayout .dialogue,
+.root.cinematic.endingLayout.speakerLayout .dialogue {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.root.cinematic:not(.endingLayout) .dialogue {
+  padding-top: 24px;
+  padding-bottom: clamp(22px, 5dvh, 48px);
+}
+
+.root.cinematic .message {
+  border: 0;
+  background: transparent;
+  text-shadow: 0 2px 8px #000, 0 1px 2px #000;
+}
+
+.root.cinematic .controls,
+.root.cinematic.endingLayout .controls {
+  border-top: 0;
+  padding-top: 8px;
+}
+
+.root.cinematic .name {
+  background: transparent;
+  border: 0;
+  padding-left: 0;
+  text-shadow: 0 2px 8px #000;
+}
+
+.root.cinematic .controls :global(.scene-skip) {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: #d8c8ad;
+}
+
+.root.cinematic .controls :global(.scene-skip):hover {
+  background: rgba(197, 164, 113, .10);
+  border-color: rgba(197, 164, 113, .35);
+}
+
+.root.cinematic .next {
+  border-radius: 5px;
+  background: #b79a67;
+}
+
+.root.cinematic .next:hover {
+  background: #d0b582;
+}
+
+@media (max-width: 700px) {
+  .root.cinematic:not(.endingLayout) .dialogue {
+    padding: 16px 18px max(
+      20px,
+      env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+
+
+/* PROLOGUE_SIDE_DIALOGUE_V1 */
+
+.root.cinematic.prologueSide .portraitWrap,
+.root.cinematic.prologueSide .portrait {
+  min-height: 0;
+}
+
+.root.cinematic.prologueSide .dialogue {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.root.cinematic.prologueSide .name {
+  color: #e2c48d;
+  font-size: 14px;
+  letter-spacing: .04em;
+}
+
+@media (max-width: 700px) {
+  .root.cinematic.prologueSide .name {
+    font-size: 12px;
+  }
+
+  .root.cinematic.prologueSide .portrait {
+    min-height: 0;
+    object-fit: contain;
+  }
+}

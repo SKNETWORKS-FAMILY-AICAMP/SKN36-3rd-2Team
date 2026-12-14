@@ -64,6 +64,9 @@ def load_release_manifest(token, release_version):
         data = response.json()
 
     manifest = data["manifest"]
+    if not isinstance(manifest, dict) or {"candidate_only", "candidate_release_version", "candidate_manifest_sha256"}.intersection(manifest):
+        raise PermissionError("Candidate or invalid manifest cannot be loaded")
+
 
     digest = hashlib.sha256(
         json.dumps(

@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   acknowledgeStoryEvent,
@@ -18,6 +18,7 @@ interface Props {
   label?: ReactNode
   /** 엔딩 이후에는 기록만 열람하고 pending 이벤트를 확인 처리하지 않는다. */
   readOnly?: boolean
+  inline?: boolean
 }
 
 // STEP 64: 보관함 항목. unread = 서버가 준 미확인(pending) 기록
@@ -59,7 +60,9 @@ export default function StoryHistory({
   revision,
   label,
   readOnly = false,
+  inline = false,
 }: Props) {
+  const inlineMode = inline && readOnly
   const dialogRef = useRef<HTMLDialogElement>(null)
 
   const [open, setOpen] = useState(false)
@@ -105,7 +108,7 @@ export default function StoryHistory({
   ).sort()
 
   useEffect(() => {
-    if (!open) return
+    if (!open || inlineMode) return
 
     const dialog = dialogRef.current
     if (!dialog) return
@@ -115,10 +118,10 @@ export default function StoryHistory({
     return () => {
       if (dialog.open) dialog.close()
     }
-  }, [open])
+  }, [open, inlineMode])
 
   useEffect(() => {
-    if (!open) return
+    if (!open && !inlineMode) return
 
     let cancelled = false
 
@@ -156,7 +159,7 @@ export default function StoryHistory({
     return () => {
       cancelled = true
     }
-  }, [open, sessionId, revision, retry])
+  }, [open, inlineMode, sessionId, revision, retry])
 
   const close = () => {
     setOpen(false)
@@ -165,53 +168,8 @@ export default function StoryHistory({
     setError(null)
   }
 
-  return (
+  const historyBody = (
     <>
-      <button
-        type="button"
-        className="btn"
-        onClick={() => {
-          setSnapshot(null)
-          setSelectedKey(null)
-          setLoading(true)
-          setOpen(true)
-        }}
-        aria-label={label ? '사건 기록 보관함' : undefined}
-      >
-        {label ?? '사건 기록 보관함'}
-      </button>
-
-      {/* 창은 body에 붙인다(수사 도구 칸 등 부모의 버튼 스타일이 창 안에 번지지 않게) */}
-      {open && createPortal(
-        <dialog
-          ref={dialogRef}
-          className={styles.archiveDialog}
-          aria-labelledby="story-archive-title"
-          onCancel={(event) => {
-            event.preventDefault()
-            close()
-          }}
-        >
-          <header className={styles.archiveHeader}>
-            <div>
-              <span className={styles.caseNo}>
-                CASE 001 / ARCHIVE
-              </span>
-
-              <h2 id="story-archive-title">
-                사건 기록 보관함
-              </h2>
-            </div>
-
-            <button
-              type="button"
-              className={styles.secondary}
-              onClick={close}
-            >
-              닫기
-            </button>
-          </header>
-
           {loading ? (
             <p role="status">사건 기록을 불러오는 중입니다.</p>
           ) : error ? (
@@ -316,6 +274,67 @@ export default function StoryHistory({
               ))}
             </div>
           )}
+
+    </>
+  )
+
+  if (inlineMode) {
+    return (
+      <section className={styles.archiveInline}
+        aria-label="사건 기록 목록">
+        {historyBody}
+      </section>
+    )
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => {
+          setSnapshot(null)
+          setSelectedKey(null)
+          setLoading(true)
+          setOpen(true)
+        }}
+        aria-label={label ? '사건 기록 보관함' : undefined}
+      >
+        {label ?? '사건 기록 보관함'}
+      </button>
+
+      {/* 창은 body에 붙인다(수사 도구 칸 등 부모의 버튼 스타일이 창 안에 번지지 않게) */}
+      {open && createPortal(
+        <dialog
+          ref={dialogRef}
+          className={styles.archiveDialog}
+          aria-labelledby="story-archive-title"
+          onCancel={(event) => {
+            event.preventDefault()
+            close()
+          }}
+        >
+          <header className={styles.archiveHeader}>
+            <div>
+              <span className={styles.caseNo}>
+                CASE 001 / ARCHIVE
+              </span>
+
+              <h2 id="story-archive-title">
+                사건 기록 보관함
+              </h2>
+            </div>
+
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={close}
+            >
+              닫기
+            </button>
+          </header>
+
+          {historyBody}
         </dialog>,
         document.body,
       )}

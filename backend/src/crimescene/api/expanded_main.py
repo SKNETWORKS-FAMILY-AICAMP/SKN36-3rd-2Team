@@ -155,6 +155,7 @@ RUNTIME_ATTRIBUTES = (
     "story_event_bindings",
     "story_event_conditions",
     "chapter_interludes_enabled",
+    "final_relationship_edges",
 )
 
 
@@ -310,7 +311,16 @@ async def _load_expanded_lifespan(
                     review_version,
                 )
 
-                if RELEASE_VERSION == "v0.23.0":
+                if RELEASE_VERSION in {"v0.23.0", "v0.24.0"}:
+                    expected_review_version = (
+                        "v0.23.1"
+                        if RELEASE_VERSION == "v0.23.0"
+                        else "v0.24.1"
+                    )
+                    if review_version != expected_review_version:
+                        raise ValueError(
+                            "Independent E30 consent review version required"
+                        )
                     verified = django.get_e30_consent_approval(
                         case_id="CASE-001",
                         release_version=RELEASE_VERSION,
@@ -344,6 +354,13 @@ async def _load_expanded_lifespan(
                 ):
                     raise ValueError(
                         "Independent subject review version required"
+                    )
+                if (
+                    RELEASE_VERSION == "v0.24.0"
+                    and subject_review_version != "v0.24.2"
+                ):
+                    raise ValueError(
+                        "v0.24.2 subject review required"
                     )
 
                 def check_e30_subject_approval(state):
@@ -413,6 +430,18 @@ async def _load_expanded_lifespan(
                     truth_path=TRUTH_PATH,
                     required=require_truth == "true",
                 )
+            )
+
+            from crimescene.api.final_relationship_runtime import (
+                configure_final_relationships,
+            )
+
+            configure_final_relationships(
+                app=app,
+                manifest=manifest,
+                release_version=RELEASE_VERSION,
+                release_root=RELEASE_ROOT,
+                catalog_path=CATALOG_PATH,
             )
 
             app.state.expanded_runtime_ready = True

@@ -292,3 +292,39 @@ class E30DatabaseIntegrationTests(TestCase):
             "MODIFIED AFTER APPROVAL",
             response.content.decode(),
         )
+    def prepare_v024_reviews(self, *, missing=None, mismatch=None):
+        base = self.create_release("v0.24.0", self.base.manifest)
+        for old_review, old_version, old_checksum in (
+            ("v0.23.1", "v0.23.0", "sha256:bd551c61d3b9f6099d31d26f65567b840d26e9c5ffc71089bca6485136545c27"),
+            ("v0.22.1", "v0.22.0", "sha256:9a78e6720b754c673e70d147362c079b644c4d2053a6a498b6aa62b3a80c66b2"),
+        ):
+            if old_review == missing:
+                continue
+            contract = {**self.consent.manifest, "base_release_version": old_version, "base_release_checksum": old_checksum}
+            if old_review == mismatch:
+                contract["scene_sha256"] = "0" * 64
+            self.create_release(old_review, contract)
+        self.create_release("v0.24.1", {**self.consent.manifest, "base_release_version": base.version, "base_release_checksum": base.checksum})
+        return "/api/content/internal/cases/CASE-001/releases/v0.24.0/e30-consent-reviews/v0.24.1/"
+
+
+    def test_v024_equivalent_consent_allowed(self):
+        response = self.get(self.prepare_v024_reviews())
+        self.assertEqual(response.status_code, 200)
+        self.assertIs(response.json()["approved"], True)
+        self.assertNotContains(response, PRIVATE_BODY)
+
+
+    def test_v024_missing_prior_consent_denied(self):
+        self.assertEqual(self.get(self.prepare_v024_reviews(missing="v0.23.1")).status_code, 404)
+
+
+    def test_v024_mismatched_prior_consent_denied(self):
+        self.assertEqual(self.get(self.prepare_v024_reviews(mismatch="v0.22.1")).status_code, 404)
+
+
+    def test_candidate_fields_cannot_be_registered(self):
+        from django.core.exceptions import ValidationError
+        for field, value in (("candidate_only", False), ("candidate_release_version", "v0.24.0"), ("candidate_manifest_sha256", "f" * 64)):
+            with self.subTest(field=field), self.assertRaises(ValidationError):
+                self.create_release("v0.24.0", {**self.base.manifest, field: value})

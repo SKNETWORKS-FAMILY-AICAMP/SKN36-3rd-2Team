@@ -1,5 +1,6 @@
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { BookOpen, ExternalLink, AlertTriangle } from 'lucide-react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import {
   motion,
@@ -14,6 +15,7 @@ import VisualNovelDialogue from '../../components/VisualNovelDialogue'
 import LoadingStatus from '../../components/LoadingStatus'
 import GameSettingsButton from '../../components/GameSettingsButton'
 import StoryHistory from '../../components/StoryHistory'
+import Relations from '../Relations/Relations'
 import { npcName } from '../../data/characters'
 import {
   evidenceName,
@@ -35,6 +37,9 @@ import styles from './Final.module.css'
 
 const ENDING_PROGRESS_KEY = 'serin-ending-progress-v1'
 
+const WALKTHROUGH_URL =
+  'https://docs.google.com/document/d/17ZmSHipxS7KxgFLaUiPFmyyd489zPWC0/edit?usp=sharing'
+
 const RESULT_LABEL = {
   FULL: '사건 해결',
   ESTIMATED: '추정 성립',
@@ -51,6 +56,66 @@ interface EndingScene {
 // ============================================================
 // 진행 상태 저장
 // ============================================================
+
+
+function deepEndingBackground(chapter: string): string {
+  const backgrounds = [
+    ['FINAL CHAPTER', 'bg_office.webp'],
+    ['RECORD 01', 'bg_records.webp'],
+    ['RECORD 02', 'bg_counsel.webp'],
+    ['RECORD 03', 'bg_corridor.webp'],
+    ['FINAL', 'bg_meeting.webp'],
+    ['VERDICT', 'bg_desk.webp'],
+    ['THE TRUTH', 'bg_stairs.webp'],
+    ['EPILOGUE', 'bg_albumroom.webp'],
+  ] as const
+
+  const filename =
+    backgrounds.find(([prefix]) => chapter.startsWith(prefix))?.[1]
+    ?? 'bg_corridor.webp'
+
+  return `${import.meta.env.BASE_URL}assets/backgrounds/${filename}`
+}
+
+// FULL and ESTIMATED use public, scene-specific backgrounds.
+// Protected ending assets remain controlled by the server.
+function alternateEndingBackground(
+  kind: 'FULL' | 'ESTIMATED',
+  chapter: string,
+): string {
+  const full = [
+    ['FINAL CHAPTER', 'bg_office_optimized.webp'],
+    ['RECORD 01', 'bg_records.webp'],
+    ['RECORD 02', 'bg_counsel.webp'],
+    ['RECORD 03', 'bg_security.webp'],
+    ['FINAL', 'bg_meeting.webp'],
+    ['VERDICT', 'bg_desk.webp'],
+    ['THE TRUTH', 'bg_stairs.webp'],
+    ['EPILOGUE', 'bg_albumroom.webp'],
+  ] as const
+
+  const estimated = [
+    ['FINAL CHAPTER', 'bg_meeting.webp'],
+    ['RECORD 01', 'bg_records.webp'],
+    ['RECORD 02', 'bg_admin.webp'],
+    ['RECORD 03', 'bg_corridor.webp'],
+    ['VERDICT', 'bg_desk.webp'],
+    ['EPILOGUE', 'bg_albumroom.webp'],
+    ['FINAL', 'bg_meeting.webp'],
+  ] as const
+
+  const backgrounds = kind === 'FULL' ? full : estimated
+
+  const filename = chapter === 'EPILOGUE'
+    ? kind === 'FULL'
+      ? 'bg_lobby_optimized.webp'
+      : 'bg_backdoor.webp'
+    : backgrounds.find(([prefix]) =>
+        chapter.startsWith(prefix)
+      )?.[1] ?? 'bg_corridor.webp'
+
+  return `${import.meta.env.BASE_URL}assets/backgrounds/${filename}`
+}
 
 function loadEndingStep(
   sessionId: string,
@@ -333,6 +398,7 @@ function getReportStats(state: SessionState | null, remainingAttempts: number) {
 
 export default function Final() {
   const navigate = useNavigate()
+  const walkthroughDialogRef = useRef<HTMLDialogElement>(null)
   const reduceMotion = useReducedMotion()
 
   const final = useGameStore((s) => s.final)
@@ -357,7 +423,6 @@ export default function Final() {
   const [imageIdx, setImageIdx] = useState(0)
   const [imageRetry, setImageRetry] = useState(0)
   const [failedImages, setFailedImages] = useState<string[]>([])
-  const [failedCardUrl, setFailedCardUrl] = useState<string | null>(null)
   const [sceneImageStatus, setSceneImageStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
 
   useEffect(() => {
@@ -380,19 +445,40 @@ export default function Final() {
 
   const finishedSession = session && session.sessionId === sessionId && session.phase === 'FINISHED' ? session : null
   const protectedMedia = Boolean(finishedSession && isExpandedSession(finishedSession))
-  const cardUrl = protectedMedia ? endingImageUrl(sessionId, 'card') : ''
   // Only finished, expanded sessions request server-owned ending media.
   const sceneKind = final ? endingKeyOf(final.response) : null
+  const isDeepStory = sceneKind === 'DEEP'
+  const currentChapter = scenes[step]?.chapter ?? ''
+
+  const useProtectedDeepScene = isDeepStory && (
+    scenes.length === 1 ||
+    (step === scenes.length - 1 &&
+      currentChapter.startsWith('EPILOGUE'))
+  )
+
   const protectedSceneUrl = !protectedMedia ? ''
-    : sceneKind === 'NO_EVIDENCE' ? endingImageUrl(sessionId, 'scene')
-    : sceneKind === 'DEEP' || sceneKind === 'UNSOLVED' ? endingImageUrl(sessionId, 'images/1')
+    : sceneKind === 'NO_EVIDENCE'
+      ? endingImageUrl(sessionId, 'scene')
+    : sceneKind === 'UNSOLVED' || useProtectedDeepScene
+      ? endingImageUrl(sessionId, 'images/1')
     : ''
-  // The filled DEEP album remains in the existing result gallery.
-  // A non-spoiler, already-public background covers missing scene art.
-  const sceneFallbackUrl = `${import.meta.env.BASE_URL}assets/backgrounds/bg_corridor.webp`
+
+  const sceneFallbackUrl =
+    `${import.meta.env.BASE_URL}assets/backgrounds/bg_corridor.webp`
+
+  const mappedBackground = isDeepStory
+    ? deepEndingBackground(currentChapter)
+    : sceneKind === 'FULL' || sceneKind === 'ESTIMATED'
+      ? alternateEndingBackground(sceneKind, currentChapter)
+      : sceneFallbackUrl
+
   const sceneUrl = !protectedMedia || !final ? ''
-    : protectedSceneUrl && !failedImages.includes(protectedSceneUrl) ? protectedSceneUrl
-    : sceneFallbackUrl
+    : [
+        protectedSceneUrl,
+        mappedBackground,
+        sceneFallbackUrl,
+      ].find(url => url && !failedImages.includes(url)) ?? ''
+
   const protectedSceneUnavailable = Boolean(protectedSceneUrl && failedImages.includes(protectedSceneUrl))
 
   useEffect(() => {
@@ -561,7 +647,11 @@ export default function Final() {
     const scene = scenes[step]
 
     return (
-      <div className={`${styles.page} ${styles.cinematicPage}`}>
+      <div className={[
+          styles.page,
+          styles.cinematicPage,
+          isDeepStory ? styles.deepStory : '',
+        ].filter(Boolean).join(' ')}>
         <div className={styles.cinematicBackdrop} aria-hidden="true" />
         {sceneUrl && !failedImages.includes(sceneUrl) && (
           <img key={sceneUrl} className={styles.cinematicImage} src={sceneUrl} alt="" onLoad={() => setSceneImageStatus('ready')} onError={() => { setSceneImageStatus('error'); setFailedImages((old) => [...old, sceneUrl]) }} />
@@ -580,6 +670,7 @@ export default function Final() {
           <VisualNovelDialogue
             key={`ending-novel-${sessionId}-${step}`}
             cinematic
+            endingLayout
             storageKey={`serin-novel-ending-${sessionId}-${step}`}
             chapter={scene.chapter}
             title={scene.title}
@@ -602,21 +693,118 @@ export default function Final() {
   // 기존 최종 결과 화면
   // ==========================================================
 
-  return (
-    <div
-      className={[
-        styles.page,
-        styles[response.result] ?? '',
-        response.endingKind === 'DEEP' ? styles.DEEP : '',
-      ].join(' ')}
-    >
-      <motion.main
-        className={styles.wrap}
-        initial={reduceMotion ? false : { opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: reduceMotion ? 0 : 0.8 }}
-      >
-        <div className={styles.reportTop}>
+  // Render the protected gallery once; DEEP shows it before the report.
+  // Unified result hero. Prefer server-authorized gallery images.
+  const resultBackgroundName =
+    key === 'DEEP' ? 'bg_desk.webp'
+    : response.result === 'FULL' ? 'bg_albumroom.webp'
+    : response.result === 'ESTIMATED' ? 'bg_records.webp'
+    : 'bg_corridor.webp'
+
+  const resultFallbackUrl =
+    `${import.meta.env.BASE_URL}assets/backgrounds/${resultBackgroundName}`
+
+  const authorizedScene =
+    protectedMedia && (key === 'NO_EVIDENCE' || key === 'UNSOLVED')
+      ? protectedSceneUrl
+      : ''
+
+  const resultHeroUrl = [
+    currentImage,
+    authorizedScene,
+    resultFallbackUrl,
+    sceneFallbackUrl,
+  ].find(url => url && !failedImages.includes(url)) ?? ''
+
+  const resultGallery = (
+    <>
+      <figure className={`${styles.endingArt} ${styles.deepHero}`}>
+        {resultHeroUrl ? (
+          <img
+            key={resultHeroUrl}
+            src={resultHeroUrl}
+            alt="최종 엔딩 장면"
+            onError={() => setFailedImages(old =>
+              old.includes(resultHeroUrl)
+                ? old
+                : [...old, resultHeroUrl]
+            )}
+          />
+        ) : (
+          <div
+            className={styles.endingHeroPlaceholder}
+            aria-hidden="true"
+          />
+        )}
+
+        {endingImages.length > 1 && (
+          <figcaption className={styles.galleryControls}>
+            <button
+              type="button"
+              className="btn"
+              disabled={imageIdx === 0}
+              onClick={() => setImageIdx(i => Math.max(0, i - 1))}
+            >
+              이전 장면
+            </button>
+
+            <span>{imageIdx + 1} / {endingImages.length}</span>
+
+            <button
+              type="button"
+              className="btn"
+              disabled={imageIdx >= endingImages.length - 1}
+              onClick={() => setImageIdx(i =>
+                Math.min(endingImages.length - 1, i + 1)
+              )}
+            >
+              다음 장면
+            </button>
+          </figcaption>
+        )}
+      </figure>
+
+      {gallery?.sessionId === sessionId &&
+        gallery.status === 'loading' && (
+          <p role="status" className={styles.endingGalleryNotice}>
+            엔딩 이미지를 불러오는 중입니다.
+          </p>
+      )}
+
+      {gallery?.sessionId === sessionId &&
+        gallery.status === 'error' && (
+          <p role="status" className={styles.endingGalleryNotice}>
+            엔딩 이미지를 불러오지 못했습니다.
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setImageRetry(n => n + 1)}
+            >
+              다시 불러오기
+            </button>
+          </p>
+      )}
+
+      {((currentImage && failedImages.includes(currentImage)) ||
+        (authorizedScene && failedImages.includes(authorizedScene)) ||
+        !resultHeroUrl) && (
+          <p role="status" className={styles.endingGalleryNotice}>
+            엔딩 장면을 불러오지 못했습니다.
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setFailedImages([])}
+            >
+              다시 불러오기
+            </button>
+          </p>
+      )}
+    </>
+  )
+
+  const resultHeading = (
+    <>
+      <div className={styles.reportTop}>
           <p className={styles.kicker}>CASE 001 · 마지막 기록: 졸업하지 못한 밤</p>
           <GameSettingsButton />
         </div>
@@ -627,34 +815,31 @@ export default function Final() {
           <h1 className="serif">{ending.title}</h1>
           {ending.text && ending.text !== ending.title && <p className={styles.ending}>{ending.text}</p>}
         </header>
+    </>
+  )
 
-        {cardUrl && failedCardUrl !== cardUrl && (
-          <img key={cardUrl} className={styles.resultCard} src={cardUrl} alt={`${endingLabel} 결과 카드`}
-            onError={() => setFailedCardUrl(cardUrl)} />
-        )}
-        {cardUrl && failedCardUrl === cardUrl && (
-          <p className={styles.mediaNotice}>결과 카드를 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setFailedCardUrl(null)}>다시 불러오기</button></p>
-        )}
+  return (
+    <div
+      className={[
+        styles.page,
+        styles[response.result] ?? '',
+        key === 'DEEP' ? styles.DEEP : '',
+        styles.endingResult,
+      ].join(' ')}
+    >
+      <div className={`${styles.deepGallery} ${styles.deepGalleryWithImage}`}>
+        <div className={styles.deepHeading}>
+          {resultHeading}
+        </div>
+        {resultGallery}
+      </div>
+      <motion.main
+        className={styles.wrap}
+        initial={reduceMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: reduceMotion ? 0 : 0.8 }}
+      >
 
-        {gallery?.sessionId === sessionId && gallery.status === 'loading' && <p role="status" className={styles.mediaNotice}>엔딩 이미지를 불러오는 중입니다.</p>}
-        {gallery?.sessionId === sessionId && gallery.status === 'error' && (
-          <p role="status" className={styles.mediaNotice}>엔딩 이미지 목록을 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setImageRetry((n) => n + 1)}>다시 불러오기</button></p>
-        )}
-        {currentImage && (
-          <figure className={styles.endingArt}>
-            {failedImages.includes(currentImage) ? (
-              <p role="status" className={styles.mediaNotice}>이 장면을 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setFailedImages((old) => old.filter((url) => url !== currentImage))}>다시 불러오기</button></p>
-            ) : (
-              <img key={currentImage} src={currentImage} alt={`엔딩 장면 ${imageIdx + 1}`}
-                onError={() => setFailedImages((old) => [...old, currentImage])} />
-            )}
-            <figcaption className={styles.galleryControls}>
-              <button type="button" className="btn" disabled={imageIdx === 0} onClick={() => setImageIdx((i) => i - 1)}>이전 장면</button>
-              <span>{imageIdx + 1} / {endingImages.length}</span>
-              <button type="button" className="btn" disabled={imageIdx >= endingImages.length - 1} onClick={() => setImageIdx((i) => i + 1)}>다음 장면</button>
-            </figcaption>
-          </figure>
-        )}
 
         <section className={styles.caseReport} aria-label="최종 사건 보고서">
           <header>
@@ -685,6 +870,8 @@ export default function Final() {
             <p>{missedIds === null ? '전체 증거 목록을 확인할 수 없습니다.' : missedIds.length ? `${missedIds.length}개` : '모든 단서를 확보했습니다.'}</p>
           </div>
         </section>
+
+
 
         {endingError && session?.phase === 'FINISHED' && (
           <div role="alert">
@@ -731,6 +918,18 @@ export default function Final() {
                 <dd>{response.truth.crimeMethod}</dd>
               </div>
             </dl>
+          </section>
+        )}
+
+        {finishedSession && (
+          <section className={styles.reportRelations}
+            aria-label="최종 인물 관계도">
+            <Relations
+              embedded
+              archiveView
+              onNpcSelect={() => navigate('/archive')}
+              onEvidenceSelect={() => navigate('/archive')}
+            />
           </section>
         )}
 
@@ -808,6 +1007,18 @@ export default function Final() {
             엔딩 스토리 다시 보기
           </button>
 
+          {finishedSession && onResult && (
+            <button
+              type="button"
+              className={`btn ${styles.walkthroughButton}`}
+              aria-haspopup="dialog"
+              onClick={() => walkthroughDialogRef.current?.showModal()}
+            >
+              <BookOpen size={16} aria-hidden="true" />
+              공략집 보기
+            </button>
+          )}
+
           <button
             type="button"
             className="btn"
@@ -816,6 +1027,58 @@ export default function Final() {
             처음으로 · 다시 플레이
           </button>
         </div>
+
+        {finishedSession && onResult && (
+          <dialog
+            ref={walkthroughDialogRef}
+            className={styles.walkthroughDialog}
+            aria-labelledby="walkthrough-warning-title"
+            aria-describedby="walkthrough-warning-description"
+          >
+            <header className={styles.walkthroughHeader}>
+              <AlertTriangle size={26} aria-hidden="true" />
+              <h2 id="walkthrough-warning-title">
+                스포일러 주의
+              </h2>
+            </header>
+
+            <div id="walkthrough-warning-description">
+              <p>
+                공략집에는 사건의 진실과 주요 증거,
+                다른 엔딩의 달성 조건 등 아직 확인하지 않은
+                내용이 포함될 수 있습니다.
+              </p>
+
+              <p>
+                직접 추리하는 재미가 줄어들 수 있습니다.
+                그래도 공략집을 열람하시겠습니까?
+              </p>
+            </div>
+
+            <div className={styles.walkthroughActions}>
+              <button
+                type="button"
+                className="btn"
+                autoFocus
+                onClick={() => walkthroughDialogRef.current?.close()}
+              >
+                취소
+              </button>
+
+              <a
+                className="btn btn--primary"
+                href={WALKTHROUGH_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                referrerPolicy="no-referrer"
+                onClick={() => walkthroughDialogRef.current?.close()}
+              >
+                공략집 열기
+                <ExternalLink size={15} aria-hidden="true" />
+              </a>
+            </div>
+          </dialog>
+        )}
       </motion.main>
     </div>
   )

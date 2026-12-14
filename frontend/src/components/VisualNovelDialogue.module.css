@@ -651,3 +651,86 @@
     line-height: 1.5;
   }
 }
+
+
+/* CINEMATIC_DIALOGUE_POLISH_V3 */
+
+/* Full-width cinematic shading instead of a rectangular box. */
+.root.cinematic::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent 42%,
+    rgba(5, 5, 6, .12) 57%,
+    rgba(5, 5, 6, .64) 82%,
+    rgba(5, 5, 6, .92) 100%
+  );
+}
+
+.root.cinematic .dialogue,
+.root.cinematic.endingLayout .dialogue,
+.root.cinematic.endingLayout.speakerLayout .dialogue {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.root.cinematic:not(.endingLayout) .dialogue {
+  padding-top: 24px;
+  padding-bottom: clamp(22px, 5dvh, 48px);
+}
+
+.root.cinematic .message {
+  border: 0;
+  background: transparent;
+  text-shadow: 0 2px 8px #000, 0 1px 2px #000;
+}
+
+.root.cinematic .controls,
+.root.cinematic.endingLayout .controls {
+  border-top: 0;
+  padding-top: 8px;
+}
+
+.root.cinematic .name {
+  background: transparent;
+  border: 0;
+  padding-left: 0;
+  text-shadow: 0 2px 8px #000;
+}
+
+.root.cinematic .controls :global(.scene-skip) {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: #d8c8ad;
+}
+
+.root.cinematic .controls :global(.scene-skip):hover {
+  background: rgba(197, 164, 113, .10);
+  border-color: rgba(197, 164, 113, .35);
+}
+
+.root.cinematic .next {
+  border-radius: 5px;
+  background: #b79a67;
+}
+
+.root.cinematic .next:hover {
+  background: #d0b582;
+}
+
+@media (max-width: 700px) {
+  .root.cinematic:not(.endingLayout) .dialogue {
+    padding: 16px 18px max(
+      20px,
+      env(safe-area-inset-bottom, 0px)
+    );
+  }
+}

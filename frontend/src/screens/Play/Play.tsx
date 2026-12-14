@@ -178,7 +178,7 @@ export default function Play() {
   const ensureSession = useGameStore((s) => s.ensureSession)
   const starting = useGameStore((s) => s.starting)
   const final = useGameStore((s) => s.final)
-  const [detectiveSession, setDetectiveSession] =
+  const [detectivePanelKey, setDetectivePanelKey] =
     useState<string | null>(null)
 
   const [restoreError, setRestoreError] = useState('')
@@ -679,6 +679,19 @@ export default function Play() {
   const place = availablePlaces.find((p) => p.id === displayPlaceId) ?? availablePlaces[0] ?? fieldPlaces[0]
 
   const inInterview = locationReady && displayPlaceId === 'interview' && canInterview
+
+  const detectiveKey = sessionId
+    ? `${sessionId}:${inInterview ? 'interview' : 'field'}`
+    : null
+
+  const detectiveOpen =
+    detectiveKey !== null && detectivePanelKey === detectiveKey
+
+  useEffect(() => {
+    setDetectivePanelKey(current =>
+      current === detectiveKey ? current : null
+    )
+  }, [detectiveKey])
 
   useLayoutEffect(() => {
     if (interviewPanelRef.current) interviewPanelRef.current.inert = fieldBusy
@@ -1329,24 +1342,27 @@ export default function Play() {
             </section>}
           </div>
           {sessionId && phase === 'INVESTIGATION' && !final && (
-            inInterview ? (
+            <>
               <button
                 type="button"
-                aria-expanded={detectiveSession === sessionId}
-                onClick={() => setDetectiveSession(
-                  current => current === sessionId ? null : sessionId
+                aria-label="동료 형사"
+                aria-expanded={detectiveOpen}
+                onClick={() => setDetectivePanelKey(current =>
+                  current === detectiveKey ? null : detectiveKey
                 )}
               >
-                {detectiveSession === sessionId
-                  ? '동료 형사 닫기'
-                  : '동료 형사'}
+                {detectiveOpen ? '동료 형사 닫기' : '동료 형사'}
               </button>
-            ) : (
-              <DetectivePartner
-                key={sessionId}
-                sessionId={sessionId}
-              />
-            )
+
+              {!inInterview && detectiveOpen && (
+                <DetectivePartner
+                  key={detectiveKey}
+                  sessionId={sessionId}
+                  autoOpen
+                  onClose={() => setDetectivePanelKey(null)}
+                />
+              )}
+            </>
           )}
           {sessionId && phase === 'INVESTIGATION' && !final && (
             <InvestigationGoal
@@ -1520,13 +1536,13 @@ export default function Play() {
                 partnerPanel={
                   sessionId &&
                   phase === 'INVESTIGATION' &&
-                  detectiveSession === sessionId &&
+                  detectiveOpen &&
                   !final ? (
                     <DetectivePartner
                       key={sessionId}
                       sessionId={sessionId}
                       inline
-                      onClose={() => setDetectiveSession(null)}
+                      onClose={() => setDetectivePanelKey(null)}
                     />
                   ) : undefined
                 }

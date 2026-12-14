@@ -69,3 +69,64 @@
     display: none;
   }
 }
+
+
+/* INVESTIGATION_GOAL_DROPDOWN_V2 */
+
+.popover {
+  position: fixed;
+  z-index: 1100;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  background: #1a1713;
+  color: #e5ded0;
+  border: 1px solid #645139;
+  border-radius: 8px;
+  box-shadow: 0 12px 30px #0008;
+  outline: none;
+  animation: goal-enter .16s ease-out;
+}
+
+.popover .header {
+  gap: 8px;
+}
+
+.popover .header h2 {
+  font-size: 15px;
+}
+
+.popover .body {
+  margin-top: 12px;
+  gap: 12px;
+}
+
+.popover .goalCard {
+  padding: 12px 14px;
+  background: #242019;
+  border-left-width: 2px;
+}
+
+.popover .goalCard p {
+  margin-top: 5px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.popover .actions {
+  gap: 6px;
+}
+
+.popover .actions button {
+  font-size: 12px;
+}
+
+@keyframes goal-enter {
+  from { opacity: 0; transform: translateY(-5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popover { animation: none; }
+}

@@ -1,5 +1,6 @@
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { BookOpen, ExternalLink, AlertTriangle } from 'lucide-react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import {
   motion,
@@ -34,6 +35,9 @@ import styles from './Final.module.css'
 // ============================================================
 
 const ENDING_PROGRESS_KEY = 'serin-ending-progress-v1'
+
+const WALKTHROUGH_URL =
+  'https://docs.google.com/document/d/17ZmSHipxS7KxgFLaUiPFmyyd489zPWC0/edit?usp=sharing'
 
 const RESULT_LABEL = {
   FULL: '사건 해결',
@@ -393,6 +397,7 @@ function getReportStats(state: SessionState | null, remainingAttempts: number) {
 
 export default function Final() {
   const navigate = useNavigate()
+  const walkthroughDialogRef = useRef<HTMLDialogElement>(null)
   const reduceMotion = useReducedMotion()
 
   const final = useGameStore((s) => s.final)
@@ -1004,6 +1009,18 @@ export default function Final() {
             엔딩 스토리 다시 보기
           </button>
 
+          {finishedSession && onResult && (
+            <button
+              type="button"
+              className={`btn ${styles.walkthroughButton}`}
+              aria-haspopup="dialog"
+              onClick={() => walkthroughDialogRef.current?.showModal()}
+            >
+              <BookOpen size={16} aria-hidden="true" />
+              공략집 보기
+            </button>
+          )}
+
           <button
             type="button"
             className="btn"
@@ -1012,6 +1029,58 @@ export default function Final() {
             처음으로 · 다시 플레이
           </button>
         </div>
+
+        {finishedSession && onResult && (
+          <dialog
+            ref={walkthroughDialogRef}
+            className={styles.walkthroughDialog}
+            aria-labelledby="walkthrough-warning-title"
+            aria-describedby="walkthrough-warning-description"
+          >
+            <header className={styles.walkthroughHeader}>
+              <AlertTriangle size={26} aria-hidden="true" />
+              <h2 id="walkthrough-warning-title">
+                스포일러 주의
+              </h2>
+            </header>
+
+            <div id="walkthrough-warning-description">
+              <p>
+                공략집에는 사건의 진실과 주요 증거,
+                다른 엔딩의 달성 조건 등 아직 확인하지 않은
+                내용이 포함될 수 있습니다.
+              </p>
+
+              <p>
+                직접 추리하는 재미가 줄어들 수 있습니다.
+                그래도 공략집을 열람하시겠습니까?
+              </p>
+            </div>
+
+            <div className={styles.walkthroughActions}>
+              <button
+                type="button"
+                className="btn"
+                autoFocus
+                onClick={() => walkthroughDialogRef.current?.close()}
+              >
+                취소
+              </button>
+
+              <a
+                className="btn btn--primary"
+                href={WALKTHROUGH_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                referrerPolicy="no-referrer"
+                onClick={() => walkthroughDialogRef.current?.close()}
+              >
+                공략집 열기
+                <ExternalLink size={15} aria-hidden="true" />
+              </a>
+            </div>
+          </dialog>
+        )}
       </motion.main>
     </div>
   )

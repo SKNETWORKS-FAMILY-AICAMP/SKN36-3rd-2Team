@@ -734,3 +734,35 @@
     );
   }
 }
+
+
+/* PROLOGUE_SIDE_DIALOGUE_V1 */
+
+.root.cinematic.prologueSide .portraitWrap,
+.root.cinematic.prologueSide .portrait {
+  min-height: 0;
+}
+
+.root.cinematic.prologueSide .dialogue {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.root.cinematic.prologueSide .name {
+  color: #e2c48d;
+  font-size: 14px;
+  letter-spacing: .04em;
+}
+
+@media (max-width: 700px) {
+  .root.cinematic.prologueSide .name {
+    font-size: 12px;
+  }
+
+  .root.cinematic.prologueSide .portrait {
+    min-height: 0;
+    object-fit: contain;
+  }
+}

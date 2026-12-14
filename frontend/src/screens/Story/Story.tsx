@@ -426,6 +426,7 @@ export default function Story() {
             {intro ? (
               <VisualNovelDialogue
                 cinematic
+                speakerSideLayout
                 key={`opening-novel-${beat}`}
                 chapter={OPENING[beat].chapter}
                 lines={OPENING[beat].lines}

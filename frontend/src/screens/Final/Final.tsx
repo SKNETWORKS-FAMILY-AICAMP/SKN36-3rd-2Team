@@ -579,6 +579,7 @@ export default function Final() {
           <VisualNovelDialogue
             key={`ending-novel-${sessionId}-${step}`}
             cinematic
+            endingLayout
             storageKey={`serin-novel-ending-${sessionId}-${step}`}
             chapter={scene.chapter}
             title={scene.title}
@@ -601,14 +602,40 @@ export default function Final() {
   // 기존 최종 결과 화면
   // ==========================================================
 
+  // Render the protected gallery once; DEEP shows it before the report.
+  const resultGallery = (
+    <>
+        {gallery?.sessionId === sessionId && gallery.status === 'loading' && <p role="status" className={styles.mediaNotice}>엔딩 이미지를 불러오는 중입니다.</p>}
+        {gallery?.sessionId === sessionId && gallery.status === 'error' && (
+          <p role="status" className={styles.mediaNotice}>엔딩 이미지 목록을 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setImageRetry((n) => n + 1)}>다시 불러오기</button></p>
+        )}
+        {currentImage && (
+          <figure className={key === 'DEEP' ? `${styles.endingArt} ${styles.deepHero}` : styles.endingArt}>
+            {failedImages.includes(currentImage) ? (
+              <p role="status" className={styles.mediaNotice}>이 장면을 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setFailedImages((old) => old.filter((url) => url !== currentImage))}>다시 불러오기</button></p>
+            ) : (
+              <img key={currentImage} src={currentImage} alt={`엔딩 장면 ${imageIdx + 1}`}
+                onError={() => setFailedImages((old) => [...old, currentImage])} />
+            )}
+            <figcaption className={styles.galleryControls}>
+              <button type="button" className="btn" disabled={imageIdx === 0} onClick={() => setImageIdx((i) => i - 1)}>이전 장면</button>
+              <span>{imageIdx + 1} / {endingImages.length}</span>
+              <button type="button" className="btn" disabled={imageIdx >= endingImages.length - 1} onClick={() => setImageIdx((i) => i + 1)}>다음 장면</button>
+            </figcaption>
+          </figure>
+        )}
+    </>
+  )
+
   return (
     <div
       className={[
         styles.page,
         styles[response.result] ?? '',
-        response.endingKind === 'DEEP' ? styles.DEEP : '',
+        key === 'DEEP' ? styles.DEEP : '',
       ].join(' ')}
     >
+      {key === 'DEEP' && <div className={styles.deepGallery}>{resultGallery}</div>}
       <motion.main
         className={styles.wrap}
         initial={reduceMotion ? false : { opacity: 0 }}
@@ -635,25 +662,7 @@ export default function Final() {
           <p className={styles.mediaNotice}>결과 카드를 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setFailedCardUrl(null)}>다시 불러오기</button></p>
         )}
 
-        {gallery?.sessionId === sessionId && gallery.status === 'loading' && <p role="status" className={styles.mediaNotice}>엔딩 이미지를 불러오는 중입니다.</p>}
-        {gallery?.sessionId === sessionId && gallery.status === 'error' && (
-          <p role="status" className={styles.mediaNotice}>엔딩 이미지 목록을 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setImageRetry((n) => n + 1)}>다시 불러오기</button></p>
-        )}
-        {currentImage && (
-          <figure className={styles.endingArt}>
-            {failedImages.includes(currentImage) ? (
-              <p role="status" className={styles.mediaNotice}>이 장면을 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setFailedImages((old) => old.filter((url) => url !== currentImage))}>다시 불러오기</button></p>
-            ) : (
-              <img key={currentImage} src={currentImage} alt={`엔딩 장면 ${imageIdx + 1}`}
-                onError={() => setFailedImages((old) => [...old, currentImage])} />
-            )}
-            <figcaption className={styles.galleryControls}>
-              <button type="button" className="btn" disabled={imageIdx === 0} onClick={() => setImageIdx((i) => i - 1)}>이전 장면</button>
-              <span>{imageIdx + 1} / {endingImages.length}</span>
-              <button type="button" className="btn" disabled={imageIdx >= endingImages.length - 1} onClick={() => setImageIdx((i) => i + 1)}>다음 장면</button>
-            </figcaption>
-          </figure>
-        )}
+        {key !== 'DEEP' && resultGallery}
 
         <section className={styles.caseReport} aria-label="최종 사건 보고서">
           <header>

@@ -753,7 +753,7 @@ export default function Chat({
 
                   {item.acquiredBy === 'consent'
                     ? item.name.replace(/^\s*E\d+\b\s*[·:–—-]?\s*/, '').trim() || '보호된 진술'
-                    : `${item.evidenceId} · ${item.name}`}
+                    : item.name.replace(/^\s*E\d+\b\s*[·:–—-]?\s*/, '').trim() || '공개 자료'}
                   {' '}확보 (+{item.score}점)
                 </button>
               ))}

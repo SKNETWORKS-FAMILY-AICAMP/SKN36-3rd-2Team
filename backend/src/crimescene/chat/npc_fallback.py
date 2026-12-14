@@ -64,6 +64,11 @@ COMBINATION_REFUSAL = (
     "관련된 기록을 더 확인해 주세요."
 )
 
+VIDEO_PRESENTATION_REQUIRED = (
+    "확보한 영상 원본을 먼저 제시해 주세요. "
+    "그 자료를 확인한 뒤 후속 진술을 이어가겠습니다."
+)
+
 
 def academic_combination_refusal(state, evidence_dialogue):
     if (
@@ -82,6 +87,19 @@ def academic_combination_refusal(state, evidence_dialogue):
         return None
 
     presented = set(state.presented.get("C08", ()))
+
+    acquired = {
+        evidence_id
+        for evidence_id, evidence in state.evidence.items()
+        if evidence.stage in {"found", "resolved"}
+    }
+
+    if (
+        selected == {"E14", "E18"}
+        and "E16" in acquired
+        and "E16" not in presented
+    ):
+        return VIDEO_PRESENTATION_REQUIRED
 
     if (
         selected != {"E14", "E18"}
@@ -115,6 +133,11 @@ def contextual_refusals(character_id: str) -> frozenset[str]:
         *REFUSAL_VARIANTS.get(character_id, ()),
         *(
             (COMBINATION_REFUSAL,)
+            if character_id == "C08"
+            else ()
+        ),
+        *(
+            (VIDEO_PRESENTATION_REQUIRED,)
             if character_id == "C08"
             else ()
         ),

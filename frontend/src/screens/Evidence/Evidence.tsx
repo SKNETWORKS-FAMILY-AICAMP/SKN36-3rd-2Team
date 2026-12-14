@@ -326,7 +326,6 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
             </div>
           ) : (
             <article className={styles.paper}>
-              <span className={styles.stamp}>{detail.id}</span>
               {(() => {
                 const docs = detail.documents ?? []
                 const multi = docs.length > 1

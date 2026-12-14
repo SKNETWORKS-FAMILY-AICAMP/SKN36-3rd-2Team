@@ -29,6 +29,7 @@ from crimescene.scenario.investigation_progress import (
     collected_evidence,
     objective_status,
 )
+from crimescene.text.korean import with_particle
 from crimescene.scenario.schemas.evidence import EvidenceRule
 from crimescene.scenario.schemas.game_state import (
     ChapterCode,
@@ -298,7 +299,7 @@ class HintAgent:
                 title = guide.get("objectiveTitle") or "현재 수사 목표"
                 text = (
                     f"{title}: {step.get('location') or '공개된 조사 장소'}에서 "
-                    f"{step.get('actionLabel') or '관련 조사'}을(를) 진행하세요."
+                    f"{with_particle(step.get('actionLabel') or '관련 조사', '을/를')} 진행하세요."
                 )
                 sources = tuple(guide.get("sourceEvidenceIds") or ())
                 return HintResult(

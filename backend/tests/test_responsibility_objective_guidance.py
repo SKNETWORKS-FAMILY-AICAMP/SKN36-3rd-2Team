@@ -44,8 +44,8 @@ def test_responsibility_guidance(chapter, ids, approved, completed, expected):
         assert bool(found) is expected
         if expected:
             assert items[0] == found[0]
-            assert "E14" in found[0]["description"]
-            assert "E17" in found[0]["description"]
+            assert "학적 변경 승인서" in found[0]["description"]
+            assert "장학금 수령 명단" in found[0]["description"]
         else:
             assert not found
         assert state.model_dump_json() == snapshot

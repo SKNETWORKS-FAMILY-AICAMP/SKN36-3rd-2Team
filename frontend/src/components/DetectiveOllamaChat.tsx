@@ -19,7 +19,7 @@ import {
   type DetectiveConversation,
   type DetectiveGuidance,
 } from '../api/httpApi'
-import { useGameStore } from '../store/gameStore'
+import { evidenceName, useGameStore } from '../store/gameStore'
 
 import styles from './DetectiveOllamaChat.module.css'
 
@@ -61,6 +61,8 @@ export default function DetectiveOllamaChat({
   onNavigate?: (target: DetectiveNavigationTarget) => void
 }) {
   const revision = useGameStore((state) => state.session?.revision)
+  const session = useGameStore((state) => state.session)
+  const evidence = useGameStore((state) => state.evidence)
   const [snapshot, setSnapshot] =
     useState<DetectiveConversation | null>(null)
 
@@ -349,7 +351,7 @@ export default function DetectiveOllamaChat({
 
               {turn.evidenceIds.length > 0 && (
                 <small className={styles.sources}>
-                  참고 기록: {turn.evidenceIds.join(', ')}
+                  참고 기록: {turn.evidenceIds.map((id) => evidenceName(id, evidence, session)).join(', ')}
                 </small>
               )}
             </div>

@@ -10,6 +10,7 @@ import { api } from '../../api/client'
 import { ApiHttpError } from '../../api/httpApi'
 import { isExpandedSession, isGameOver, type AccuseResponse, type ReconstructionAxis, type ReconstructionSelections } from '../../api/types'
 import { EvidenceCompare } from '../Evidence/EvidenceParts'
+import { withParticle } from '../../lib/korean'
 import styles from './Accuse.module.css'
 
 const RECON_ERROR: Record<number, string> = {
@@ -218,7 +219,7 @@ export default function Accuse() {
                 <div className={styles.reconChips}>
                   {activePicks.map((id) => (
                     <button key={id} type="button" className={styles.chipOn} onClick={() => togglePick(activeAxis.key, id)} disabled={busy} aria-label={`${activeAxis.label}에서 ${id} ${evidenceName(id, evidence, session)} 빼기`}>
-                      {id} {evidenceName(id, evidence, session)} ✕
+                      {evidenceName(id, evidence, session)} ✕
                     </button>
                   ))}
                   <button type="button" className={styles.pickBtn} onClick={() => { setPreviewEvidence(null); setPickerAxis(activeAxis.key) }} disabled={busy}>
@@ -237,7 +238,7 @@ export default function Accuse() {
                 <p>제출 전 선택한 근거와 누락 항목을 확인하세요. 이 화면은 정답을 미리 판정하지 않습니다.</p>
                 <dl className={styles.reconSummary} aria-label="제출할 재구성 근거">
                   {RECON_AXES.map(({ key, label }) => (
-                    <div key={key}><dt>{label}</dt><dd>{(recon[key] ?? []).length ? (recon[key] ?? []).map((id) => `${id} ${evidenceName(id, evidence, session)}`).join(' · ') : '누락 · 2~3개 필요'}</dd></div>
+                    <div key={key}><dt>{label}</dt><dd>{(recon[key] ?? []).length ? (recon[key] ?? []).map((id) => evidenceName(id, evidence, session)).join(' · ') : '누락 · 2~3개 필요'}</dd></div>
                   ))}
                 </dl>
                 <div className={styles.row}>
@@ -324,7 +325,7 @@ export default function Accuse() {
             <motion.div className={`${styles.modal} panel`} role="dialog" aria-modal="true" initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }}>
               {confirm ? (
                 <>
-                  <h3 className="serif">{suspect ? npcName(suspect) : ''}을(를) 지목하시겠습니까?</h3>
+                  <h3 className="serif">{suspect ? withParticle(npcName(suspect), '을(를)') : ''} 지목하시겠습니까?</h3>
                   <p>이 인물을 범인으로 지목하시겠습니까? 지목이 성립하면 기회가 한 번 차감됩니다.</p>
                   <div className={styles.row}>
                     <button type="button" className="btn" onClick={() => setConfirm(false)} disabled={busy}>다시 생각한다</button>

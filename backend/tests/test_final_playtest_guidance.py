@@ -175,8 +175,10 @@ def test_ch02_collected_video_is_presented_before_deep_statement():
     assert result["step"]["characterId"] == "C08"
 
 
-def test_e18_postal_action_keeps_official_interview_gate():
-    assert "ACT_SC0203_COMPLETED" in ACTION_CANDIDATES["inspect-e18-a"].required_flags
+def test_e18_postal_action_keeps_published_contract():
+    # The interview gate is enforced by the approved acquisition route. Keep
+    # the separate investigation-action contract compatible with old manifests.
+    assert ACTION_CANDIDATES["inspect-e18-a"].required_flags == frozenset()
 
 
 def test_seomiran_pair_refusal_points_to_unpresented_video():

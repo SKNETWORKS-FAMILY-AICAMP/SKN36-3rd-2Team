@@ -84,6 +84,27 @@ MATERIAL_QUESTION_GUIDANCE = {
 }
 
 
+# Exact ordinary questions only. No assertion of evidence existence or grant.
+LATER_MATERIAL_QUESTION_GUIDANCE = {
+    ("CH02", "C05"): (
+        (frozenset({"2016년백서윤학생과상담한적이있나요", "2016년백서윤학생상담기록이있나요"}),
+         "상담 경위는 기록을 기준으로 확인하는 게 좋겠어요. 면담 화면에서 상담 관련 자료를 확인할 수 있다면 먼저 살펴봐 주세요."),
+    ),
+    ("CH02", "C09"): (
+        (frozenset({"2016년당시촬영했던영상의원본이남아있나요", "2016년촬영영상원본을확인할수있나요"}),
+         "당시 촬영 내용은 영상 기록을 기준으로 확인해 주세요. 면담 화면에서 영상 관련 자료를 확인할 수 있다면 먼저 살펴봐 주세요."),
+    ),
+    ("CH03", "C04"): (
+        (frozenset({"사건당일보안시스템이중단된이유는무엇인가요", "사건당일cctv중단경위를설명해주세요", "cctv가중단된이유는무엇인가요"}),
+         "보안 시스템의 중단 경위는 관련 기록과 대조해야 합니다. 면담 화면에서 확인할 수 있는 보안 자료가 있다면 먼저 검토해 보십시오."),
+    ),
+    ("CH03", "C06"): (
+        (frozenset({"당시행적을확인할수있는알리바이자료가있나요", "사건당일알리바이자료를확인할수있나요"}),
+         "당시 행적은 기억만으로 확정하기 어렵습니다. 면담 화면에 알리바이 관련 자료가 있다면 먼저 확인해 주십시오."),
+    ),
+}
+
+
 def material_question_guidance(state, character_id, question, reason):
     """Safe conditional guidance, never a grounded factual disclosure."""
     from crimescene.chat.npc_input_security import history_question_allowed, protected_request
@@ -91,8 +112,8 @@ def material_question_guidance(state, character_id, question, reason):
     if (
         state.case_id != "CASE-001"
         or state.content_version != "case001_1120"
-        or state.current_chapter != "CH01"
-        or "CH01" not in state.unlocked_chapters
+        or state.current_chapter not in {"CH01", "CH02", "CH03"}
+        or state.current_chapter not in state.unlocked_chapters
         or state.phase != "INVESTIGATION"
         or state.outcome not in (None, "ONGOING")
         or character_id not in state.unlocked_characters
@@ -110,7 +131,12 @@ def material_question_guidance(state, character_id, question, reason):
         return None
 
     normalized = re.sub(r"[\s?!.,。？！]+", "", question).lower()
-    for aliases, guidance in MATERIAL_QUESTION_GUIDANCE.get(character_id, ()):
+    entries = (
+        MATERIAL_QUESTION_GUIDANCE.get(character_id, ())
+        if state.current_chapter == "CH01"
+        else LATER_MATERIAL_QUESTION_GUIDANCE.get((state.current_chapter, character_id), ())
+    )
+    for aliases, guidance in entries:
         if normalized in aliases:
             return guidance
     return None
@@ -196,6 +222,8 @@ def contextual_refusals(character_id: str) -> frozenset[str]:
         *((CONTACT_ACKNOWLEDGEMENT,) if character_id == "C08" else ()),
         *((MATERIAL_FALLBACKS[character_id][1],) if character_id in MATERIAL_FALLBACKS else ()),
         *(guidance for _, guidance in MATERIAL_QUESTION_GUIDANCE.get(character_id, ())),
+        *(guidance for (_, npc), entries in LATER_MATERIAL_QUESTION_GUIDANCE.items()
+          if npc == character_id for _, guidance in entries),
         *(
             (COMBINATION_REFUSAL,)
             if character_id == "C08"

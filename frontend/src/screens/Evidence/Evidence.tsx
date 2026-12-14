@@ -102,7 +102,7 @@ const ROUTE_FILTERS: { key: RouteFilter; label: string }[] = [
 const LOCKED_EVIDENCE_LABEL = '잠김 · 목표 또는 면담의 후속 행동 필요'
 
 // onClose: 통합 화면 팝업을 닫는 함수(「이 증거로 질문」 뒤에 부른다)
-export default function Evidence({ embedded = false, readOnly = false, onNpcSelect, onEvidenceSelect, onTimelineSelect, initialEvidenceId, onClose }: EmbedProps & { onClose?: () => void } = {}) {
+export default function Evidence({ embedded = false, readOnly = false, onNpcSelect, onEvidenceSelect, onTimelineSelect, initialEvidenceId, onClose, archiveOnly = false }: EmbedProps & { onClose?: () => void; archiveOnly?: boolean } = {}) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const session = useGameStore((s) => s.session)
@@ -184,6 +184,7 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
   const visible = slots
     .map((id, i) => ({ id, i }))
     .filter(({ id }) => {
+      if (archiveOnly && !found.includes(id)) return false
       if (!filtering) return true
       if (!found.includes(id)) return false
       if (route !== 'all' && cache[id]?.acquiredBy !== route) return false
@@ -193,7 +194,7 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
   const pct = coll && coll.total > 0 ? Math.round((coll.score / coll.total) * 100) : 0
 
   return (
-    <div className={`${styles.page} ${embedded ? styles.embedded : ''}`}>
+    <div className={`${styles.page} ${embedded ? styles.embedded : ''} ${archiveOnly ? styles.archiveOnly : ''}`}>
       {!embedded && <><TopNav /><Toasts /></>}
       <main className={`${styles.main} ${compareMode && picks.length === 2 ? styles.comparing : ""}`}>
         <section className={styles.desk} aria-label="증거 목록">
@@ -216,7 +217,7 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
                 <span className={styles.lbl}>확보한 증거</span>
               </div>
             )}
-            <div className={styles.compareBar}>
+            {!archiveOnly && <div className={styles.compareBar}>
               <button
                 type="button"
                 className={`btn ${compareMode ? 'btn--primary' : ''}`}
@@ -230,14 +231,14 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
               {compareMode && (
                 <span className={styles.compareHint} aria-live="polite">비교할 증거를 3개까지 고르세요 · {picks.length} / 3</span>
               )}
-            </div>
-            <nav className={styles.recordNav} aria-label="수사 기록 메뉴">
+            </div>}
+            {!archiveOnly && <nav className={styles.recordNav} aria-label="수사 기록 메뉴">
               <Link to="/evidence" aria-current="page">증거함</Link>
               <Link to="/relations">인물 관계도</Link>
               <Link to="/chat">저장 진술</Link>
               <Link to="/play?tool=timeline">타임라인</Link>
               <Link to="/notes">메모</Link>
-            </nav>
+            </nav>}
           </header>
 
           <div className={styles.filterBar} role="search">
@@ -275,7 +276,7 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
                   >
                     <span className={styles.no}>{id}</span>
                     {compareMode && picks.includes(id) && <i className={styles.pickNo}>{picks.indexOf(id) + 1}</i>}
-                    {has && !seen.includes(id) && <i className={styles.newTag} aria-hidden="true">새로</i>}
+                    {!archiveOnly && has && !seen.includes(id) && <i className={styles.newTag} aria-hidden="true">새로</i>}
                     {photo ? (
                       <EvidenceThumb key={photo.thumb} src={photo.thumb} />
                     ) : has ? <FileText size={28} /> : <Lock size={24} />}
@@ -285,10 +286,10 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
               )
             })}
           </ul>
-          {filtering && visible.length === 0 && <p className={styles.empty}>조건에 맞는 증거가 없습니다.</p>}
+          {(filtering || archiveOnly) && visible.length === 0 && <p className={styles.empty}>조건에 맞는 증거가 없습니다.</p>}
         </section>
 
-        <aside ref={viewerRef} className={styles.viewer} aria-label={compareMode ? '증거 비교' : '증거 상세'}>
+        {(!archiveOnly || selected) && <aside ref={viewerRef} className={styles.viewer} aria-label={compareMode ? '증거 비교' : '증거 상세'}>
           {compareMode ? (
             picks.length === 0 ? (
               <p className={styles.empty}>왼쪽에서 비교할 증거를 3개까지 고르세요.</p>
@@ -399,14 +400,14 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
               </dl>
             </article>
           )}
-        </aside>
-        <EvidenceContext
+        </aside>}
+        {!archiveOnly && <EvidenceContext
           detail={detail}
           readOnly={readOnly}
           onNpcSelect={onNpcSelect}
           onEvidenceSelect={onEvidenceSelect ?? ((id) => navigate(`/evidence?evidenceId=${encodeURIComponent(id)}`))}
           onTimelineSelect={onTimelineSelect ?? (() => navigate('/play'))}
-        />
+        />}
       </main>
     </div>
   )

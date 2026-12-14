@@ -376,7 +376,6 @@ export default function Final() {
   const [imageIdx, setImageIdx] = useState(0)
   const [imageRetry, setImageRetry] = useState(0)
   const [failedImages, setFailedImages] = useState<string[]>([])
-  const [failedCardUrl, setFailedCardUrl] = useState<string | null>(null)
   const [sceneImageStatus, setSceneImageStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
 
   useEffect(() => {
@@ -399,7 +398,6 @@ export default function Final() {
 
   const finishedSession = session && session.sessionId === sessionId && session.phase === 'FINISHED' ? session : null
   const protectedMedia = Boolean(finishedSession && isExpandedSession(finishedSession))
-  const cardUrl = protectedMedia ? endingImageUrl(sessionId, 'card') : ''
   // Only finished, expanded sessions request server-owned ending media.
   const sceneKind = final ? endingKeyOf(final.response) : null
   const isDeepStory = sceneKind === 'DEEP'
@@ -647,27 +645,111 @@ export default function Final() {
   // ==========================================================
 
   // Render the protected gallery once; DEEP shows it before the report.
+  // Unified result hero. Prefer server-authorized gallery images.
+  const resultBackgroundName =
+    key === 'DEEP' ? 'bg_desk.webp'
+    : response.result === 'FULL' ? 'bg_albumroom.webp'
+    : response.result === 'ESTIMATED' ? 'bg_records.webp'
+    : 'bg_corridor.webp'
+
+  const resultFallbackUrl =
+    `${import.meta.env.BASE_URL}assets/backgrounds/${resultBackgroundName}`
+
+  const authorizedScene =
+    protectedMedia && (key === 'NO_EVIDENCE' || key === 'UNSOLVED')
+      ? protectedSceneUrl
+      : ''
+
+  const resultHeroUrl = [
+    currentImage,
+    authorizedScene,
+    resultFallbackUrl,
+    sceneFallbackUrl,
+  ].find(url => url && !failedImages.includes(url)) ?? ''
+
   const resultGallery = (
     <>
-        {gallery?.sessionId === sessionId && gallery.status === 'loading' && <p role="status" className={styles.mediaNotice}>엔딩 이미지를 불러오는 중입니다.</p>}
-        {gallery?.sessionId === sessionId && gallery.status === 'error' && (
-          <p role="status" className={styles.mediaNotice}>엔딩 이미지 목록을 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setImageRetry((n) => n + 1)}>다시 불러오기</button></p>
-        )}
-        {currentImage && (
-          <figure className={key === 'DEEP' ? `${styles.endingArt} ${styles.deepHero}` : styles.endingArt}>
-            {failedImages.includes(currentImage) ? (
-              <p role="status" className={styles.mediaNotice}>이 장면을 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setFailedImages((old) => old.filter((url) => url !== currentImage))}>다시 불러오기</button></p>
-            ) : (
-              <img key={currentImage} src={currentImage} alt={`엔딩 장면 ${imageIdx + 1}`}
-                onError={() => setFailedImages((old) => [...old, currentImage])} />
+      <figure className={`${styles.endingArt} ${styles.deepHero}`}>
+        {resultHeroUrl ? (
+          <img
+            key={resultHeroUrl}
+            src={resultHeroUrl}
+            alt="최종 엔딩 장면"
+            onError={() => setFailedImages(old =>
+              old.includes(resultHeroUrl)
+                ? old
+                : [...old, resultHeroUrl]
             )}
-            <figcaption className={styles.galleryControls}>
-              <button type="button" className="btn" disabled={imageIdx === 0} onClick={() => setImageIdx((i) => i - 1)}>이전 장면</button>
-              <span>{imageIdx + 1} / {endingImages.length}</span>
-              <button type="button" className="btn" disabled={imageIdx >= endingImages.length - 1} onClick={() => setImageIdx((i) => i + 1)}>다음 장면</button>
-            </figcaption>
-          </figure>
+          />
+        ) : (
+          <div
+            className={styles.endingHeroPlaceholder}
+            aria-hidden="true"
+          />
         )}
+
+        {endingImages.length > 1 && (
+          <figcaption className={styles.galleryControls}>
+            <button
+              type="button"
+              className="btn"
+              disabled={imageIdx === 0}
+              onClick={() => setImageIdx(i => Math.max(0, i - 1))}
+            >
+              이전 장면
+            </button>
+
+            <span>{imageIdx + 1} / {endingImages.length}</span>
+
+            <button
+              type="button"
+              className="btn"
+              disabled={imageIdx >= endingImages.length - 1}
+              onClick={() => setImageIdx(i =>
+                Math.min(endingImages.length - 1, i + 1)
+              )}
+            >
+              다음 장면
+            </button>
+          </figcaption>
+        )}
+      </figure>
+
+      {gallery?.sessionId === sessionId &&
+        gallery.status === 'loading' && (
+          <p role="status" className={styles.endingGalleryNotice}>
+            엔딩 이미지를 불러오는 중입니다.
+          </p>
+      )}
+
+      {gallery?.sessionId === sessionId &&
+        gallery.status === 'error' && (
+          <p role="status" className={styles.endingGalleryNotice}>
+            엔딩 이미지를 불러오지 못했습니다.
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setImageRetry(n => n + 1)}
+            >
+              다시 불러오기
+            </button>
+          </p>
+      )}
+
+      {((currentImage && failedImages.includes(currentImage)) ||
+        (authorizedScene && failedImages.includes(authorizedScene)) ||
+        !resultHeroUrl) && (
+          <p role="status" className={styles.endingGalleryNotice}>
+            엔딩 장면을 불러오지 못했습니다.
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setFailedImages([])}
+            >
+              다시 불러오기
+            </button>
+          </p>
+      )}
     </>
   )
 
@@ -687,51 +769,28 @@ export default function Final() {
     </>
   )
 
-  const resultCard = (
-    <>
-      {cardUrl && failedCardUrl !== cardUrl && (
-          <img key={cardUrl} className={styles.resultCard} src={cardUrl} alt={`${endingLabel} 결과 카드`}
-            onError={() => setFailedCardUrl(cardUrl)} />
-        )}
-        {cardUrl && failedCardUrl === cardUrl && (
-          <p className={styles.mediaNotice}>결과 카드를 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setFailedCardUrl(null)}>다시 불러오기</button></p>
-        )}
-    </>
-  )
-
-  const hasDeepHero = Boolean(
-    currentImage && !failedImages.includes(currentImage)
-  )
-
   return (
     <div
       className={[
         styles.page,
         styles[response.result] ?? '',
         key === 'DEEP' ? styles.DEEP : '',
+        styles.endingResult,
       ].join(' ')}
     >
-      {key === 'DEEP' && (
-        <div className={[
-          styles.deepGallery,
-          hasDeepHero ? styles.deepGalleryWithImage : '',
-        ].filter(Boolean).join(' ')}>
-          <div className={styles.deepHeading}>
-            {resultHeading}
-          </div>
-          {resultGallery}
+      <div className={`${styles.deepGallery} ${styles.deepGalleryWithImage}`}>
+        <div className={styles.deepHeading}>
+          {resultHeading}
         </div>
-      )}
+        {resultGallery}
+      </div>
       <motion.main
         className={styles.wrap}
         initial={reduceMotion ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: reduceMotion ? 0 : 0.8 }}
       >
-        {key !== 'DEEP' && resultHeading}
-        {key !== 'DEEP' && resultCard}
 
-        {key !== 'DEEP' && resultGallery}
 
         <section className={styles.caseReport} aria-label="최종 사건 보고서">
           <header>

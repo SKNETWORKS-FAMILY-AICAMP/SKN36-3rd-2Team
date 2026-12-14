@@ -777,6 +777,15 @@ def build_investigation_guide(
             and "CH02" in set(advanceable_chapters)
         ) else None
     )
+    if (
+        expanded_live and state.current_chapter == "CH00"
+        and "CH01" in set(advanceable_chapters)
+    ):
+        next_chapter = "CH01"
+        objective_id = "GUIDANCE_CH00_INITIAL"
+        objective_title = "수사 시작"
+        selected_status = "ACTIVE"
+
     final_preparation = (
         expanded_live and state.current_chapter == "CH04"
         and step is None and selected_status in {None, "COMPLETED"}
@@ -1339,7 +1348,9 @@ def render_investigation_guide(context):
     next_chapter = guide.get("nextChapter")
     final_preparation = guide.get("finalPreparation") is True
 
-    if next_chapter == "CH02":
+    if next_chapter == "CH01":
+        parts.append("프롤로그를 완료했습니다. 다음 챕터 메뉴에서 CH01로 이동하여 수사를 시작하세요.")
+    elif next_chapter == "CH02":
         parts.append(
             "현재 챕터의 필수 조사를 완료했습니다. "
             "다음 챕터 메뉴에서 CH02로 이동해 2016년 학생 기록 조사를 진행하세요."
@@ -1433,7 +1444,7 @@ def render_investigation_guide(context):
     readiness = guide.get("chapterReadiness")
     # A later gate must not replace an executable current-chapter action.
     # Preserve the underlying readiness projection for other consumers.
-    if final_preparation or (
+    if final_preparation or next_chapter == "CH01" or (
         guide.get("currentChapter") in {"CH01", "CH02"}
         and (next_chapter or (isinstance(step, dict) and step.get("kind") != "BLOCKED"))
     ):
@@ -1447,11 +1458,38 @@ def render_investigation_guide(context):
                 parts.append("최종 추리 단계로 이동할 준비가 되었습니다. 다음 챕터에서 진행하세요.")
         else:
             blockers = [str(item) for item in readiness.get("blockers", ()) if item]
-            if blockers:
-                parts.append("CH04 준비 상태: " + " ".join(dict.fromkeys(blockers)))
             next_action = readiness.get("nextAction")
             revisit = readiness.get("revisitChapter")
-            if isinstance(next_action, dict):
+            # Keep cross-chapter and blocked prerequisites visible. When the
+            # current action and gate action are executable in CH03, avoid
+            # repeating the same gate text or comparison in multiple sections.
+            local_ch03 = (
+                guide.get("currentChapter") == "CH03"
+                and isinstance(step, dict) and step.get("kind") != "BLOCKED"
+                and isinstance(next_action, dict) and next_action.get("kind") != "BLOCKED"
+                and next_action.get("chapter") == "CH03"
+                and revisit in (None, "CH03")
+            )
+            if local_ch03:
+                same_action = all(
+                    step.get(key) == next_action.get(key)
+                    for key in ("kind", "actionLabel", "locationId", "characterId")
+                ) and set(step.get("sourceEvidenceIds", ())) == set(next_action.get("sourceEvidenceIds", ()))
+                compare_ids = next_action.get("sourceEvidenceIds", ())
+                comparison_already_shown = (
+                    next_action.get("kind") == "COMPARISON" and bool(compare_ids)
+                    and any(set(compare_ids) == set(pair) for pair in comparisons[:3])
+                )
+                if not same_action and not comparison_already_shown:
+                    if next_action.get("kind") == "COMPARISON" and compare_ids:
+                        parts.append("이후 필수 비교: " + " + ".join(evidence_names(compare_ids)) + ".")
+                    elif next_action.get("actionLabel"):
+                        location = next_action.get("location") or "공개된 조사 장소"
+                        label = next_action["actionLabel"]
+                        parts.append(f"이후 필수 조사: {location}에서 {with_particle(label, '을/를')} 진행하세요.")
+            elif blockers:
+                parts.append("CH04 준비 상태: " + " ".join(dict.fromkeys(blockers)))
+            if isinstance(next_action, dict) and not local_ch03:
                 if revisit and revisit != context.get("chapter"):
                     parts.append(
                         f"다음 필수 조사는 {revisit} 재방문에서 이어집니다. "
@@ -1490,7 +1528,11 @@ def render_investigation_guide(context):
         rendered["chapterBlockers"] = list(readiness.get("blockers", ()))
         rendered["revisitChapter"] = readiness.get("revisitChapter")
         next_action = readiness.get("nextAction")
-        if isinstance(next_action, dict) and not rendered.get("nextLocationId"):
+        if isinstance(next_action, dict) and not rendered.get("nextLocationId") and not (
+            guide.get("currentChapter") == "CH03" and isinstance(step, dict)
+            and step.get("kind") != "BLOCKED" and next_action.get("chapter") == "CH03"
+            and step.get("toolId")
+        ):
             rendered["nextLocationId"] = next_action.get("locationId")
             rendered["nextCharacterId"] = next_action.get("characterId")
             rendered["nextActionLabel"] = next_action.get("actionLabel")

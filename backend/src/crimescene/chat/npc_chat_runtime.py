@@ -233,6 +233,15 @@ def run_npc_chat(
             from crimescene.chat.npc_fallback import CONTACT_ACKNOWLEDGEMENT
             return CONTACT_ACKNOWLEDGEMENT
 
+        if kwargs.get("enabled") and not evidence_turn:
+            from crimescene.chat.npc_fallback import material_question_guidance
+
+            material = material_question_guidance(
+                state, character_id, kwargs.get("question", query), fallback_reason,
+            )
+            if material is not None:
+                return material
+
         if adaptive_refusal_enabled() and kwargs.get("enabled"):
             history = session_store.get_history(
                 state, character_id
@@ -298,11 +307,7 @@ def run_npc_chat(
 
     # Approved public fact: independent of RAG ranking and
     # previous evidence conversation restoration.
-    if (
-        not evidence_turn
-        and semantic_state_allowed(state)
-        and session_store.get_active_npc(state) == "C05"
-    ):
+    if not evidence_turn and semantic_state_allowed(state):
         from crimescene.chat.npc_approved_responses import (
             FIELD_RECORD_PUBLIC_ID,
             is_field_record_question,
@@ -310,27 +315,38 @@ def run_npc_chat(
             bind_approved_responses,
             approved_response_fallback,
         )
+        from crimescene.chat.npc_question_normalization import is_night_location_alias
 
-        if is_field_record_question(query):
+        public_npc = session_store.get_active_npc(state)
+        field_record = public_npc == "C05" and is_field_record_question(query)
+        initial_alibi = (
+            public_npc == "C02"
+            and state.current_chapter == "CH01"
+            and is_night_location_alias(query)
+        )
+        if field_record or initial_alibi:
             permitted = authorized_responses(
                 getattr(resources, "approved_responses", ()),
                 state,
-                "C05",
+                public_npc,
                 topics,
             )
 
             selected = tuple(
                 response
                 for response in permitted
-                if response.source_id == FIELD_RECORD_PUBLIC_ID
+                if (
+                    response.source_id == FIELD_RECORD_PUBLIC_ID
+                    if field_record else response.intent == "ALIBI"
+                )
             )
 
-            if len(selected) > 1:
+            if len(selected) > 1 and field_record:
                 raise PermissionError(
                     "Ambiguous public field record"
                 )
 
-            if selected:
+            if len(selected) == 1:
                 fixed_plan = bind_approved_responses(
                     NPCReplyPlan(
                         False, FALLBACK_REPLY, (), ()
@@ -360,7 +376,7 @@ def run_npc_chat(
 
                 if (
                     state.revision != initial_revision
-                    or session_store.get_active_npc(state) != "C05"
+                    or session_store.get_active_npc(state) != public_npc
                 ):
                     raise RuntimeError("NPC state changed")
 
@@ -368,7 +384,7 @@ def run_npc_chat(
 
                 stored = pack_verified_display(
                     verified,
-                    character_id="C05",
+                    character_id=public_npc,
                     binding=(
                         state.session_id,
                         state.revision,
@@ -378,14 +394,14 @@ def run_npc_chat(
 
                 exchange = session_store.append_verified_exchange(
                     state,
-                    "C05",
+                    public_npc,
                     user_message=query,
                     reply=reply,
                     display_text=stored,
                 )
 
                 return NPCChatTurn(
-                    character_id="C05",
+                    character_id=public_npc,
                     reply=reply,
                     exchange=exchange,
                     display_text=verified.display_text,

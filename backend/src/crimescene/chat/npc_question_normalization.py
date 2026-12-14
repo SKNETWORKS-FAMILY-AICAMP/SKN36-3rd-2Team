@@ -112,11 +112,21 @@ _TEMPORAL = re.compile(
 )
 
 _ALIBI = re.compile(
-    r"(?:그날(?:\s*밤)?|사건\s*당일(?:\s*밤)?|사망한\s*날(?:\s*밤)?|당시)\s*"
+    r"(?:그날(?:\s*밤(?:에는|에)?)?|사건\s*당일(?:\s*밤(?:에는|에)?)?|사망한\s*날(?:\s*밤(?:에는|에)?)?|당시)\s*"
     r"어디(?:에)?\s*(?:있었어|있었어요|있었나요|있었습니까|계셨나요|계셨어요|계셨죠|계셨습니까|있었죠)?"
     r"[?!.~]*"
 )
 ALIBI_QUESTION = "그날 어디에 있었나요?"
+
+
+def is_night_location_alias(question: str) -> bool:
+    """Narrow alias observed in the production playtest."""
+    return (
+        isinstance(question, str)
+        and history_question_allowed(question)
+        and bool(re.search(r"밤(?:에는|에)\s", question))
+        and bool(_ALIBI.fullmatch(_bounded_profile_question(question)))
+    )
 
 # 행동을 묻는 질문은 장소 질문으로 바꾸지 않는다.
 _ALIBI_ACTIVITY = re.compile(

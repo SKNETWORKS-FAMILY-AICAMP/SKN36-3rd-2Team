@@ -769,7 +769,25 @@ def build_investigation_guide(
     elif expanded_live and state.current_chapter == "CH04" and step is None and selected_status in {None, "COMPLETED"}:
         objective_title = "최종 추리 준비"
 
+    next_chapter = (
+        "CH02" if (
+            expanded_live and state.current_chapter == "CH01"
+            and step is None and selected_status in {None, "COMPLETED"}
+            and {"E11", "E20"}.issubset(acquired)
+            and "CH02" in set(advanceable_chapters)
+        ) else None
+    )
+    final_preparation = (
+        expanded_live and state.current_chapter == "CH04"
+        and step is None and selected_status in {None, "COMPLETED"}
+        and isinstance(readiness, dict) and readiness.get("ready") is True
+    )
+    from crimescene.scenario.expanded_ending import FINAL_FLAG
+
     return {
+        "nextChapter": next_chapter,
+        "finalPreparation": final_preparation,
+        "reconstructionCompleted": FINAL_FLAG in flags,
         "objectiveId": objective_id,
         "objectiveTitle": objective_title,
         "objectiveStatus": selected_status,
@@ -1318,8 +1336,20 @@ def render_investigation_guide(context):
         return [evidence_name(evidence_id) for evidence_id in evidence_ids]
 
     parts = [f"현재 목표: {title}"]
+    next_chapter = guide.get("nextChapter")
+    final_preparation = guide.get("finalPreparation") is True
 
-    if isinstance(step, dict) and step.get("instruction"):
+    if next_chapter == "CH02":
+        parts.append(
+            "현재 챕터의 필수 조사를 완료했습니다. "
+            "다음 챕터 메뉴에서 CH02로 이동해 2016년 학생 기록 조사를 진행하세요."
+        )
+    elif final_preparation:
+        if guide.get("reconstructionCompleted"):
+            parts.append("사건 재구성을 완료했습니다. 확보한 근거를 검토하고 범인 지목 화면에서 최종 추리를 진행하세요.")
+        else:
+            parts.append("다음 행동: 사건 재구성 화면에서 동기, 접근 가능성, 시간대, 은폐 정황의 핵심 근거를 정리하세요. 재구성을 완료한 후 범인 지목을 진행하세요.")
+    elif isinstance(step, dict) and step.get("instruction"):
         parts.append("다음 행동: " + step["instruction"])
     elif (status == "COMPLETED" or guide.get("objectiveCompleted")) and not isinstance(step, dict):
         parts.append(
@@ -1401,6 +1431,13 @@ def render_investigation_guide(context):
         )
 
     readiness = guide.get("chapterReadiness")
+    # A later gate must not replace an executable current-chapter action.
+    # Preserve the underlying readiness projection for other consumers.
+    if final_preparation or (
+        guide.get("currentChapter") in {"CH01", "CH02"}
+        and (next_chapter or (isinstance(step, dict) and step.get("kind") != "BLOCKED"))
+    ):
+        readiness = None
     if isinstance(readiness, dict) and readiness.get("targetChapter") == "CH04":
         if readiness.get("ready"):
             if guide.get("currentChapter") == "CH04":

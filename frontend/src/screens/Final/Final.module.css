@@ -556,3 +556,88 @@
     margin: 16px 0;
   }
 }
+
+
+/* ENDING_WALKTHROUGH_GUIDE_V1 */
+
+.walkthroughButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #d8b779;
+  border-color: #967547;
+}
+
+.walkthroughButton:hover {
+  color: #f1d9ac;
+  background: rgba(183, 154, 103, .12);
+}
+
+.walkthroughDialog {
+  box-sizing: border-box;
+  width: min(450px, calc(100vw - 32px));
+  max-height: 85dvh;
+  overflow-y: auto;
+  padding: 26px;
+  background: #191612;
+  color: #e8dfd0;
+  border: 1px solid #806644;
+  border-radius: 8px;
+  box-shadow: 0 20px 70px #0009;
+}
+
+.walkthroughDialog::backdrop {
+  background: rgba(5, 5, 6, .76);
+  backdrop-filter: blur(4px);
+}
+
+.walkthroughHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #d8b779;
+  margin-bottom: 20px;
+}
+
+.walkthroughHeader h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 23px;
+}
+
+.walkthroughDialog p {
+  margin: 12px 0;
+  font-size: 14px;
+  line-height: 1.8;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.walkthroughActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.walkthroughActions :global(.btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  text-decoration: none;
+}
+
+@media (max-width: 480px) {
+  .walkthroughDialog {
+    padding: 20px;
+  }
+
+  .walkthroughActions > * {
+    flex: 1 1 auto;
+  }
+}

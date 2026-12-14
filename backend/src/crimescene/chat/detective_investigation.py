@@ -73,7 +73,7 @@ _PUBLIC_SCENE_LABELS = {
     "SC-0205": "행정 자료 보관 구역",
     "SC-0302": "보안 통제실",
     "SC-0303": "보안 통제실",
-    "SC-0304": "1층 로비의 행사 촬영 자료",
+    "SC-0304": "1층 로비의 행사 포스터",
     "SC-0305": "면담실",
     "SC-0306": "2층 기록실",
     "SC-0308": "내부 계단",
@@ -106,6 +106,10 @@ _PUBLIC_SCENE_LOCATION_IDS = {
 # the actual investigation UI exposes a different, already-published hotspot.
 # Guidance follows the UI route without changing the server action contract.
 _PUBLIC_ACTION_SCENE_OVERRIDES = {
+    "inspect-e11-a": ("옛 교실·졸업앨범실의 앨범 보관함", "album"),
+    "inspect-e13-a": ("2층 기록실의 문서 보관함", "records"),
+    "inspect-e14-a": ("2층 기록실의 행정 자료 보관 구역", "records"),
+    "inspect-e24-a": ("1층 로비의 행사 포스터", "lobby"),
     "inspect-e26-a": ("2층 신기범 사무실", "office"),
 }
 
@@ -193,9 +197,34 @@ def _seomiran_interview_step(
 
     # Before the official interview, follow the approved field chain.  This
     # prevents the postal action from being suggested while it is locked.
-    for evidence_id in ("E14", "E13", "E12", "E11"):
+    # E14-B is an alternative dialogue route, not the official interview.
+    # Use the approved field chain in order; do not suggest a locked action.
+    for evidence_id, action_id in (
+        ("E12", "inspect-e12-a"),
+        ("E13", "inspect-e13-a"),
+        ("E14", "inspect-e14-a"),
+    ):
         if evidence_id not in collected:
-            return find_action_for_evidence(evidence_id)
+            action = actions.get(action_id)
+            if action is None:
+                return None
+            required = set(getattr(action, "required_evidence", ()))
+            if not required.issubset(collected):
+                for missing in sorted(required - collected):
+                    prerequisite = find_action_for_evidence(missing)
+                    if prerequisite and prerequisite.get("kind") != "BLOCKED":
+                        return prerequisite
+                return None
+            if not set(getattr(action, "required_flags", ())).issubset(state.flags):
+                return None
+            return {
+                "kind": "FIELD", "reason": None,
+                "actionLabel": _public_action_label(action_id, action),
+                "location": _public_scene_label(action, action_id),
+                "locationId": _public_scene_location_id(action, action_id),
+                "characterId": None, "characterName": None,
+                "sourceEvidenceIds": sorted(required), "chapter": "CH02",
+            }
 
     return None
 
@@ -208,6 +237,38 @@ def _needs_seomiran_video_presentation(state):
         and "E16" not in state.presented.get("C08", [])
         and "E14" in state.presented.get("C08", [])
     )
+
+
+def protected_contact_guidance(state, *, npc_names=None):
+    """Read-only instructions for the existing approved consent path.
+
+    Never create the contact flag, grant consent, reveal protected contents,
+    or change the final reconstruction gate. Actual approval stays server-side.
+    """
+    from crimescene.scenario.e30_contact import (
+        CONTACT_REQUEST_FLAG, CONTACT_NPC, CONTACT_PAIR, meets_contact_requirements,
+    )
+    if not meets_contact_requirements(state):
+        return None
+    if CONTACT_REQUEST_FLAG in state.flags:
+        label = "본인 동의 진술 확인"
+        instruction = (
+            "서미란 면담 화면에서 열람 동의 창이 표시되면 내용을 읽고 동의 여부를 선택하세요. "
+            "동의 및 승인 조건이 충족되면 화면에 나타나는 진술 확보 버튼을 확인하세요."
+        )
+    else:
+        label = "승인서·접수증 동시 제시"
+        instruction = (
+            "면담실에서 서미란에게 학적 변경 승인서와 우편 접수 기록을 "
+            "같은 질문에 함께 제시하세요. 승인되면 열람 동의 절차를 확인할 수 있습니다."
+        )
+    return {
+        "kind": "NPC_DIALOGUE", "reason": None, "actionLabel": label,
+        "location": "면담실", "locationId": "interview", "characterId": CONTACT_NPC,
+        "characterName": (npc_names or {}).get(CONTACT_NPC) or "서미란",
+        "sourceEvidenceIds": sorted(CONTACT_PAIR), "chapter": "CH04",
+        "instruction": instruction,
+    }
 
 
 def build_investigation_guide(
@@ -419,6 +480,15 @@ def build_investigation_guide(
             "chapter": getattr(action, "chapter", None),
         }
 
+    expanded_live = (
+        state.case_id == "CASE-001"
+        and state.content_version == "case001_1120"
+        and state.phase == "INVESTIGATION"
+        and state.outcome in (None, "ONGOING")
+        and state.current_chapter in state.unlocked_chapters
+    )
+    display_title = None
+    display_objective_id = None
     step = None
     if selected_rule is not None:
         targets = sorted(
@@ -490,7 +560,8 @@ def build_investigation_guide(
             and "INF_POST_EVENT_DELETE" not in flags
         ):
             audit_comparison = next(
-                iter([*comparisons, *cross_comparisons]),
+                (pair for pair in [*comparisons, *cross_comparisons]
+                 if set(pair) == {"E20", "E26"}),
                 None,
             )
 
@@ -564,16 +635,34 @@ def build_investigation_guide(
     # transitions.  The field action for E18 is deliberately not suggested
     # until the interview flag is present, and a collected video is surfaced
     # as a presentation task instead of repeating a refusal.
+    if expanded_live and state.current_chapter == "CH01" and "E11" not in acquired and "E20" in acquired:
+        if step is None or getattr(selected_rule, "objective_id", None) == "OBJ_FIND_STUDENT_RECORD":
+            visited.discard("inspect-e11-a")
+            album = find_action_for_evidence("E11")
+            if album is not None and album.get("kind") == "FIELD":
+                step = album
+                display_title = "학생 기록 조사"
+                display_objective_id = "GUIDANCE_CH01_ALBUM"
+
     if state.current_chapter == "CH02":
         if not _is_official_seomiran_interview_complete(state):
             interview_step = _seomiran_interview_step(
                 state,
                 actions=actions,
-                find_action_for_evidence=find_action_for_evidence,
+                find_action_for_evidence=lambda eid: find_action_for_evidence(eid, pool=cross_actions),
                 npc_names=npc_names,
             )
             if interview_step is not None:
                 step = interview_step
+                if expanded_live:
+                    display_title = step["actionLabel"]
+                    display_objective_id = "GUIDANCE_CH02_INTERVIEW_CHAIN"
+            elif expanded_live and step and step.get("actionLabel") in {
+                "학적 관련 기록 조사", "학적 기록 진술 확인", "우편 접수 기록 조사",
+            }:
+                # The required approved field step is not available. Do not
+                # fall back to a later, currently locked route.
+                step = None
         elif _needs_seomiran_video_presentation(state):
             step = {
                 "kind": "NPC_DIALOGUE",
@@ -587,10 +676,40 @@ def build_investigation_guide(
                 "chapter": "CH02",
             }
 
+    # CCTV record must be checked with the actual security NPC, not by
+    # repeatedly submitting an unrelated comparison.
+    if (
+        expanded_live and state.current_chapter == "CH03"
+        and "E22" not in acquired and "C04" in unlocked
+        and "inspect-e22-a" in actions
+        and (
+            getattr(selected_rule, "objective_id", None) == "OBJ_FIND_SHUTDOWN_REASON"
+            or ("E21" in acquired and "E28" not in acquired and (
+                step is None or step.get("kind") in {"COMPARISON", "BLOCKED"}
+            ))
+        )
+    ):
+        security = resolve_action("inspect-e22-a", actions["inspect-e22-a"])
+        if security is not None and security.get("kind") in {"NPC_ACTION", "NPC_DIALOGUE"}:
+            step = security
+        else:
+            # The same route may already have been resolved during this call.
+            if step and step.get("characterId") == "C04":
+                security = step
+        if security is not None and security.get("characterId") == "C04":
+            step = security
+            step["characterName"] = (npc_names or {}).get("C04") or "최민석"
+            step["instruction"] = "면담실에서 최민석에게 CCTV 중단 경위를 질문하고 관련 자료 확인 항목을 조사하세요."
+            display_title = "CCTV 중단 원인 조사"
+            display_objective_id = "OBJ_FIND_SHUTDOWN_REASON"
+
     # A current-chapter comparison is itself an actionable next step.  Do not
     # leave the player with the fallback text when no field objective remains.
     if step is None and comparisons:
-        comparison = comparisons[0]
+        comparison = next(
+            (pair for pair in comparisons if state.current_chapter == "CH02" and set(pair) == {"E14", "E16", "E18"}),
+            comparisons[0],
+        )
         step = {
             "kind": "COMPARISON",
             "reason": None,
@@ -603,6 +722,20 @@ def build_investigation_guide(
             "chapter": state.current_chapter,
             "toolId": "evidence",
         }
+
+    if expanded_live:
+        consent_step = protected_contact_guidance(state, npc_names=npc_names)
+        if consent_step is not None:
+            # This is optional DEEP follow-up. Existing ending rules remain unchanged.
+            step = consent_step
+            display_title = "본인 동의 진술 확인 (심화 조사)"
+            display_objective_id = "GUIDANCE_CH04_CONSENT"
+        elif step is not None and state.current_chapter == "CH02" and step.get("kind") == "COMPARISON" and set(step.get("sourceEvidenceIds", ())) == {"E14", "E16", "E18"}:
+            display_title = "2016년 기록 교차 검토"
+            display_objective_id = "GUIDANCE_CH02_REVIEW"
+        elif step is not None and selected_status in {None, "COMPLETED", "LOCKED"} and state.current_chapter in {"CH01", "CH02", "CH04"}:
+            display_title = step.get("actionLabel") or "후속 조사"
+            display_objective_id = "GUIDANCE_NEXT_ACTION"
 
     e28_acquired = "E28" in acquired
     followup_interview = (
@@ -623,10 +756,18 @@ def build_investigation_guide(
         or "현재 수사 목표"
     )
 
+    if display_title:
+        objective_title = display_title
+        objective_id = display_objective_id or objective_id
+        selected_status = "ACTIVE"
+    elif expanded_live and state.current_chapter == "CH04" and step is None and selected_status in {None, "COMPLETED"}:
+        objective_title = "최종 추리 준비"
+
     return {
         "objectiveId": objective_id,
         "objectiveTitle": objective_title,
         "objectiveStatus": selected_status,
+        "currentChapter": state.current_chapter,
         "step": step,
         "comparisons": comparisons,
         "followupInterview": followup_interview,
@@ -1172,7 +1313,9 @@ def render_investigation_guide(context):
 
     parts = [f"현재 목표: {title}"]
 
-    if status == "COMPLETED" or guide.get("objectiveCompleted"):
+    if isinstance(step, dict) and step.get("instruction"):
+        parts.append("다음 행동: " + step["instruction"])
+    elif (status == "COMPLETED" or guide.get("objectiveCompleted")) and not isinstance(step, dict):
         parts.append(
             "이 목표에 연결된 공개 자료 조사는 완료되었습니다. "
             "공개된 기록을 교차 검증하고 다음 미완료 목표를 확인하세요."
@@ -1187,7 +1330,7 @@ def render_investigation_guide(context):
             if label in {"영상 원본 제시", "학적 변경 경위 공식 면담"}:
                 parts.append(
                     f"다음 행동: {location}에서 {character}에게 "
-                    f"{label}을 진행하세요."
+                    f"{with_particle(label, '을/를')} 진행하세요."
                 )
             else:
                 parts.append(
@@ -1201,7 +1344,7 @@ def render_investigation_guide(context):
             )
         elif kind == "NPC_ACTION":
             parts.append(
-                f"다음 행동: {location}에서 {character}를 선택하고 "
+                f"다음 행동: {location}에서 {with_particle(character, '을/를')} 선택하고 "
                 f"{with_particle(label, '을/를')} 진행하세요."
             )
         elif kind == "BLOCKED":
@@ -1254,7 +1397,11 @@ def render_investigation_guide(context):
     readiness = guide.get("chapterReadiness")
     if isinstance(readiness, dict) and readiness.get("targetChapter") == "CH04":
         if readiness.get("ready"):
-            parts.append("최종 추리 단계로 이동할 준비가 되었습니다. 다음 챕터에서 진행하세요.")
+            if guide.get("currentChapter") == "CH04":
+                if not (isinstance(step, dict) and step.get("instruction")):
+                    parts.append("최종 추리 단계에서 사건 재구성 및 지목을 진행할 수 있습니다.")
+            else:
+                parts.append("최종 추리 단계로 이동할 준비가 되었습니다. 다음 챕터에서 진행하세요.")
         else:
             blockers = [str(item) for item in readiness.get("blockers", ()) if item]
             if blockers:

@@ -257,6 +257,8 @@ class HintAgent:
                 build_investigation_guide,
             )
 
+            from crimescene.scenario.public_labels import public_evidence_labels
+
             guide = build_investigation_guide(
                 state,
                 objective_rules=self._objective_rules,
@@ -266,6 +268,7 @@ class HintAgent:
                 dialogue_only_actions=self._dialogue_only_actions,
                 dialogue_mode=self._dialogue_mode,
                 objective_labels=self._objective_labels,
+                evidence_labels=public_evidence_labels(self._rules),
             )
 
         if level == 1:
@@ -277,6 +280,8 @@ class HintAgent:
                     f"{step.get('location') or '공개된 조사 장소'}에서 "
                     "관련 조사를 이어가세요."
                 )
+                if step.get("instruction"):
+                    text = f"현재 목표는 {title}입니다. " + step["instruction"]
             else:
                 text = (
                     f"현재 {state.current_chapter} 챕터를 조사 중입니다. "
@@ -301,6 +306,8 @@ class HintAgent:
                     f"{title}: {step.get('location') or '공개된 조사 장소'}에서 "
                     f"{with_particle(step.get('actionLabel') or '관련 조사', '을/를')} 진행하세요."
                 )
+                if step.get("instruction"):
+                    text = f"{title}: " + step["instruction"]
                 sources = tuple(guide.get("sourceEvidenceIds") or ())
                 return HintResult(
                     agent_type=AgentType.HINT,

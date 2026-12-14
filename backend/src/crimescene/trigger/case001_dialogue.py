@@ -435,6 +435,18 @@ def run_case001_npc_dialogue(
             )
         )
 
+    if presented_evidence_ids and contact_route_approved is True:
+        from crimescene.scenario.e30_contact import (
+            CONTACT_NPC, CONTACT_PAIR, meets_contact_requirements,
+        )
+        if (
+            active_npc == CONTACT_NPC
+            and frozenset(presented_evidence_ids) == CONTACT_PAIR
+            and meets_contact_requirements(event.state)
+            and CONTACT_PAIR.issubset(event.state.presented.get(CONTACT_NPC, ()))
+        ):
+            evidence_options["contact_acknowledged"] = True
+
     turn = run_npc_chat(
         dialogue_question,
         state=event.state,

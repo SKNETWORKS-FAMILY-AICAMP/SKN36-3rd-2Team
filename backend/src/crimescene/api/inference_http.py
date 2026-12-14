@@ -68,7 +68,7 @@ OBJECTIVE_DISPLAY_TEXT = MappingProxyType({
     ),
     "OBJ_FIND_SHUTDOWN_REASON": (
         "CCTV 중단 원인 조사",
-        "계단 주변의 센서 기록을 확보하고 영상 기록이 끊긴 시간대와 비교하세요.",
+        "최민석이 공개되어 있다면 면담실에서 CCTV 중단 경위를 질문하고 관련 자료를 확인한 뒤, 확보한 기록을 대조하세요.",
     ),
     "OBJ_RECONSTRUCT_ROUTE": (
         "사건 당시 동선 재구성",
@@ -219,6 +219,12 @@ def seomiran_objective_guidance(state: GameState) -> str:
         return (
             "2층 기록실에서 재단 관련 기록을 "
             "먼저 확인하세요."
+        )
+
+    if "E14" not in acquired:
+        return (
+            "2층 기록실의 행정 자료 보관 구역에서 "
+            "학적 관련 기록 조사를 진행하세요."
         )
 
     if not is_sc0203_completed(state):
@@ -493,6 +499,33 @@ def create_inference_router(
                 ),
             ))
 
+        # Read-only additions: retain all approved objectives and their completion states.
+        from crimescene.chat.detective_investigation import protected_contact_guidance
+
+        if (
+            state.case_id == "CASE-001"
+            and state.content_version == "case001_1120"
+            and state.phase == GamePhase.INVESTIGATION
+            and state.outcome in (None, "ONGOING")
+            and state.current_chapter == "CH01"
+            and "CH01" in state.unlocked_chapters
+            and "E11" not in acquired
+            and "E20" in acquired
+            and "inspect-e11-a" in approved_actions
+        ):
+            items.append(ObjectiveItem(
+                objectiveId="GUIDANCE_CH01_ALBUM", status="ACTIVE", chapter="CH01",
+                title="학생 기록 조사", description="옛 교실·졸업앨범실의 앨범 보관함에서 앨범 원본을 조사하세요.",
+            ))
+
+        consent_step = protected_contact_guidance(state)
+        if consent_step is not None:
+            items.append(ObjectiveItem(
+                objectiveId="GUIDANCE_CH04_CONSENT", status="ACTIVE", chapter="CH04",
+                title="본인 동의 진술 확인 (심화 조사)",
+                description=consent_step["instruction"],
+            ))
+
         # Optional DEEP guidance only for the already registered, approved rule.
         # Never change an inference, ending condition, or protected evidence gate.
         from crimescene.api.responsibility_inference_runtime import (
@@ -586,6 +619,7 @@ def create_inference_router(
         items.sort(key=lambda item: (
             0 if item.status == "ACTIVE" else 1,
             0 if item.chapter == state.current_chapter else 1,
+            0 if item.objectiveId == "GUIDANCE_CH04_CONSENT" else 1,
             objective_priority(item.objectiveId),
             item.objectiveId,
         ))

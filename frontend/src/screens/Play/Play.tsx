@@ -35,6 +35,7 @@ import Relations from '../Relations/Relations'
 import Timeline from '../Timeline/Timeline'
 import { onPlayOpen } from '../embed'
 import ChapterAdvance from '../../components/ChapterAdvance'
+import { withParticle } from '../../lib/korean'
 import styles from './Play.module.css'
 
 function Panel({ title, kind, children, onClose }: { title: string; kind: Modal['kind']; children: ReactNode; onClose: () => void }) {
@@ -1555,7 +1556,7 @@ export default function Play() {
           ) : <>
           <div className={styles.titlebar}>
             <h2>{visibleScene.name} <small>{visibleScene.floor}</small></h2>
-            {activeSubviewId && !documentSubview && <button type="button" onClick={() => setSubviewId(null)}>← {place.name}으로 돌아가기</button>}
+            {activeSubviewId && !documentSubview && <button type="button" onClick={() => setSubviewId(null)}>← {withParticle(place.name, '으로(로)')} 돌아가기</button>}
           </div>
           <div className={styles.scene} data-tutorial="field-scene">
             <img className={styles.background} src={backgroundUrl(visibleScene.image)} alt={`${visibleScene.name} 배경`} draggable={false} />

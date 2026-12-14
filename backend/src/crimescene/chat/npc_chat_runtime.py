@@ -146,6 +146,7 @@ def run_npc_chat(
     matched_topics: Iterable[str] = (),
     evidence_just_presented: bool = False,
     evidence_dialogue: EvidenceDialogueContext | None = None,
+    contact_acknowledged: bool = False,
 ) -> NPCChatTurn:
     """NPC 질문 처리부터 검증된 응답 저장까지 실행한다.
 
@@ -198,6 +199,19 @@ def run_npc_chat(
         ):
             raise PermissionError("Presentation status mismatch")
 
+    if contact_acknowledged is True:
+        from crimescene.scenario.e30_contact import (
+            CONTACT_NPC, CONTACT_PAIR, meets_contact_requirements,
+        )
+        if (
+            evidence_dialogue is None or evidence_dialogue.comparison_only
+            or evidence_dialogue.character_id != CONTACT_NPC
+            or frozenset(evidence_dialogue.evidence_ids) != CONTACT_PAIR
+            or not meets_contact_requirements(state)
+            or not CONTACT_PAIR.issubset(state.presented.get(CONTACT_NPC, ()))
+        ):
+            raise PermissionError("Invalid contact acknowledgement")
+
     evidence_turn = (
         evidence_just_presented
         or evidence_dialogue is not None
@@ -210,6 +224,14 @@ def run_npc_chat(
         from crimescene.chat.npc_fallback import (
             adaptive_refusal_enabled,
         )
+
+        # Keep grounded/approved dialogue and protected-request refusals intact.
+        if (
+            contact_acknowledged is True and character_id == "C08"
+            and fallback_reason not in {FallbackReason.PROTECTED_REQUEST, FallbackReason.PROVIDER_ERROR}
+        ):
+            from crimescene.chat.npc_fallback import CONTACT_ACKNOWLEDGEMENT
+            return CONTACT_ACKNOWLEDGEMENT
 
         if adaptive_refusal_enabled() and kwargs.get("enabled"):
             history = session_store.get_history(

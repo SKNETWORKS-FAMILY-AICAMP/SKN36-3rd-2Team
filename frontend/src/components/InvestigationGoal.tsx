@@ -91,7 +91,7 @@ export default function InvestigationGoal({
     lines.find(text => /^현재 목표\s*[:：]/.test(text))
     ?? lines[0]
     ?? '현재 공개된 목표를 확인하세요.'
-  ).replace(/^현재 목표\s*[:：]\s*/, '')
+  ).replace(/^현재 목표\s*[:：]\s*/, '').trim() || '현재 수사 목표를 확인하세요.'
 
   const direction = paragraphs[1] ?? lines[1]
     ?? '현재 확보한 자료와 공개된 조사 대상을 확인하세요.'

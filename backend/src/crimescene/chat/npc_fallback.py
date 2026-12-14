@@ -59,6 +59,18 @@ EVIDENCE_REFUSALS = {
 }
 
 
+MATERIAL_FALLBACKS = {
+    "C01": ("그 질문에 대해서는 더 드릴 말씀이 없습니다.", "그 질문에는 확답하기 어렵습니다. 확인 가능한 자료가 있다면 먼저 살펴보십시오."),
+    "C04": ("해당 질문에 대해서는 답변하기 어렵습니다.", "지금 확답하기는 어렵습니다. 확인 가능한 관련 기록이 있다면 검토해 보십시오."),
+    "C05": ("죄송하지만 그 이야기는 조금 조심스럽습니다.", "말씀드리기 조심스러운 부분입니다. 열람 가능한 자료가 있다면 먼저 확인해 주세요."),
+    "C09": ("죄송합니다만, 그 질문에는 답변하기 어렵습니다.", "질문에 바로 답하기는 어렵습니다. 확인 가능한 관련 자료가 있다면 살펴봐 주세요."),
+}
+
+CONTACT_ACKNOWLEDGEMENT = (
+    "두 자료를 확인했습니다. 본인 동의 절차를 진행할 수 있는지 "
+    "열람 안내를 확인해 주세요."
+)
+
 COMBINATION_REFUSAL = (
     "이 자료들만으로는 그 경위를 말씀드리기 어렵습니다. "
     "관련된 기록을 더 확인해 주세요."
@@ -131,6 +143,8 @@ def contextual_refusals(character_id: str) -> frozenset[str]:
         refusal,
         *(f"{ack} {refusal}" for ack in CONTEXT_ACKNOWLEDGEMENTS),
         *REFUSAL_VARIANTS.get(character_id, ()),
+        *((CONTACT_ACKNOWLEDGEMENT,) if character_id == "C08" else ()),
+        *((MATERIAL_FALLBACKS[character_id][1],) if character_id in MATERIAL_FALLBACKS else ()),
         *(
             (COMBINATION_REFUSAL,)
             if character_id == "C08"
@@ -184,6 +198,15 @@ def select_refusal_variant(
         *REFUSAL_VARIANTS.get(character_id, ()),
         natural_refusal(character_id),
     )))
+
+    if reason in {
+        FallbackReason.NO_AUTHORIZED_CONTEXT,
+        FallbackReason.GROUNDING_REJECTED,
+        FallbackReason.RELEVANCE_REJECTED,
+        FallbackReason.DISPLAY_REJECTED,
+    } and character_id in MATERIAL_FALLBACKS:
+        original, alternative = MATERIAL_FALLBACKS[character_id]
+        candidates = tuple(alternative if line == original else line for line in candidates)
 
     recent = tuple(recent_displays)[-12:]
 

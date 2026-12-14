@@ -722,6 +722,14 @@ export default function Chat({
                 </strong>
               )}
 
+              {visibleAvailable.length > 0 && (
+                <p role="status" className={styles.hint}>
+                  {visibleAvailable.some((item) => item.acquiredBy === 'consent')
+                    ? '열람 조건이 확인되었습니다. 아래 진술 확보 버튼으로 확인을 이어가세요.'
+                    : '질문에 대한 답변과 별도로, 현재 열람 가능한 관련 자료가 있습니다. 아래 버튼에서 확인하세요.'}
+                </p>
+              )}
+
               {visibleAvailable.map((item) => (
                 <button
                   type="button"
@@ -958,6 +966,11 @@ export default function Chat({
                 onClick={() => void officialInterview.onComplete()}>
                 {officialInterview.busy ? '면담 확인 중…' : officialInterview.completed ? '공식 면담 기록 다시 확인' : '학적 변경 경위 공식 면담 (진행 필수)'}
               </button>
+            )}
+            {!readOnly && (showNpcAction || (legacy?.ids.length ?? 0) > 0) && (
+              <p role="status" className={styles.hint}>
+                질문 답변과 별도로 현재 확인 가능한 자료가 있습니다. 관련 자료 확인 또는 자료 확보 버튼을 이용하세요.
+              </p>
             )}
             {showNpcAction && (
               <button type="button" className="btn" onClick={() => void checkNpcAction()} disabled={readOnly || busy || actionBusy}>

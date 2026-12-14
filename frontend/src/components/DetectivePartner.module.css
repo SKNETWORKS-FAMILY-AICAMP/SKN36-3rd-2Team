@@ -348,3 +348,29 @@
   box-sizing: border-box;
   max-width: 100%;
 }
+
+
+/* DETECTIVE_CHAT_ONLY_V1 */
+
+.dialog.chatDialog {
+  height: min(680px, 85dvh);
+  overflow: hidden;
+}
+
+.chatDialog {
+  min-height: 0;
+}
+
+.chatDialog > .header {
+  flex: 0 0 auto;
+}
+
+.inlinePanel.chatDialog {
+  overflow: hidden;
+}
+
+.chatDialog > :global(section[aria-label="동료 형사 채팅"]) {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}

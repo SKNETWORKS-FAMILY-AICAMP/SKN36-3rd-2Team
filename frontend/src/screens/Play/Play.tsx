@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import GameHelp from '../../components/GameHelp'
 import DetectivePartner from '../../components/DetectivePartner'
+import InvestigationGoal from '../../components/InvestigationGoal'
 import type { DetectiveNavigationTarget } from '../../components/DetectiveOllamaChat'
 import FieldTutorial, { isInterviewTutorial, nextInterviewTutorial, previousInterviewTutorial, type FieldTutorialStep } from '../../components/FieldTutorial'
 import Toasts from '../../components/Toasts'
@@ -35,13 +36,6 @@ import Timeline from '../Timeline/Timeline'
 import { onPlayOpen } from '../embed'
 import ChapterAdvance from '../../components/ChapterAdvance'
 import styles from './Play.module.css'
-
-// 동료 형사 패널에 표시할 챕터 이름. 모르는 값이면 코드 그대로
-const CHAPTER_NAME: Record<string, string> = {
-  CH00: '프롤로그', CH01: '초기 수사', CH02: '2016년 기록 조사',
-  CH03: '2026년 사건 밤 조사', CH04: '최종 추리',
-}
-const chapterName = (code?: string | null) => (code ? CHAPTER_NAME[code.trim()] ?? code : '')
 
 function Panel({ title, kind, children, onClose }: { title: string; kind: Modal['kind']; children: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -1351,12 +1345,15 @@ export default function Play() {
               <DetectivePartner
                 key={sessionId}
                 sessionId={sessionId}
-                objectives={objectiveItems}
-                chapter={chapter}
-                chapterLabel={chapterName(chapter)}
-                onNavigate={navigateToDetectiveGuide}
               />
             )
+          )}
+          {sessionId && phase === 'INVESTIGATION' && !final && (
+            <InvestigationGoal
+              key={sessionId}
+              sessionId={sessionId}
+              onNavigate={navigateToDetectiveGuide}
+            />
           )}
           <ChapterAdvance />
           <details className={styles.actionMenu}>
@@ -1381,6 +1378,13 @@ export default function Play() {
             >
           <button type="button" data-tutorial="field-map" onClick={() => setModal({ kind: 'map' })}>설계도</button>
               <GameSettingsButton />
+              {sessionId && phase === 'INVESTIGATION' && !final && (
+                <DetectivePartner
+                  key={`external:${sessionId}`}
+                  sessionId={sessionId}
+                  mode="external"
+                />
+              )}
           <button type="button" onClick={() => setHelpOpen(true)}>도움말</button>
           <button
             type="button"
@@ -1522,11 +1526,7 @@ export default function Play() {
                       key={sessionId}
                       sessionId={sessionId}
                       inline
-                      objectives={objectiveItems}
-                      chapter={chapter}
-                      chapterLabel={chapterName(chapter)}
                       onClose={() => setDetectiveSession(null)}
-                      onNavigate={navigateToDetectiveGuide}
                     />
                   ) : undefined
                 }

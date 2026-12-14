@@ -320,3 +320,33 @@
   font-size: 11px;
   padding: 4px 7px;
 }
+
+
+/* DETECTIVE_COMPOSER_V1 */
+
+.chatBox {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.chatBox > * {
+  flex-shrink: 0;
+}
+
+.chatBox .messages {
+  flex: 1 1 0;
+  min-height: 100px;
+  max-height: none;
+}
+
+.chatBox .composer {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid #493827;
+}
+
+@media (max-height: 620px) {
+  .chatBox .messages {
+    min-height: 70px;
+  }
+}

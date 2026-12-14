@@ -17,9 +17,7 @@ import {
   getDetectiveGuidance,
   startDetectiveJob,
   type DetectiveConversation,
-  type DetectiveGuidance,
 } from '../api/httpApi'
-import { useGameStore } from '../store/gameStore'
 
 import styles from './DetectiveOllamaChat.module.css'
 
@@ -55,12 +53,9 @@ function errorMessage(error: unknown): string {
 
 export default function DetectiveOllamaChat({
   sessionId,
-  onNavigate,
 }: {
   sessionId: string
-  onNavigate?: (target: DetectiveNavigationTarget) => void
 }) {
-  const revision = useGameStore((state) => state.session?.revision)
   const [snapshot, setSnapshot] =
     useState<DetectiveConversation | null>(null)
 
@@ -68,16 +63,15 @@ export default function DetectiveOllamaChat({
   const [submitting, setSubmitting] = useState(false)
   const [readError, setReadError] = useState('')
   const [sendError, setSendError] = useState('')
-  const [ruleGuidance, setRuleGuidance] = useState<DetectiveGuidance | null>(null)
-  const [guidanceError, setGuidanceError] = useState('')
-  const [guidanceRetry, setGuidanceRetry] = useState(0)
-  const [hintLevel, setHintLevel] = useState(1)
+  const [localTurns, setLocalTurns] = useState<Array<{
+    question: string
+    answer: string
+    evidenceIds: string[]
+  }>>([])
   const [refresh, setRefresh] = useState(0)
 
   const sending = useRef(false)
   const generation = useRef(0)
-  const guidanceKey = useRef('')
-  const guidanceRequest = useRef(0)
   const messageList = useRef<HTMLDivElement>(null)
 
   const turns = snapshot?.turns ?? []
@@ -89,41 +83,6 @@ export default function DetectiveOllamaChat({
   const available = snapshot?.enabled === true
   const canAsk = snapshot !== null && !readError
   const busy = submitting || running
-
-  useEffect(() => {
-    setRuleGuidance(null)
-    setGuidanceError('')
-    setHintLevel(1)
-    guidanceKey.current = ''
-  }, [sessionId])
-
-  // 규칙 기반 진행 안내는 LLM 대화와 독립적으로 현재 revision마다 한 번만
-  // 조회한다. 조사 이벤트로 revision이 바뀌면 이전 안내를 폐기한다.
-  useEffect(() => {
-    if (!sessionId || revision === undefined) return
-    const key = `${sessionId}:${revision}`
-    if (guidanceKey.current === key && guidanceRetry === 0) return
-
-    guidanceKey.current = key
-    const requestId = ++guidanceRequest.current
-    let active = true
-    setRuleGuidance(null)
-    setGuidanceError('')
-    setHintLevel(1)
-
-    void getDetectiveGuidance(sessionId, '다음조사행동을추천해줘')
-      .then((result) => {
-        if (!active || requestId !== guidanceRequest.current) return
-        setRuleGuidance(result)
-      })
-      .catch((error: unknown) => {
-        if (!active || requestId !== guidanceRequest.current) return
-        guidanceKey.current = ''
-        setGuidanceError(errorMessage(error))
-      })
-
-    return () => { active = false }
-  }, [sessionId, revision, guidanceRetry])
 
   // Poll only while the detective panel is mounted.
   // Slow down polling when no inference job is running.
@@ -194,6 +153,7 @@ export default function DetectiveOllamaChat({
     }
   }, [
     turns.length,
+    localTurns.length,
     lastTurn?.question,
     lastTurn?.answer,
     job?.id,
@@ -241,7 +201,15 @@ export default function DetectiveOllamaChat({
       // 규칙 플래너로 처리해 다음 행동을 잃지 않게 한다.
       try {
         const fallback = await getDetectiveGuidance(sessionId, question)
-        setRuleGuidance(fallback)
+        setLocalTurns(previous => [
+          ...previous.slice(-19),
+          {
+            question,
+            answer: fallback.answer,
+            evidenceIds: fallback.evidenceIds,
+          },
+        ])
+        setDraft('')
       } catch {
         setSendError(errorMessage(error))
       }
@@ -253,30 +221,6 @@ export default function DetectiveOllamaChat({
       setRefresh(value => value + 1)
     }
   }
-
-  const guidanceParagraphs = (ruleGuidance?.answer ?? '')
-    .split(/\n\s*\n/)
-    .map((part) => part.trim())
-    .filter(Boolean)
-  const guidanceTarget = ruleGuidance?.nextCharacterId
-    ? '현재 공개된 관련 인물의 면담과 자료 제시를 확인하세요.'
-    : ruleGuidance?.nextToolId === 'evidence'
-      ? '확보한 자료를 증거 비교 화면에서 검토하세요.'
-      : ruleGuidance?.nextLocationId
-        ? '현재 공개된 조사 장소에서 다음 행동을 확인하세요.'
-        : ruleGuidance?.revisitChapter
-          ? `${ruleGuidance.revisitChapter} 재방문에서 남은 필수 조사를 확인하세요.`
-          : '현재 공개된 기록과 목표 상태를 다시 확인하세요.'
-  const navigationTarget = ruleGuidance && (ruleGuidance.nextLocationId || ruleGuidance.nextCharacterId || ruleGuidance.nextToolId)
-    ? {
-        locationId: ruleGuidance.nextLocationId,
-        characterId: ruleGuidance.nextCharacterId,
-        actionLabel: ruleGuidance.nextActionLabel,
-        toolId: ruleGuidance.nextToolId,
-      }
-    : ruleGuidance?.targetChapter === 'CH04' && ruleGuidance.chapterReady
-      ? { toolId: 'reconstruction' as const }
-    : null
 
   return (
     <section
@@ -305,8 +249,8 @@ export default function DetectiveOllamaChat({
 
       {!available && snapshot !== null && (
         <p className={styles.notice}>
-          현재 게임 내 AI 동료 형사가 비활성화되어 있습니다.
-          외부 AI 연동 기능은 계속 사용할 수 있습니다.
+          AI 연결을 사용할 수 없는 경우
+          현재 수사 기록을 기반으로 안내합니다.
         </p>
       )}
 
@@ -324,8 +268,8 @@ export default function DetectiveOllamaChat({
           </strong>
 
           <p>
-            수사관님, 저도 아직 이 사건에 대해 아는 것이 없습니다.
-            증거와 진술을 하나씩 살펴보면서 함께 추리해 보시죠.
+            수사관님, 무엇을 함께 조사해 볼까요?
+            확보한 증거와 진술을 바탕으로 함께 추리해 보겠습니다.
           </p>
         </div>
 
@@ -352,6 +296,27 @@ export default function DetectiveOllamaChat({
                   참고 기록: {turn.evidenceIds.join(', ')}
                 </small>
               )}
+            </div>
+          </div>
+        ))}
+
+        {localTurns.map((turn, index) => (
+          <div key={`local:${index}`} className={styles.turn}>
+            <div className={styles.user}>
+              <strong>수사관</strong>
+              <p>{turn.question}</p>
+            </div>
+            <div className={styles.assistant}>
+              <strong><Bot size={15} /> 동료 형사</strong>
+              <p>{turn.answer}</p>
+              {turn.evidenceIds.length > 0 && (
+                <small className={styles.sources}>
+                  참고 기록: {turn.evidenceIds.join(', ')}
+                </small>
+              )}
+              <small className={styles.sources}>
+                임시 안내 · 서버 대화 기록에는 저장되지 않습니다.
+              </small>
             </div>
           </div>
         ))}
@@ -419,132 +384,27 @@ export default function DetectiveOllamaChat({
         </p>
       )}
 
-      {(ruleGuidance || guidanceError) && (
-        <section className={styles.guidance} aria-label="규칙 기반 수사 안내" aria-live="polite">
-          <header className={styles.guidanceHeader}>
-            <strong>규칙 기반 수사 안내</strong>
-            {revision !== undefined && <small>revision {revision}</small>}
-          </header>
-          {guidanceError ? (
-            <div className={styles.error} role="alert">
-              <p>{guidanceError}</p>
-              <button type="button" className="btn btn--sm" onClick={() => { guidanceKey.current = ''; setGuidanceRetry((value) => value + 1) }}>안내 다시 확인</button>
-            </div>
-          ) : ruleGuidance && (
-            <>
-              <div className={styles.guidanceFacts}>
-                <div><small>현재 목표</small><p>{guidanceParagraphs[0] ?? '현재 공개된 목표를 확인하세요.'}</p></div>
-                <div><small>CH04 준비 상태</small><p>{ruleGuidance.targetChapter === 'CH04'
-                  ? ruleGuidance.chapterReady
-                    ? '최종 추리 단계로 이동할 준비가 되었습니다.'
-                    : (ruleGuidance.chapterBlockers ?? []).join(' ') || '남은 필수 조사를 확인하세요.'
-                  : '현재 챕터의 필수 조사를 진행 중입니다.'}</p></div>
-              </div>
-              <div className={styles.hintLevels}>
-                <div className={styles.hintLevel}><span>1 · 조사 방향</span><p>{guidanceParagraphs[1] ?? '현재 확보한 기록의 흐름과 목표를 다시 비교해 보세요.'}</p></div>
-                {hintLevel >= 2 && <div className={styles.hintLevel}><span>2 · 조사 대상</span><p>{guidanceTarget}</p></div>}
-                {hintLevel >= 3 && <div className={styles.hintLevel}><span>3 · 구체적 행동</span><p>{ruleGuidance.answer}</p></div>}
-              </div>
-              <div className={styles.guidanceActions}>
-                {hintLevel < 2 && <button type="button" className="btn btn--sm" onClick={() => setHintLevel(2)}>조사 대상 힌트 보기</button>}
-                {hintLevel === 2 && <button type="button" className="btn btn--sm" onClick={() => setHintLevel(3)}>구체적 행동 보기</button>}
-                {hintLevel >= 3 && onNavigate && navigationTarget && <button type="button" className="btn btn--sm btn--primary" onClick={() => onNavigate(navigationTarget)}>
-                  {ruleGuidance.nextCharacterId
-                    ? `${ruleGuidance.nextActionLabel ?? '관련 면담'}으로 이동`
-                    : navigationTarget.toolId === 'reconstruction'
-                      ? '사건 재구성 열기'
-                    : ruleGuidance.nextToolId === 'evidence'
-                      ? '증거 비교 화면 열기'
-                      : `${ruleGuidance.nextActionLabel ?? '다음 조사 장소'} 보기`}
-                </button>}
-                {ruleGuidance.revisitChapter && <p className={styles.guidanceNote}>다음 필수 조사는 {ruleGuidance.revisitChapter} 재방문에서 이어집니다. 챕터 이동 메뉴에서 직접 선택하세요.</p>}
-              </div>
-            </>
-          )}
-        </section>
-      )}
-
-      <details className={styles.hypothesisPanel}>
-        <summary>
-          공동 수사 가설 ({hypotheses.length}/8)
-        </summary>
-
-        <p className={styles.hypothesisNotice}>
-          가설은 확인된 사실이 아닙니다.
-          새로운 증거가 확보되면 다시 검토해 주세요.
-        </p>
-
-        {hypotheses.length === 0 && (
-          <p className={styles.hypothesisNotice}>
-            아직 함께 검토 중인 가설이 없습니다.
-          </p>
-        )}
-
-        {hypotheses.map(item => (
-          <article
-            key={item.id}
-            className={styles.hypothesisCard}
-          >
-            <header>
-              <strong>가설 {item.id}</strong>
-              <small>미검증</small>
-            </header>
-
-            <p>{item.text}</p>
-
-            <div className={styles.hypothesisActions}>
-              <button
-                type="button"
-                className="btn btn--sm"
-                disabled={busy || !available || Boolean(readError)}
-                onClick={() => setDraft(
-                  `가설 ${item.id}을 현재 증거로 검토해 주세요.`
-                )}
-              >
-                검토
-              </button>
-
-              <button
-                type="button"
-                className="btn btn--sm"
-                disabled={busy || !available || Boolean(readError)}
-                onClick={() => setDraft(
-                  `가설 수정 ${item.id}: ${item.text}`
-                )}
-              >
-                수정
-              </button>
-
-              <button
-                type="button"
-                className="btn btn--sm"
-                disabled={busy || !available || Boolean(readError)}
-                onClick={() => setDraft(
-                  `가설 철회 ${item.id}`
-                )}
-              >
-                철회
-              </button>
-            </div>
-          </article>
-        ))}
-
+      <div className={styles.quickQuestions}>
         <button
           type="button"
           className="btn btn--sm"
-          disabled={
-            busy ||
-            !available ||
-            Boolean(readError) ||
-            hypotheses.length >= 8
-          }
-          onClick={() => setDraft('가설: ')}
+          disabled={busy || !canAsk}
+          onClick={() => setLocalTurns(previous => [
+            ...previous.slice(-19),
+            {
+              question: '현재 가설 목록',
+              answer: hypotheses.length
+                ? hypotheses.map(item =>
+                    `가설 ${item.id} (미검증): ${item.text}`
+                  ).join('\n\n')
+                : '현재 등록된 공동 수사 가설이 없습니다.',
+              evidenceIds: [],
+            },
+          ])}
         >
-          + 새로운 가설
+          가설 목록
         </button>
-      </details>
 
-      <div className={styles.quickQuestions}>
         {QUICK_QUESTIONS.map(item => (
           <button
             key={item.label}

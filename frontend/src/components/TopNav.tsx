@@ -9,6 +9,7 @@ import { CircleHelp, NotebookPen } from 'lucide-react'
 
 import GameHelp from './GameHelp'
 import DetectivePartner from './DetectivePartner'
+import InvestigationGoal from './InvestigationGoal'
 import type { DetectiveNavigationTarget } from './DetectiveOllamaChat'
 import GameSettingsButton from './GameSettingsButton'
 import { useGameStore } from '../store/gameStore'
@@ -138,11 +139,22 @@ export default function TopNav() {
 
         <div className={styles.actions}>
           {sessionId && phase === 'INVESTIGATION' && !ended && (
-            <DetectivePartner
-              key={sessionId}
-              sessionId={sessionId}
-              onNavigate={navigateFromDetective}
-            />
+            <>
+              <InvestigationGoal
+                key={`goal:${sessionId}`}
+                sessionId={sessionId}
+                onNavigate={navigateFromDetective}
+              />
+              <DetectivePartner
+                key={sessionId}
+                sessionId={sessionId}
+              />
+              <DetectivePartner
+                key={`external:${sessionId}`}
+                sessionId={sessionId}
+                mode="external"
+              />
+            </>
           )}
           {/* 사건 기록 보관함 버튼 자리(StoryEventOverlay가 채운다) */}
           <span id="story-archive-slot" style={{ display: 'contents' }} />

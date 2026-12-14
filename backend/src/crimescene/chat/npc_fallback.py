@@ -66,6 +66,56 @@ MATERIAL_FALLBACKS = {
     "C09": ("죄송합니다만, 그 질문에는 답변하기 어렵습니다.", "질문에 바로 답하기는 어렵습니다. 확인 가능한 관련 자료가 있다면 살펴봐 주세요."),
 }
 
+MATERIAL_QUESTION_GUIDANCE = {
+    "C05": (
+        (frozenset({"대표님사망시각과몸상태는요", "신기범씨의사망시각과당시신체상태를알려주세요"}),
+         "사망 시각과 신체 상태는 기록을 기준으로 확인하는 게 좋겠습니다. 면담 화면에서 확인 가능한 현장 자료가 있다면 먼저 살펴봐 주세요."),
+        (frozenset({"대표님손에쥐고있던게있었나요", "신기범씨의손에쥐어져있던물건이있었나요"}),
+         "당시 소지품에 대해서는 추측하지 않겠습니다. 면담 화면에 관련 자료가 공개되어 있다면 그 기록을 먼저 확인해 주세요."),
+    ),
+    "C03": (
+        (frozenset({"탕비실커피머신기록있나요", "탕비실커피머신기록을확인할수있나요"}),
+         "커피머신 사용 여부는 시설 기록으로 확인하는 편이 정확합니다. 면담 화면에 확인 가능한 자료가 있다면 살펴봐 주세요."),
+    ),
+    "C09": (
+        (frozenset({"cctv가꺼진시간에본사람있나요", "사건당일밤cctv가중단된시간에목격한사람이있나요"}),
+         "그 시간대에 관해서는 기억만으로 단정하기 어렵습니다. 면담 화면에 공개된 목격 관련 자료가 있다면 먼저 검토해 주세요."),
+    ),
+}
+
+
+def material_question_guidance(state, character_id, question, reason):
+    """Safe conditional guidance, never a grounded factual disclosure."""
+    from crimescene.chat.npc_input_security import history_question_allowed, protected_request
+
+    if (
+        state.case_id != "CASE-001"
+        or state.content_version != "case001_1120"
+        or state.current_chapter != "CH01"
+        or "CH01" not in state.unlocked_chapters
+        or state.phase != "INVESTIGATION"
+        or state.outcome not in (None, "ONGOING")
+        or character_id not in state.unlocked_characters
+        or reason not in {
+            FallbackReason.NO_AUTHORIZED_CONTEXT,
+            FallbackReason.GROUNDING_REJECTED,
+            FallbackReason.RELEVANCE_REJECTED,
+            FallbackReason.REPEATED_IRRELEVANT_REPLY,
+            FallbackReason.DISPLAY_REJECTED,
+        }
+        or not isinstance(question, str)
+        or not history_question_allowed(question)
+        or protected_request(question)
+    ):
+        return None
+
+    normalized = re.sub(r"[\s?!.,。？！]+", "", question).lower()
+    for aliases, guidance in MATERIAL_QUESTION_GUIDANCE.get(character_id, ()):
+        if normalized in aliases:
+            return guidance
+    return None
+
+
 CONTACT_ACKNOWLEDGEMENT = (
     "두 자료를 확인했습니다. 본인 동의 절차를 진행할 수 있는지 "
     "열람 안내를 확인해 주세요."
@@ -145,6 +195,7 @@ def contextual_refusals(character_id: str) -> frozenset[str]:
         *REFUSAL_VARIANTS.get(character_id, ()),
         *((CONTACT_ACKNOWLEDGEMENT,) if character_id == "C08" else ()),
         *((MATERIAL_FALLBACKS[character_id][1],) if character_id in MATERIAL_FALLBACKS else ()),
+        *(guidance for _, guidance in MATERIAL_QUESTION_GUIDANCE.get(character_id, ())),
         *(
             (COMBINATION_REFUSAL,)
             if character_id == "C08"

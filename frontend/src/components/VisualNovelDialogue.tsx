@@ -8,6 +8,7 @@ import styles from './VisualNovelDialogue.module.css'
 
 interface Props {
   cinematic?: boolean
+  endingLayout?: boolean
   chapter: string
   title?: string
   lines: readonly string[]
@@ -32,6 +33,7 @@ function readPosition(key: string | undefined, count: number): number {
 
 export default function VisualNovelDialogue({
   cinematic = false,
+  endingLayout = false,
   chapter,
   title,
   lines,
@@ -103,8 +105,16 @@ export default function VisualNovelDialogue({
     onNext()
   }
 
+  const useEndingLayout = cinematic && endingLayout
+  const hasSpeaker = Boolean(investigator || speaker)
+
   return (
-    <section className={`${styles.root} ${cinematic ? styles.cinematic : ""}`} aria-label="스토리 대화">
+    <section className={[
+      styles.root,
+      cinematic ? styles.cinematic : '',
+      useEndingLayout ? styles.endingLayout : '',
+      useEndingLayout && hasSpeaker ? styles.speakerLayout : '',
+    ].filter(Boolean).join(' ')} aria-label="스토리 대화">
       <header className={styles.heading}>
         <p className={styles.chapter}>{chapter}</p>
         {title && <h2 className={styles.title}>{title}</h2>}
@@ -131,8 +141,8 @@ export default function VisualNovelDialogue({
       </div>
 
       <div className={styles.dialogue}>
-        {/* 프롤로그(시네마틱)는 이름표 없이 대사만. 누가 말하는지는 초상화로 보여 준다 */}
-        {!cinematic && (
+        {/* 엔딩 인물 대화에만 이름표를 추가하고 기존 프롤로그는 유지합니다. */}
+        {(!cinematic || (useEndingLayout && hasSpeaker)) && (
           <div className={styles.name}>
             {investigator ? '수사관' : speaker ? speaker.name : '기록'}
           </div>

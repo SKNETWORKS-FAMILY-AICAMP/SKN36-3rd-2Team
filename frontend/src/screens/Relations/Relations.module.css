@@ -119,3 +119,90 @@
   .canvas { min-width: 620px; left: -18%; right: -18%; }
   .side { padding: 18px 16px; }
 }
+
+
+/* ARCHIVE_RELATIONS_V1 */
+
+.page.archiveView {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+}
+
+.archiveView .main {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+
+.archiveView .boardWrap {
+  min-width: 0;
+}
+
+.archiveView .board {
+  min-height: 520px;
+}
+
+.archiveView .strings {
+  pointer-events: none;
+}
+
+.archiveView .strings line {
+  stroke: #d8b977;
+  stroke-width: 3px;
+  opacity: 1;
+  filter: drop-shadow(0 0 3px #000);
+}
+
+.archiveView .strings .status_CHARACTER_CLAIM {
+  stroke: #f3b66e !important;
+}
+
+.archiveView .strings .status_PLANNED_EVENT {
+  stroke: #a9d5f8 !important;
+}
+
+.archiveView .strings .status_CO_MENTION {
+  stroke: #d5d2ca !important;
+}
+
+.archiveView .strings .status_VERIFIED_CONFLICT {
+  stroke: #ff826c !important;
+  stroke-width: 4px !important;
+}
+
+.archiveView .strings .dimLine {
+  opacity: .48;
+}
+
+.archiveView .strings .selectedLine {
+  stroke-width: 5px !important;
+}
+
+.archiveView .legendLine {
+  border-top-width: 3px;
+}
+
+.archiveView .side {
+  max-height: 760px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.archiveCount {
+  color: #d8b977;
+  font-size: 13px;
+  margin: 6px 0 12px;
+}
+
+@media (max-width: 900px) {
+  .archiveView .main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .archiveView .board {
+    min-height: 440px;
+  }
+
+  .archiveView .side {
+    max-height: none;
+  }
+}

@@ -32,7 +32,8 @@ const hasBoardPosition = (id: string) => Object.prototype.hasOwnProperty.call(BO
 const statusLabel = (status?: PublicStatus) => status ? STATUS_LABEL[status] : '확인 상태 미상'
 const typeLabel = (type?: string) => (type && TYPE_LABEL[type]) || type || '공개 관계'
 
-export default function Relations({ embedded = false, onNpcSelect, onEvidenceSelect }: EmbedProps = {}) {
+export default function Relations({ embedded = false, onNpcSelect, onEvidenceSelect,
+  archiveView = false }: EmbedProps & { archiveView?: boolean } = {}) {
   const navigate = useNavigate()
   const session = useGameStore((s) => s.session)
   const evidence = useGameStore((s) => s.evidence)
@@ -121,7 +122,7 @@ export default function Relations({ embedded = false, onNpcSelect, onEvidenceSel
   }
   const stopDragging = (event: React.PointerEvent<HTMLDivElement>) => { drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) }
 
-  return <div className={`${styles.page} ${embedded ? styles.embedded : ''}`}>
+  return <div className={`${styles.page} ${embedded ? styles.embedded : ''} ${archiveView ? styles.archiveView : ''}`}>
     {!embedded && <><TopNav /><Toasts /></>}
     <main className={styles.main}>
       <section className={styles.boardWrap} aria-label="인물 관계도">
@@ -140,6 +141,12 @@ export default function Relations({ embedded = false, onNpcSelect, onEvidenceSel
           <label className={styles.check}><input type="checkbox" checked={claimOnly} onChange={(event) => setClaimOnly(event.target.checked)} /> 진술 기반</label>
           <button className="btn" type="button" aria-pressed={showAll} onClick={() => { setShowAll((old) => !old); setSelectedEdgeId(null) }}><Search size={15} /> 전체 공개 관계</button>
         </div>
+        {archiveView && !loading && !error && graph && (
+          <p className={styles.archiveCount}>
+            공개 관계 {publicEdges.length} / 표시 {edges.length}
+            {' · 서버 응답 관계 '}{graph.edges.length}개
+          </p>
+        )}
         <div className={styles.legend} aria-label="관계 상태 범례">{(Object.keys(STATUS_LABEL) as PublicStatus[]).map((status) => <span key={status} className={styles.legendItem}><i className={`${styles.legendLine} ${styles[`status_${status}`]}`} aria-hidden="true" />{statusLabel(status)}</span>)}</div>
         <div className={styles.boardTools} aria-label="관계도 화면 제어">
           <button type="button" onClick={() => changeZoom(0.1)} aria-label="확대"><Plus size={16} /></button><span aria-live="polite">{Math.round(zoom * 100)}%</span><button type="button" onClick={() => changeZoom(-0.1)} aria-label="축소"><Minus size={16} /></button>
@@ -155,7 +162,7 @@ export default function Relations({ embedded = false, onNpcSelect, onEvidenceSel
           </div>
         </div>
       </section>
-      <aside className={styles.side} aria-label="관계 상세">{selectedEdge ? <RelationDetail edge={selectedEdge} evidence={evidence} session={session} openEvidence={openEvidence} openNpc={openNpc} navigate={navigate} /> : showAll ? <section className={styles.allRelations}><h2>확인된 전체 관계</h2><p className={styles.contextMuted}>{edges.length}개의 공개 관계 · 필터를 적용해 원하는 기록만 볼 수 있습니다.</p>{edges.length ? <ul>{edges.map((edge) => <li key={edge.id}><button type="button" className={styles.relLink} onClick={() => setSelectedEdgeId(edge.id)}>{npcName(edge.source)} · {npcName(edge.target)}</button><span> — {edge.label}</span></li>)}</ul> : <p>조건에 맞는 공개 관계가 없습니다.</p>}</section> : !picked ? <p className={styles.empty}>인물 또는 관계선을 선택하면 공개 근거와 연결된 기록이 표시됩니다.</p> : <PersonDetail picked={picked} edges={edges} session={session} evidence={evidence} setSel={setSel} setSelectedEdgeId={setSelectedEdgeId} openEvidence={openEvidence} openNpc={openNpc} />}</aside>
+      <aside className={styles.side} aria-label="관계 상세">{selectedEdge ? <RelationDetail edge={selectedEdge} evidence={evidence} session={session} openEvidence={openEvidence} openNpc={openNpc} navigate={navigate} /> : (showAll || (archiveView && !picked)) ? <section className={styles.allRelations}><h2>확인된 전체 관계</h2><p className={styles.contextMuted}>{edges.length}개의 공개 관계 · 필터를 적용해 원하는 기록만 볼 수 있습니다.</p>{edges.length ? <ul>{edges.map((edge) => <li key={edge.id}><button type="button" className={styles.relLink} onClick={() => setSelectedEdgeId(edge.id)}>{npcName(edge.source)} · {npcName(edge.target)}</button><span> — {edge.label}</span></li>)}</ul> : <p>조건에 맞는 공개 관계가 없습니다.</p>}</section> : !picked ? <p className={styles.empty}>인물 또는 관계선을 선택하면 공개 근거와 연결된 기록이 표시됩니다.</p> : <PersonDetail picked={picked} edges={edges} session={session} evidence={evidence} setSel={setSel} setSelectedEdgeId={setSelectedEdgeId} openEvidence={openEvidence} openNpc={openNpc} />}</aside>
     </main>
   </div>
 }

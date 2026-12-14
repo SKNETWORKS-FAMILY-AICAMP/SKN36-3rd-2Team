@@ -126,3 +126,73 @@
 .compareActions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .compareActions:empty { display: none; }
 .compareActions .askBtn { margin-top: 0; }
+
+
+/* ARCHIVE_EVIDENCE_GRID_V1 */
+
+.page.archiveOnly {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  background: transparent;
+}
+
+.archiveOnly .main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: visible;
+}
+
+.archiveOnly .desk {
+  padding: 12px 0 28px;
+  border: 0;
+  overflow: visible;
+}
+
+.archiveOnly .grid {
+  grid-template-columns:
+    repeat(auto-fill, minmax(min(165px, 100%), 1fr));
+  gap: 18px;
+}
+
+.archiveOnly .item {
+  aspect-ratio: 4 / 5;
+  transform: none;
+  padding: 12px;
+}
+
+.archiveOnly .item:hover {
+  transform: translateY(-3px);
+}
+
+.archiveOnly .thumb {
+  object-fit: contain;
+  background: #29231c;
+}
+
+.archiveOnly .name {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.archiveOnly .viewer {
+  width: min(960px, 100%);
+  margin: 0 auto;
+  padding: 24px 0;
+  overflow: visible;
+}
+
+.archiveOnly .filterGroup {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 620px) {
+  .archiveOnly .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .archiveOnly .paper {
+    padding: 24px 16px;
+  }
+}

@@ -289,8 +289,8 @@
 }
 
 /* DEEP result: protected scene first, report and result card below. */
-.page.DEEP { padding: 0 0 64px; }
-.DEEP .wrap {
+.page.endingResult { padding: 0 0 64px; }
+.endingResult .wrap {
   width: min(1080px, calc(100% - 48px));
   padding-top: 32px;
 }
@@ -330,27 +330,27 @@
   padding: 18px 24px 72px;
 }
 @media (max-width: 620px) {
-  .DEEP .wrap { width: calc(100% - 28px); padding-top: 24px; }
+  .endingResult .wrap { width: calc(100% - 28px); padding-top: 24px; }
   .endingArt.deepHero > img { object-fit: contain; }
 }
 
 
 /* DEEP ending: cinematic title overlay and immediate report. */
 
-.DEEP .deepGallery {
+.endingResult .deepGallery {
   position: relative;
   isolation: isolate;
   background: #090a0c;
 }
 
-.DEEP .deepHeading {
+.endingResult .deepHeading {
   box-sizing: border-box;
   width: 100%;
   padding: clamp(24px, 4vw, 64px);
   color: var(--paper-100);
 }
 
-.DEEP .deepGalleryWithImage .deepHeading {
+.endingResult .deepGalleryWithImage .deepHeading {
   position: absolute;
   inset: 0 0 auto;
   z-index: 2;
@@ -363,19 +363,19 @@
   pointer-events: none;
 }
 
-.DEEP .deepHeading button {
+.endingResult .deepHeading button {
   pointer-events: auto;
 }
 
-.DEEP .deepHeading .reportTop {
+.endingResult .deepHeading .reportTop {
   margin-bottom: clamp(20px, 4vh, 48px);
 }
 
-.DEEP .deepHeading .resultHeader {
+.endingResult .deepHeading .resultHeader {
   margin: 0;
 }
 
-.DEEP .deepHeading h1 {
+.endingResult .deepHeading h1 {
   margin: 12px 0;
   font-family: var(--font-serif);
   font-size: clamp(32px, 4vw, 64px);
@@ -386,11 +386,11 @@
   text-shadow: 0 3px 24px rgba(0, 0, 0, .9);
 }
 
-.DEEP .deepHeading .verdict {
+.endingResult .deepHeading .verdict {
   color: var(--brass-400);
 }
 
-.DEEP .deepHeading .ending {
+.endingResult .deepHeading .ending {
   max-width: 760px;
   max-height: 18dvh;
   overflow-y: auto;
@@ -398,13 +398,13 @@
   text-shadow: 0 2px 12px #000;
 }
 
-.DEEP .endingArt.deepHero > img {
+.endingResult .endingArt.deepHero > img {
   height: min(76dvh, 820px);
   object-fit: cover;
   object-position: center;
 }
 
-.DEEP .deepHero > .galleryControls {
+.endingResult .deepHero > .galleryControls {
   box-sizing: border-box;
   z-index: 3;
   bottom: max(18px, env(safe-area-inset-bottom, 0px));
@@ -412,49 +412,49 @@
 }
 
 /* 이미지 다음에 사건 보고서를 바로 표시합니다. */
-.DEEP .wrap {
+.endingResult .wrap {
   padding-top: 0;
 }
 
-.DEEP .caseReport {
+.endingResult .caseReport {
   margin-top: 24px;
 }
 
 @media (max-width: 620px) {
-  .DEEP .deepHeading {
+  .endingResult .deepHeading {
     padding: 20px 18px 40px;
   }
 
-  .DEEP .deepHeading .reportTop {
+  .endingResult .deepHeading .reportTop {
     margin-bottom: 18px;
   }
 
-  .DEEP .deepHeading .kicker {
+  .endingResult .deepHeading .kicker {
     font-size: 10px;
   }
 
-  .DEEP .deepHeading h1 {
+  .endingResult .deepHeading h1 {
     font-size: clamp(28px, 8vw, 40px);
   }
 
-  .DEEP .deepHeading .ending {
+  .endingResult .deepHeading .ending {
     font-size: 14px;
     line-height: 1.65;
     max-height: 12dvh;
   }
 
-  .DEEP .endingArt.deepHero > img {
+  .endingResult .endingArt.deepHero > img {
     height: max(340px, 54dvh);
     object-fit: contain;
   }
 
-  .DEEP .deepHero > .galleryControls {
+  .endingResult .deepHero > .galleryControls {
     bottom: 12px;
     gap: 8px;
     padding: 6px 10px;
   }
 
-  .DEEP .caseReport {
+  .endingResult .caseReport {
     margin-top: 14px;
   }
 }
@@ -487,5 +487,51 @@
   .deepStory .cinematicImage {
     animation: none;
     opacity: .65;
+  }
+}
+
+
+/* UNIFIED_ENDING_RESULT_V1 */
+
+.endingResult .endingHeroPlaceholder {
+  width: 100%;
+  height: min(76dvh, 820px);
+  background: radial-gradient(
+    ellipse at center,
+    #30271c,
+    #090a0c 80%
+  );
+}
+
+/* Preserve each ending's original title tone. */
+.endingResult.ESTIMATED .deepHeading h1 {
+  color: #9cc9c4;
+}
+
+.endingResult.WRONG .deepHeading h1 {
+  color: #c9b3a8;
+}
+
+.endingResult .endingGalleryNotice {
+  margin: 0;
+  padding: 12px 24px;
+  color: var(--paper-300);
+  font-size: 13px;
+  text-align: center;
+  background: rgba(9, 10, 12, .92);
+}
+
+.endingResult .endingGalleryNotice :global(.btn) {
+  margin: 0 0 0 10px;
+  padding: 6px 10px;
+}
+
+@media (max-width: 620px) {
+  .endingResult .endingHeroPlaceholder {
+    height: max(340px, 54dvh);
+  }
+
+  .endingResult .endingGalleryNotice {
+    padding: 10px 14px;
   }
 }

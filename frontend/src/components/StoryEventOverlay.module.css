@@ -1,4 +1,4 @@
-﻿.dialog {
+.dialog {
   box-sizing: border-box;
   position: fixed;
   inset: 0;
@@ -595,4 +595,35 @@
   .dialog.cinematic .actions { flex-wrap: wrap; gap: 8px; padding-bottom: 16px; }
   .dialog.cinematic .actions > button { flex: 1 1 auto; }
   .speaker { width: 48px; height: 48px; }
+}
+
+
+/* ARCHIVE_INLINE_HISTORY_V1 */
+
+.archiveInline {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 0;
+}
+
+.archiveInline .archiveList {
+  max-height: none;
+  overflow: visible;
+}
+
+.archiveInline .archiveItem {
+  width: 100%;
+  min-height: 84px;
+  margin-bottom: 8px;
+  text-align: left;
+}
+
+.archiveInline .archiveThumb {
+  width: clamp(80px, 12vw, 160px);
+}
+
+.archiveInline .archiveText {
+  max-height: none;
+  overflow: visible;
+  line-height: 1.9;
 }

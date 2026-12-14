@@ -627,22 +627,9 @@ export default function Final() {
     </>
   )
 
-  return (
-    <div
-      className={[
-        styles.page,
-        styles[response.result] ?? '',
-        key === 'DEEP' ? styles.DEEP : '',
-      ].join(' ')}
-    >
-      {key === 'DEEP' && <div className={styles.deepGallery}>{resultGallery}</div>}
-      <motion.main
-        className={styles.wrap}
-        initial={reduceMotion ? false : { opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: reduceMotion ? 0 : 0.8 }}
-      >
-        <div className={styles.reportTop}>
+  const resultHeading = (
+    <>
+      <div className={styles.reportTop}>
           <p className={styles.kicker}>CASE 001 · 마지막 기록: 졸업하지 못한 밤</p>
           <GameSettingsButton />
         </div>
@@ -653,14 +640,52 @@ export default function Final() {
           <h1 className="serif">{ending.title}</h1>
           {ending.text && ending.text !== ending.title && <p className={styles.ending}>{ending.text}</p>}
         </header>
+    </>
+  )
 
-        {cardUrl && failedCardUrl !== cardUrl && (
+  const resultCard = (
+    <>
+      {cardUrl && failedCardUrl !== cardUrl && (
           <img key={cardUrl} className={styles.resultCard} src={cardUrl} alt={`${endingLabel} 결과 카드`}
             onError={() => setFailedCardUrl(cardUrl)} />
         )}
         {cardUrl && failedCardUrl === cardUrl && (
           <p className={styles.mediaNotice}>결과 카드를 불러오지 못했습니다. <button type="button" className="btn" onClick={() => setFailedCardUrl(null)}>다시 불러오기</button></p>
         )}
+    </>
+  )
+
+  const hasDeepHero = Boolean(
+    currentImage && !failedImages.includes(currentImage)
+  )
+
+  return (
+    <div
+      className={[
+        styles.page,
+        styles[response.result] ?? '',
+        key === 'DEEP' ? styles.DEEP : '',
+      ].join(' ')}
+    >
+      {key === 'DEEP' && (
+        <div className={[
+          styles.deepGallery,
+          hasDeepHero ? styles.deepGalleryWithImage : '',
+        ].filter(Boolean).join(' ')}>
+          <div className={styles.deepHeading}>
+            {resultHeading}
+          </div>
+          {resultGallery}
+        </div>
+      )}
+      <motion.main
+        className={styles.wrap}
+        initial={reduceMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: reduceMotion ? 0 : 0.8 }}
+      >
+        {key !== 'DEEP' && resultHeading}
+        {key !== 'DEEP' && resultCard}
 
         {key !== 'DEEP' && resultGallery}
 
@@ -693,6 +718,8 @@ export default function Final() {
             <p>{missedIds === null ? '전체 증거 목록을 확인할 수 없습니다.' : missedIds.length ? `${missedIds.length}개` : '모든 단서를 확보했습니다.'}</p>
           </div>
         </section>
+
+        {key === 'DEEP' && resultCard}
 
         {endingError && session?.phase === 'FINISHED' && (
           <div role="alert">

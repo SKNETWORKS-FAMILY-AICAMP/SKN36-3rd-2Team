@@ -8,13 +8,19 @@ import {
 import styles from './DetectivePartner.module.css'
 import RemoteDetectiveConnection from './RemoteDetectiveConnection'
 import DetectiveOllamaChat from './DetectiveOllamaChat'
+import type { DetectiveNavigationTarget } from './DetectiveOllamaChat'
+import type { ObjectiveItem } from '../api/objectiveApi'
 
 interface Props {
   sessionId: string
   inline?: boolean
   autoOpen?: boolean
-  onClose?: () => void
   mode?: 'chat' | 'external'
+  onClose?: () => void
+  onNavigate?: (target: DetectiveNavigationTarget) => void
+  objectives?: ObjectiveItem[]
+  chapter?: string | null
+  chapterLabel?: string
 }
 
 export default function DetectivePartner({

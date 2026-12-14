@@ -28,9 +28,17 @@ const SEEN_PLACES_KEY = 'serin-seen-places'
 // Issue #243: 통합 수사 화면 위치 저장 키
 const PLAY_LOCATION_KEY = 'serin-play-location-v1'
 
-/** 증거 이름: 상세 제목 → 목록 이름 → ID 순으로 쓴다 */
-export const evidenceName = (id: string, evidence: Record<string, EvidenceDetail>, session: SessionState | null) =>
-  evidence[id]?.title ?? session?.evidenceNames?.[id] ?? id
+/** 공개 증거명만 표시한다. 내부 ID는 API·상태 키로만 유지한다. */
+export const evidenceName = (
+  id: string,
+  evidence: Record<string, EvidenceDetail>,
+  session: SessionState | null,
+  titleOverride?: string,
+) => {
+  const value = titleOverride ?? evidence[id]?.title ?? session?.evidenceNames?.[id]
+  if (!value?.trim()) return '공개 자료'
+  return value.replace(/^\s*E(?:0[1-9]|[12][0-9]|30)\s*[·:–—-]?\s*/i, '').trim() || '공개 자료'
+}
 
 // ============================================================
 // Types

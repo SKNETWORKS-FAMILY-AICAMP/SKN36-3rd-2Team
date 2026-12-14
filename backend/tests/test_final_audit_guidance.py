@@ -45,8 +45,9 @@ def test_missing_audit_inference_guidance_then_records(runtime):
     _, _, repo, sid = runtime
     item = goals(runtime)[0]
     assert item["objectiveId"] == GUIDE
-    assert all(eid in item["description"] for eid in PAIR)
-    assert "E27" not in item["description"]
+    assert "일정 알림·미발송 메일" in item["description"]
+    assert "파일 삭제 감사 로그" in item["description"]
+    assert "보관 문서" not in item["description"]
     assert FLAG not in before.flags
     assert "E27" not in before.evidence
     response = infer(runtime, sorted(PAIR))

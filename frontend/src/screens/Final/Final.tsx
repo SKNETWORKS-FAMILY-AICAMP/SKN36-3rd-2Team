@@ -18,6 +18,7 @@ import StoryHistory from '../../components/StoryHistory'
 import Relations from '../Relations/Relations'
 import { npcName } from '../../data/characters'
 import {
+  evidenceName,
   useGameStore,
   type FinalRecord,
 } from '../../store/gameStore'
@@ -190,12 +191,12 @@ function buildEndingScenes(
     : '지목 기록이 남아 있지 않은 인물'
 
   // 실제 플레이어가 지목할 때 기록한 증거만 사용합니다.
-  const evidenceNames = evidenceIds.map(
-    (id) =>
-      final.evidenceTitles?.[id] ??
-      evidence[id]?.title ??
-      id,
-  )
+  const evidenceNames = evidenceIds.map((id) => evidenceName(
+    id,
+    evidence,
+    null,
+    final.evidenceTitles?.[id],
+  ))
 
   const firstEvidence = evidenceNames.slice(0, 3)
   const remainingEvidence = evidenceNames.slice(3)
@@ -953,10 +954,7 @@ export default function Final() {
             {evidenceIds.length > 0 && key !== 'NO_EVIDENCE' && <ul aria-label="지목 시 기록한 증거">
               {evidenceIds.map((id) => (
                 <li key={id}>
-                  <span>{id}</span>{' '}
-                  {final.evidenceTitles?.[id] ??
-                    evidence[id]?.title ??
-                    ''}
+                  <span>{evidenceName(id, evidence, session, final.evidenceTitles?.[id])}</span>
                 </li>
               ))}
             </ul>}

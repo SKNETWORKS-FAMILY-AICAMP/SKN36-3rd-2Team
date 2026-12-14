@@ -26,6 +26,33 @@ PROTECTED_INFERENCES = frozenset({
     "INF_2016_TESTIMONY",
 })
 
+# The server owns this ordering.  Clients render the order returned by the
+# objectives endpoint and never reproduce progression conditions locally.
+OBJECTIVE_PRIORITY = (
+    "OBJ_FIND_STUDENT_RECORD",
+    "OBJ_CHECK_SCHOLARSHIP",
+    "OBJ_CHECK_SIGNOFF",
+    "OBJ_TALK_SEOMIRAN",
+    "OBJ_CHECK_2016_VIDEO",
+    "OBJ_VERIFY_DEPARTURE",
+    "OBJ_CHECK_DRAFT_EMAIL",
+    "OBJ_FIND_CARD_USER",
+    "OBJ_FIND_SHUTDOWN_REASON",
+    "OBJ_RECONSTRUCT_ROUTE",
+    "OBJ_CHECK_REFLECTION",
+    "GUIDANCE_CH02_REVIEW",
+    "GUIDANCE_CH03_AUDIT_COMPARE",
+    "GUIDANCE_CH03_RECORDS_COMPARE",
+    "GUIDANCE_CH04_RESPONSIBILITY_COMPARE",
+)
+
+
+def objective_priority(objective_id: str) -> int:
+    try:
+        return OBJECTIVE_PRIORITY.index(objective_id)
+    except ValueError:
+        return len(OBJECTIVE_PRIORITY)
+
 
 def collected_evidence(state: GameState) -> frozenset[str]:
     return frozenset(

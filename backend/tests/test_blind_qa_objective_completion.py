@@ -122,7 +122,8 @@ def test_seomiran_requires_e18(interview_state):
         SEOMIRAN_RULE,
     ) == "ACTIVE"
 
-    assert "우편 접수 기록" in seomiran_objective_guidance(state)
+    assert "영상 원본" in seomiran_objective_guidance(state)
+    assert "먼저 제시" in seomiran_objective_guidance(state)
 
     completed = with_evidence(state, "E18")
 
@@ -138,7 +139,7 @@ def test_seomiran_requires_e18(interview_state):
         ((), "상담실"),
         (("E15",), "앨범 원본"),
         (("E11", "E15"), "영상 원본"),
-        (("E11", "E15", "E16"), "우편 접수 기록"),
+        (("E11", "E15", "E16"), "영상 원본"),
     ],
 )
 def test_seomiran_guidance_by_progress(
@@ -198,7 +199,8 @@ def test_seomiran_objective_http_contract(interview_state):
         )
 
         assert item["status"] == "ACTIVE"
-        assert "우편 접수 기록" in item["description"]
+        assert "영상 원본" in item["description"]
+        assert "먼저 제시" in item["description"]
 
         state = with_evidence(state, "E18")
 

@@ -121,7 +121,6 @@ export function EvidenceCompare({ ids }: { ids: string[] }) {
         const d = cache[id]
         return d ? (
           <article key={id} className={`${styles.paper} ${styles.paperCompact}`}>
-            <span className={styles.stamp}>{d.id}</span>
             <h2 className="serif">{d.title}</h2>
             <EvidenceChips detail={d} />
             <EvidencePhotoFigure sessionId={sessionId} id={d.id} />

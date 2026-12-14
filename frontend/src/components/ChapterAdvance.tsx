@@ -5,6 +5,7 @@ import { getPendingStoryEvents, isInterludeEvent } from '../api/storyEventApi'
 import { isExpandedSession } from '../api/types'
 import { useGameStore } from '../store/gameStore'
 import TypingText from './TypingText'
+import { withParticle } from '../lib/korean'
 import styles from './ChapterAdvance.module.css'
 
 const BRANCH = ['CH02', 'CH03']
@@ -121,7 +122,7 @@ export default function ChapterAdvance() {
   const openedNote = opened.length ? (
     <div className={styles.toast} role="status">
       <strong>새 챕터 열림</strong>
-      <span>{opened.map((c) => (titles[c] && titles[c] !== c ? `${c} · ${titles[c]}` : DESC[c] ? `${c} · ${DESC[c]}` : c)).join(', ')}(으)로 이동할 수 있어요. 「다음 챕터」를 눌러 보세요.</span>
+      <span>{withParticle(opened.map((c) => (titles[c] && titles[c] !== c ? `${c} · ${titles[c]}` : DESC[c] ? `${c} · ${DESC[c]}` : c)).join(', '), '으로(로)')} 이동할 수 있어요. 「다음 챕터」를 눌러 보세요.</span>
     </div>
   ) : null
 

@@ -22,6 +22,13 @@ export async function getObjectives(
   })
 }
 
+/** 서버가 정렬해 준 ACTIVE 목표 중 현재 챕터의 첫 목표를 선택합니다. */
+export function currentObjective(items: ObjectiveItem[], chapter?: string | null): ObjectiveItem | null {
+  const active = items.filter((item) => objectiveStatusLabel(item.status) === '진행 중')
+  if (!active.length) return null
+  return (chapter ? active.find((item) => item.chapter === chapter) : undefined) ?? active[0]
+}
+
 // 서버 제공 문구만 사용하며, 이전 응답에는 스포일러 없는 기본값을 사용합니다.
 export function objectiveTitle(item: ObjectiveItem): string {
   return item.title?.trim() || '수사 목표'

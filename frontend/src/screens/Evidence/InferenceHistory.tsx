@@ -18,7 +18,7 @@ export default function InferenceHistory() {
             <li key={`${record.revision}:${record.meaning}`}>
               <strong>{record.meaning}</strong>
               {record.evidenceIds.length > 0 ? (
-                <span>사용한 공개 자료 · {record.evidenceIds.map((id) => `${id} ${evidenceName(id, evidence, session)}`).join(' · ')}</span>
+                <span>사용한 공개 자료 · {record.evidenceIds.map((id) => evidenceName(id, evidence, session)).join(' · ')}</span>
               ) : (
                 <span>보호 자료가 포함되어 실제 조합은 표시하지 않습니다.</span>
               )}

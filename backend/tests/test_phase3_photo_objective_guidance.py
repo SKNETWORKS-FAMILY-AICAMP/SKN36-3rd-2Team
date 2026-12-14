@@ -141,14 +141,14 @@ def test_approved_comparison_only_uses_collected_evidence():
         {"investigationGuide": result},
         "어떤 자료를 비교해야 해?",
     )
-    assert "E24 + E28" in response["answer"]
-    assert "E21" not in response["answer"]
+    assert "행사 촬영본 + 알리바이 기록" in response["answer"]
+    assert "출입카드 기록" not in response["answer"]
 
     invalid_shape = rule_based_guidance(
         {"investigationGuide": result},
         "E21, E23, E24를 왜 비교해도 새로운 결과가 없어?",
     )
-    assert "E24 + E28" in invalid_shape["answer"]
+    assert "행사 촬영본 + 알리바이 기록" in invalid_shape["answer"]
     assert invalid_shape["evidenceIds"] == ["E24", "E28"]
 
 

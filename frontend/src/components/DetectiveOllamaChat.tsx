@@ -57,7 +57,6 @@ export default function DetectiveOllamaChat({
 }: {
   sessionId: string
 }) {
-  const revision = useGameStore((state) => state.session?.revision)
   const session = useGameStore((state) => state.session)
   const evidence = useGameStore((state) => state.evidence)
   const [snapshot, setSnapshot] =

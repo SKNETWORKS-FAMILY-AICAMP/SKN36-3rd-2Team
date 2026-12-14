@@ -260,9 +260,6 @@ export default function Archive() {
       case 'notes':
         return <section className={styles.content}><header className={styles.sectionHead}><h1 className="serif">수사 메모</h1><p>서버 판정과 무관한 이 기기의 플레이어 메모를 읽기 전용으로 보여 줍니다.</p></header>{notes.theory.trim() ? <article className={styles.notePaper}>{notes.theory}</article> : <p className={styles.emptyInline}>작성한 메모가 없습니다.</p>}</section>
       case 'story':
-        return <section className={styles.content}><header className={styles.sectionHead}><h1 className="serif">사건 기록 보관함</h1><p>종료 세션의 스토리 기록을 읽기 전용으로 다시 봅니다.</p></header><StoryHistory sessionId={sessionId} revision={session.revision} readOnly label="사건 기록 열기" /></section>
-      case 'reconstruction':
-        return <section className={styles.content}><header className={styles.sectionHead}><h1 className="serif">최종 사건 재구성</h1><p>재구성을 다시 제출하지 않고 서버에 남은 완료 상태와 실제 최종 지목 기록만 확인합니다.</p></header><div className={styles.reconstruction}><article><span>동기</span><strong>{session.reconstructionCompleted ? '완료 상태에 포함' : '미기록'}</strong></article><article><span>접근</span><strong>{session.reconstructionCompleted ? '완료 상태에 포함' : '미기록'}</strong></article><article><span>시간</span><strong>{session.reconstructionCompleted ? '완료 상태에 포함' : '미기록'}</strong></article><article><span>은폐</span><strong>{session.reconstructionCompleted ? '완료 상태에 포함' : '미기록'}</strong></article></div>{final?.evidenceIds.length ? <p>최종 지목 시 실제로 제출된 증거: {final.evidenceIds.map((id) => evidenceName(id, evidence, session)).join(' · ')}</p> : <p className={styles.muted}>최종 지목 시 제출한 증거 조합은 로컬 기록에 없어 복원하지 않습니다.</p>}</section>
         return <section className={styles.content}><header className={styles.sectionHead}><h1 className="serif">사건 기록 보관함</h1><p>종료 세션의 스토리 기록을 읽기 전용으로 다시 봅니다.</p></header><StoryHistory sessionId={sessionId} revision={session.revision} readOnly inline /></section>
       case 'reconstruction': {
         const selections = readReconstruction(

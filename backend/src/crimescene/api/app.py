@@ -7,7 +7,7 @@ import os
 import re
 import secrets
 from collections.abc import Callable, Mapping
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, nullcontext
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -41,6 +41,10 @@ from crimescene.agents.orchestrator import (
 )
 from crimescene.agents.registry import AgentRegistry
 from crimescene.api.agent_http import create_agent_router
+from crimescene.api.npc_admission import (
+    AdmissionRejected,
+    NPCAdmissionGate,
+)
 from crimescene.api.django_content_client import (
     ContentServiceError,
     ContentServiceNotFoundError,
@@ -539,6 +543,17 @@ def create_app(
 
     if not isinstance(secure_cookie, bool):
         raise TypeError("secure_cookie는 bool이어야 합니다.")
+
+    admission_enabled = os.getenv(
+        "CRIMESCENE_NPC_ADMISSION_ENABLED", "false"
+    ).strip().lower()
+
+    if admission_enabled not in {"true", "false"}:
+        raise ValueError("Invalid NPC admission feature flag")
+
+    npc_admission = NPCAdmissionGate() if (
+        admission_enabled == "true"
+    ) else None
 
     app = FastAPI(
         title="CASE-001 Game API",
@@ -1914,10 +1929,15 @@ def create_app(
         )
 
         try:
-            agent_result = orchestrator.execute(
-                agent_request,
-                context=context,
-            )
+            with (
+                npc_admission.slot(session_id)
+                if npc_admission is not None
+                else nullcontext()
+            ):
+                agent_result = orchestrator.execute(
+                    agent_request,
+                    context=context,
+                )
             if not isinstance(agent_result, NPCAgentResult):
                 raise TypeError("NPC Agent 결과 타입이 올바르지 않습니다.")
 
@@ -1928,6 +1948,12 @@ def create_app(
             raise HTTPException(
                 status_code=503,
                 detail="스토리 이벤트 승인 정보를 확인할 수 없습니다.",
+            ) from None
+
+        except AdmissionRejected as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=exc.code,
             ) from None
 
         except NPCEvidenceReactionError:

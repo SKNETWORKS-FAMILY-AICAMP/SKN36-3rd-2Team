@@ -298,6 +298,7 @@ def build_investigation_guide(
     from crimescene.scenario.investigation_progress import (
         collected_evidence,
         objective_status,
+        project_objective_rule,
     )
 
     if state is None:
@@ -336,9 +337,14 @@ def build_investigation_guide(
         and getattr(action, "chapter", None) in revisitable_chapters
     }
 
+    projected_rules = (
+        project_objective_rule(rule)
+        for rule in objective_rules
+    )
+
     rules = tuple(
-        rule for rule in objective_rules
-        if getattr(rule, "chapter", None) == state.current_chapter
+        rule for rule in projected_rules
+        if rule.chapter == state.current_chapter
     )
 
     objective_rows = [

@@ -126,21 +126,21 @@ def test_objective_status(runtime):
 
     assert response.json()["items"] == [
         {
-            "objectiveId": "OBJ_FIND_CARD_USER",
-            "status": "COMPLETED",
-            "chapter": "CH03",
-            "title": "임시 카드 사용자 조사",
-            "description": (
-                '계단 주변의 이동 감지 기록을 확보하고 임시 카드 사용 기록과 대조하세요.'
-            ),
-        },
-        {
             "objectiveId": "OBJ_RECONSTRUCT_ROUTE",
             "status": "ACTIVE",
             "chapter": "CH03",
             "title": "사건 당시 동선 재구성",
             "description": (
                 '관련 행사 촬영 사진과 비상문 개폐 기록을 확보하여 이동 시각과 경로를 비교하세요.'
+            ),
+        },
+        {
+            "objectiveId": "OBJ_FIND_CARD_USER",
+            "status": "COMPLETED",
+            "chapter": "CH03",
+            "title": "임시 카드 사용자 조사",
+            "description": (
+                '계단 주변의 이동 감지 기록을 확보하고 임시 카드 사용 기록과 대조하세요.'
             ),
         },
     ]

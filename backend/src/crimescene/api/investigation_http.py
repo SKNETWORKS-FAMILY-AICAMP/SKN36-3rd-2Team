@@ -222,7 +222,9 @@ ACTION_CANDIDATES = {
         route_ids=frozenset(["E18-A"]),
         required_evidence=frozenset(["E14", "E16"]),
         required_character=None,
-        required_flags=frozenset([]),
+        # The approved E18 route is available only after the official
+        # Seomiran interview has recorded its server-owned completion flag.
+        required_flags=frozenset({"ACT_SC0203_COMPLETED"}),
     ),
     "inspect-e22-a": InvestigationAction(
         scene_id="SC-0303",

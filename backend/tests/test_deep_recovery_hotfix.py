@@ -85,11 +85,11 @@ def test_recovery_guidance_only_reveals_collected_ids(runtime):
     prepare(runtime, collected=IDS - {"E16"})
     items = client.get(f"/api/games/{sid}/objectives").json()["items"]
     item = next(i for i in items if i["objectiveId"] == "GUIDANCE_CH02_REVIEW")
-    assert "E16" not in item["description"]
+    assert "영상 원본" not in item["description"]
     prepare(runtime)
     items = client.get(f"/api/games/{sid}/objectives").json()["items"]
     item = next(i for i in items if i["objectiveId"] == "GUIDANCE_CH02_REVIEW")
-    assert all(eid in item["description"] for eid in IDS)
+    assert all(label in item["description"] for label in ("학적 변경 승인서", "영상 원본", "우편 접수 기록"))
     assert infer(runtime, sorted(IDS)).json()["accepted"]
     items = client.get(f"/api/games/{sid}/objectives").json()["items"]
     assert not any(i["objectiveId"] == "GUIDANCE_CH02_REVIEW" for i in items)

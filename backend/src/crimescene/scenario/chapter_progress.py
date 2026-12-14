@@ -175,6 +175,30 @@ def chapter_blocked_detail(
 
     missing = rule.required_evidence - collected
 
+    # Keep the existing unlock rule intact while exposing the concrete next
+    # step for the approved CH03 -> CH04 audit chain.
+    if (
+        state.current_chapter == "CH03"
+        and rule.target_chapter == "CH04"
+        and "E26" in rule.required_evidence
+    ):
+        if "E26" not in collected and "E20" in collected:
+            return "신기범 사무실의 컴퓨터에서 파일 기록을 조회하세요."
+        if (
+            {"E20", "E26"}.issubset(collected)
+            and "INF_POST_EVENT_DELETE" not in state.flags
+        ):
+            return (
+                "일정 알림·미발송 메일과 파일 삭제 감사 로그를 비교하고 "
+                "승인된 추론을 제출하세요."
+            )
+        if (
+            "E27" in rule.required_evidence
+            and "E27" not in collected
+            and "INF_POST_EVENT_DELETE" in state.flags
+        ):
+            return "2층 기록실의 보관 문서를 대조하세요."
+
     if missing:
         return (
             f"다음 챕터 진행에 필요한 "

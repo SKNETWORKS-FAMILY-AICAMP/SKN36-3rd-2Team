@@ -3899,6 +3899,11 @@ def create_app(
         objective_rules = tuple(
             getattr(request.app.state, "approved_objective_rules", ())
         )
+        from crimescene.scenario.public_labels import public_evidence_labels
+
+        evidence_labels = public_evidence_labels(
+            getattr(resources, "evidence_rules", None),
+        )
         objective_labels = {
             rule.objective_id: objective_display_text(rule)[0]
             for rule in objective_rules
@@ -3932,6 +3937,7 @@ def create_app(
                 ) is True
             ),
             npc_names=npc_names,
+            evidence_labels=evidence_labels,
             objective_labels=objective_labels,
             chapter_rules=getattr(request.app.state, "chapter_unlock_rules", None),
             advanceable_chapters=advanceable_chapters(

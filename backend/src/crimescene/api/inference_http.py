@@ -13,10 +13,16 @@ from crimescene.api.django_content_client import (
 from crimescene.scenario.investigation_progress import (
     InferenceRule,
     ObjectiveRule,
+    objective_priority,
     objective_status,
     is_sc0203_completed,
     submit_inference,
 )
+from crimescene.scenario.public_labels import (
+    public_evidence_label,
+    public_evidence_labels,
+)
+from crimescene.text.korean import with_particle
 from crimescene.scenario.schemas.game_state import (
     GamePhase,
     GameState,
@@ -248,6 +254,16 @@ def seomiran_objective_guidance(state: GameState) -> str:
             "관련 인물에게 영상 원본을 확인하세요."
         )
 
+    if (
+        "C08" in state.unlocked_characters
+        and "E14" in state.presented.get("C08", [])
+        and "E16" not in state.presented.get("C08", [])
+    ):
+        return prefix + (
+            "확보한 영상 원본을 서미란에게 먼저 제시하고 "
+            "관련 후속 진술을 확인하세요."
+        )
+
     if "E18" not in acquired:
         return prefix + (
             "2층 기록실의 행정 자료 보관 구역으로 이동하세요. "
@@ -297,6 +313,17 @@ def create_inference_router(
             raise HTTPException(503, "Objectives unavailable")
 
         items = []
+
+        resources = getattr(request.app.state, "dialogue_resources", None)
+        evidence_labels = public_evidence_labels(
+            getattr(resources, "evidence_rules", None),
+        )
+
+        def evidence_name(evidence_id: str) -> str:
+            return public_evidence_label(evidence_id, evidence_labels)
+
+        def evidence_group(evidence_ids) -> str:
+            return " + ".join(evidence_name(evidence_id) for evidence_id in evidence_ids)
 
         for rule in rules:
             # The approved source labels the student-record objective CH01,
@@ -368,7 +395,7 @@ def create_inference_router(
                 chapter=state.current_chapter,
                 title="2016년 기록 교차 검토",
                 description=(
-                    "확보한 E14, E16, E18을 증거 비교 화면에서 함께 선택하고 추론을 제출하세요."
+                    f"확보한 {with_particle(evidence_group(('E14', 'E16', 'E18')), '을/를')} 증거 비교 화면에서 함께 선택하고 추론을 제출하세요."
                     if ready else
                     "2016년 기록 조사에서 남은 자료를 확인하세요. 최종 추리 단계에서도 해당 조사로 돌아갈 수 있습니다."
                 ),
@@ -419,7 +446,7 @@ def create_inference_router(
                     status="ACTIVE", chapter="CH03",
                     title="감사 기록 교차 검토",
                     description=(
-                        "확보한 E20과 E26을 증거 비교 화면에서 함께 선택하고 "
+                        f"확보한 {with_particle(evidence_group(('E20', 'E26')), '을/를')} 증거 비교 화면에서 함께 선택하고 "
                         "추론을 제출하세요."
                     ),
                 ))
@@ -437,6 +464,34 @@ def create_inference_router(
                         "확보한 기록을 비교한 뒤 다음 챕터 조건을 확인하세요."
                     ),
                 ))
+
+        # E26 is not an objective target in the approved objective contract,
+        # so provide the already-approved office action explicitly while it is
+        # still actionable.  This is guidance only; collection remains gated
+        # by prepare_investigation_action and the release policy.
+        if (
+            state.case_id == "CASE-001"
+            and state.content_version == "case001_1120"
+            and state.phase == GamePhase.INVESTIGATION
+            and state.outcome in (None, "ONGOING")
+            and state.current_chapter == "CH03"
+            and "CH03" in state.unlocked_chapters
+            and "E26" not in acquired
+            and "E20" in acquired
+            and isinstance(approved_actions, frozenset)
+            and "inspect-e26-a" in approved_actions
+            and getattr(request.app.state, "e26_section_a_approved", False)
+        ):
+            items.insert(0, ObjectiveItem(
+                objectiveId="GUIDANCE_CH03_AUDIT_LOG_ACCESS",
+                status="ACTIVE",
+                chapter="CH03",
+                title="파일 기록 조회",
+                description=(
+                    "2층 신기범 사무실의 컴퓨터 화면에서 파일 기록을 조회하세요. "
+                    "확보한 기록은 다음 감사 기록 교차 검토에 사용됩니다."
+                ),
+            ))
 
         # Optional DEEP guidance only for the already registered, approved rule.
         # Never change an inference, ending condition, or protected evidence gate.
@@ -470,7 +525,7 @@ def create_inference_router(
                 status="ACTIVE", chapter=RESPONSIBILITY_CHAPTER,
                 title="2016년 기록의 책임 관계 비교",
                 description=(
-                    "확보한 E14와 E17을 증거 비교 화면에서 함께 선택하고 "
+                    f"확보한 {with_particle(evidence_group(('E14', 'E17')), '을/를')} 증거 비교 화면에서 함께 선택하고 "
                     "추론을 제출하세요."
                 ),
             ))
@@ -525,6 +580,15 @@ def create_inference_router(
                     description=description,
                 )
             )
+
+        # Keep the server's active goal first.  Completed goals remain
+        # available as history, but are never selected as the current target.
+        items.sort(key=lambda item: (
+            0 if item.status == "ACTIVE" else 1,
+            0 if item.chapter == state.current_chapter else 1,
+            objective_priority(item.objectiveId),
+            item.objectiveId,
+        ))
 
         response.headers["Cache-Control"] = "private, no-store"
 

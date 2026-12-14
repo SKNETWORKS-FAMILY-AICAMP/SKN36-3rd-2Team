@@ -719,7 +719,7 @@ export default function Final() {
           </div>
         </section>
 
-        {key === 'DEEP' && resultCard}
+
 
         {endingError && session?.phase === 'FINISHED' && (
           <div role="alert">

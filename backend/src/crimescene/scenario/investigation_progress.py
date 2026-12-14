@@ -1,7 +1,7 @@
 """Issue #165 - objective and evidence inference engine."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from crimescene.scenario.e26_section_policy import (
     can_access_e26_section_for_state,
@@ -98,6 +98,18 @@ class ObjectiveRule:
             or "E30" in self.required_evidence
         ):
             raise ValueError("Protected objective requires separate gate")
+
+
+def project_objective_rule(rule: ObjectiveRule) -> ObjectiveRule:
+    """Normalize the public objective projection without mutating approval data."""
+    if (
+        rule.objective_id == "OBJ_FIND_STUDENT_RECORD"
+        and rule.chapter == "CH01"
+        and rule.target_evidence == frozenset({"E12"})
+    ):
+        return replace(rule, chapter="CH02")
+
+    return rule
 
 
 @dataclass(frozen=True, slots=True)

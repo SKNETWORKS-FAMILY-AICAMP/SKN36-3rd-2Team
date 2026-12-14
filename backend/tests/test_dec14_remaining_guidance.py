@@ -1,3 +1,4 @@
+
 """Regression tests for Dec 14 late playtest guidance; no private content."""
 import copy
 
@@ -70,3 +71,69 @@ def test_material_fallback_preserves_legacy_display_validation():
         for reason in (FallbackReason.NO_AUTHORIZED_CONTEXT, FallbackReason.GROUNDING_REJECTED):
             assert select_refusal_variant(npc, reason=reason, recent_displays=recent) != original
         assert select_refusal_variant(npc, reason=FallbackReason.PROTECTED_REQUEST, recent_displays=recent) != replacement
+
+
+
+def test_ch01_objective_projection_before_office():
+    student = ObjectiveRule(
+        "OBJ_FIND_STUDENT_RECORD",
+        "CH01",
+        frozenset(),
+        frozenset({"E12"}),
+    )
+
+    office = ObjectiveRule(
+        "OBJ_CHECK_DRAFT_EMAIL",
+        "CH01",
+        frozenset({"E19"}),
+        frozenset({"E20"}),
+    )
+
+    state = make_state(
+        chapter="CH01",
+        unlocked_chapters=["CH00", "CH01"],
+        evidence=("E01", "E19"),
+    )
+
+    before = copy.deepcopy(state.model_dump())
+
+    result = guide(
+        state,
+        objective_rules=(student, office),
+    )
+
+    assert result["objectiveId"] == "OBJ_CHECK_DRAFT_EMAIL"
+    assert result["objectiveStatus"] == "ACTIVE"
+    assert result["step"]["locationId"] == "office"
+    assert result["step"]["actionLabel"] == "\uc0ac\ubb34\uc2e4 \uc790\ub8cc \uc870\uc0ac"
+
+    rendered = render_investigation_guide({
+        "investigationGuide": result,
+        "chapter": "CH01",
+    })
+
+    assert "\ubc14\ub85c \uc218\ud589\ud560 \ub2e4\uc74c \ud589\ub3d9\uc744 \ucc3e\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4" not in rendered["answer"]
+    assert rendered["nextLocationId"] == "office"
+    assert state.model_dump() == before
+    assert student.chapter == "CH01"
+
+
+def test_public_objective_projection_preserves_original_rule():
+    from crimescene.scenario.investigation_progress import (
+        project_objective_rule,
+    )
+
+    original = ObjectiveRule(
+        "OBJ_FIND_STUDENT_RECORD",
+        "CH01",
+        frozenset(),
+        frozenset({"E12"}),
+    )
+
+    projected = project_objective_rule(original)
+
+    assert projected.chapter == "CH02"
+    assert original.chapter == "CH01"
+    assert projected.target_evidence == original.target_evidence
+    assert projected.required_evidence == original.required_evidence
+    assert projected.completion_flags == original.completion_flags

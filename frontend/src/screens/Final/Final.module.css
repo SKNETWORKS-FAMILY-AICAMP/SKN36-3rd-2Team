@@ -458,3 +458,34 @@
     margin-top: 14px;
   }
 }
+
+
+/* ENDING_SCENE_BACKGROUNDS_V1 */
+
+.deepStory .cinematicImage {
+  opacity: .65;
+  object-fit: cover;
+  object-position: center;
+  animation: endingBackgroundFade .65s ease-out both;
+}
+
+@keyframes endingBackgroundFade {
+  from { opacity: 0; }
+  to { opacity: .65; }
+}
+
+.deepStory .cinematicBackdrop {
+  background: linear-gradient(
+    180deg,
+    rgba(5, 5, 6, .55),
+    transparent 35%,
+    rgba(5, 5, 6, .75)
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deepStory .cinematicImage {
+    animation: none;
+    opacity: .65;
+  }
+}

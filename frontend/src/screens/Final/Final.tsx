@@ -51,6 +51,26 @@ interface EndingScene {
 // 진행 상태 저장
 // ============================================================
 
+
+function deepEndingBackground(chapter: string): string {
+  const backgrounds = [
+    ['FINAL CHAPTER', 'bg_office.webp'],
+    ['RECORD 01', 'bg_records.webp'],
+    ['RECORD 02', 'bg_counsel.webp'],
+    ['RECORD 03', 'bg_corridor.webp'],
+    ['FINAL', 'bg_meeting.webp'],
+    ['VERDICT', 'bg_desk.webp'],
+    ['THE TRUTH', 'bg_stairs.webp'],
+    ['EPILOGUE', 'bg_albumroom.webp'],
+  ] as const
+
+  const filename =
+    backgrounds.find(([prefix]) => chapter.startsWith(prefix))?.[1]
+    ?? 'bg_corridor.webp'
+
+  return `${import.meta.env.BASE_URL}assets/backgrounds/${filename}`
+}
+
 function loadEndingStep(
   sessionId: string,
   max: number,
@@ -382,16 +402,36 @@ export default function Final() {
   const cardUrl = protectedMedia ? endingImageUrl(sessionId, 'card') : ''
   // Only finished, expanded sessions request server-owned ending media.
   const sceneKind = final ? endingKeyOf(final.response) : null
+  const isDeepStory = sceneKind === 'DEEP'
+  const currentChapter = scenes[step]?.chapter ?? ''
+
+  const useProtectedDeepScene = isDeepStory && (
+    scenes.length === 1 ||
+    (step === scenes.length - 1 &&
+      currentChapter.startsWith('EPILOGUE'))
+  )
+
   const protectedSceneUrl = !protectedMedia ? ''
-    : sceneKind === 'NO_EVIDENCE' ? endingImageUrl(sessionId, 'scene')
-    : sceneKind === 'DEEP' || sceneKind === 'UNSOLVED' ? endingImageUrl(sessionId, 'images/1')
+    : sceneKind === 'NO_EVIDENCE'
+      ? endingImageUrl(sessionId, 'scene')
+    : sceneKind === 'UNSOLVED' || useProtectedDeepScene
+      ? endingImageUrl(sessionId, 'images/1')
     : ''
-  // The filled DEEP album remains in the existing result gallery.
-  // A non-spoiler, already-public background covers missing scene art.
-  const sceneFallbackUrl = `${import.meta.env.BASE_URL}assets/backgrounds/bg_corridor.webp`
-  const sceneUrl = !protectedMedia || !final ? ''
-    : protectedSceneUrl && !failedImages.includes(protectedSceneUrl) ? protectedSceneUrl
+
+  const sceneFallbackUrl =
+    `${import.meta.env.BASE_URL}assets/backgrounds/bg_corridor.webp`
+
+  const mappedBackground = isDeepStory
+    ? deepEndingBackground(currentChapter)
     : sceneFallbackUrl
+
+  const sceneUrl = !protectedMedia || !final ? ''
+    : [
+        protectedSceneUrl,
+        mappedBackground,
+        sceneFallbackUrl,
+      ].find(url => url && !failedImages.includes(url)) ?? ''
+
   const protectedSceneUnavailable = Boolean(protectedSceneUrl && failedImages.includes(protectedSceneUrl))
 
   useEffect(() => {
@@ -560,7 +600,11 @@ export default function Final() {
     const scene = scenes[step]
 
     return (
-      <div className={`${styles.page} ${styles.cinematicPage}`}>
+      <div className={[
+          styles.page,
+          styles.cinematicPage,
+          isDeepStory ? styles.deepStory : '',
+        ].filter(Boolean).join(' ')}>
         <div className={styles.cinematicBackdrop} aria-hidden="true" />
         {sceneUrl && !failedImages.includes(sceneUrl) && (
           <img key={sceneUrl} className={styles.cinematicImage} src={sceneUrl} alt="" onLoad={() => setSceneImageStatus('ready')} onError={() => { setSceneImageStatus('error'); setFailedImages((old) => [...old, sceneUrl]) }} />

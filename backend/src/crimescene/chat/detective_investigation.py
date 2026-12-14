@@ -769,6 +769,15 @@ def build_investigation_guide(
     elif expanded_live and state.current_chapter == "CH04" and step is None and selected_status in {None, "COMPLETED"}:
         objective_title = "최종 추리 준비"
 
+    if (
+        expanded_live and state.current_chapter == "CH03"
+        and isinstance(step, dict) and step.get("kind") == "COMPARISON"
+        and set(step.get("sourceEvidenceIds") or ()) == {"E20", "E26"}
+    ):
+        objective_id = "GUIDANCE_CH03_AUDIT_COMPARISON"
+        objective_title = "파일 삭제 기록 교차 검토"
+        selected_status = "ACTIVE"
+
     next_chapter = (
         "CH02" if (
             expanded_live and state.current_chapter == "CH01"
@@ -1434,7 +1443,9 @@ def render_investigation_guide(context):
             + ". 증거 비교 화면에서 하나씩 검토하세요."
         )
 
-    if guide.get("followupInterview"):
+    # Preserve the read-only follow-up status, but do not mix optional
+    # earlier interview advice into an already available final action.
+    if guide.get("followupInterview") and not final_preparation:
         parts.append(
             "사진 자료 조사는 완료되어도 주청의 승인된 후속 진술 확인이 "
             "남아 있을 수 있습니다. 이미 확인한 면담을 반복하지 말고 "

@@ -105,6 +105,32 @@ LATER_MATERIAL_QUESTION_GUIDANCE = {
 }
 
 
+# Server-owned, non-factual speech. Only used by the existing guarded fallback.
+# Historical strings above are retained for restoring older sessions.
+NPC_MATERIAL_SPEECH = {('CH01', 'C01'): (('대표님 그날 마지막 일정이 뭐였나요?', '그날 마지막 일정이 무엇이었나요?', '마지막 일정이 뭐였나요?'),
+                   '그날 일정이라면 제 기억보다 기록이 정확할 겁니다. 남아 있는 일정표가 있다면 그쪽을 확인해 보시죠.'),
+ ('CH01', 'C05'): (('대표님 손에 쥐고 있던 게 있었나요?', '신기범 씨의 손에 쥐어져 있던 물건이 있었나요?', '손에 쥐고 있던 물건이 있었나요?'),
+                   '손에 쥐고 있던 물건 말씀이시죠? 괜한 추측은 하고 싶지 않아요. 당시 현장 기록이 있다면 같이 확인해 보죠.'),
+ ('CH01', 'C03'): (('탕비실 커피머신 기록 있나요?',
+                    '탕비실 커피머신 기록을 확인할 수 있나요?',
+                    '커피머신 사용 내역 볼 수 있나요?',
+                    '커피머신 기록 있어요?'),
+                   '커피머신 말씀이시군요. 누가 사용했는지는 섣불리 말씀드릴 수 없습니다. 사용 기록이 있다면 그쪽을 확인해 보시죠.'),
+ ('CH01', 'C09'): (('CCTV가 꺼진 시간에 본 사람 있나요?',
+                    '사건 당일 밤 CCTV가 중단된 시간에 목격한 사람이 있나요?',
+                    'CCTV가 꺼졌을 때 누군가 보셨나요?'),
+                   '그 시간대 말씀이시군요. 제 기억만으로는 확신할 수 없어요. 당시 목격 기록이 있다면 함께 대조해 보시죠.'),
+ ('CH02', 'C05'): (('2016년 백서윤 학생과 상담한 적이 있나요?', '2016년 백서윤 학생 상담 기록이 있나요?', '백서윤 학생과 상담하셨나요?'),
+                   '2016년 상담에 관한 질문이군요. 그 이야기는 조심스럽네요. 당시 상담 기록이 있다면 먼저 확인해 주세요.'),
+ ('CH03', 'C04'): (('사건 당일 보안 시스템이 중단된 이유는 무엇인가요?',
+                    '사건 당일 CCTV 중단 경위를 설명해 주세요.',
+                    'CCTV가 중단된 이유는 무엇인가요?',
+                    '보안 시스템이 왜 중단됐나요?'),
+                   '보안 시스템 중단 원인 말씀이시군요. 정확한 경위는 기록을 봐야 알 수 있습니다. 당시 보안 기록이 있다면 대조해 보시죠.'),
+ ('CH03', 'C06'): (('당시 행적을 확인할 수 있는 알리바이 자료가 있나요?', '사건 당일 알리바이 자료를 확인할 수 있나요?', '알리바이 자료가 있나요?'),
+                   '제 행적을 확인하시려는 거군요. 당시 알리바이 자료가 있다면 그걸 먼저 살펴보시죠.')}
+
+
 def material_question_guidance(state, character_id, question, reason):
     """Safe conditional guidance, never a grounded factual disclosure."""
     from crimescene.chat.npc_input_security import history_question_allowed, protected_request
@@ -136,6 +162,11 @@ def material_question_guidance(state, character_id, question, reason):
         if state.current_chapter == "CH01"
         else LATER_MATERIAL_QUESTION_GUIDANCE.get((state.current_chapter, character_id), ())
     )
+    scripted = NPC_MATERIAL_SPEECH.get((state.current_chapter, character_id))
+    if scripted is not None:
+        questions, speech = scripted
+        if normalized in {re.sub(r"[\s?!.,。？！]+", "", alias).lower() for alias in questions}:
+            return speech
     for aliases, guidance in entries:
         if normalized in aliases:
             return guidance
@@ -224,6 +255,8 @@ def contextual_refusals(character_id: str) -> frozenset[str]:
         *(guidance for _, guidance in MATERIAL_QUESTION_GUIDANCE.get(character_id, ())),
         *(guidance for (_, npc), entries in LATER_MATERIAL_QUESTION_GUIDANCE.items()
           if npc == character_id for _, guidance in entries),
+        *(speech for (_, npc), (_, speech) in NPC_MATERIAL_SPEECH.items()
+          if npc == character_id),
         *(
             (COMBINATION_REFUSAL,)
             if character_id == "C08"

@@ -33,6 +33,31 @@ _C06_E28_RECORD_DIGESTS = (
 
 
 def _c06_e28_record_projection(quotes):
+    # Mixed variant observed in public QA: two E28 record excerpts and a
+    # reviewed later-location excerpt. Require exact source IDs and digests.
+    if (
+        len(quotes) == 3
+        and all(item.source_id in {"E28", "DOC-1120-E28"} for item in quotes[:2])
+        and quotes[2].source_id in {"E28", "DOC-1120-E28", "K-C06-06"}
+        and tuple(hashlib.sha256(item.quote.encode("utf-8")).hexdigest()
+                  for item in quotes) == (
+            *_C06_E28_RECORD_DIGESTS[:2],
+            "a7edf7cc2d3dad3ffec8d2051c8293c6b6848b25552b7ae8d86709edc6229fdd",
+        )
+    ):
+        subject = re.fullmatch(r"(.+)가 계속 곁에 있었던 것은 아니라는 진술\.", quotes[0].quote)
+        later = re.fullmatch(r"(.+) 이후 (.+)에 있었다\.", quotes[2].quote)
+        if subject and later:
+            clock, place = later.groups()
+            # A record of testimony is not an independently established fact.
+            # The later location does not establish the other person's route.
+            return (
+                f"기록에는 {subject[1]} 씨가 계속 곁에 있었던 건 아니라는 진술이 있어요. "
+                "기존 알리바이 진술과는 일치하지 않네요. "
+                f"{clock} 이후에는 {place}에 있었다는 진술도 있지만, "
+                f"이 기록만으로 {subject[1]} 씨가 언제 어디로 이동했는지는 확정할 수 없어요."
+            )
+
     if len(quotes) != 3 or any(
         item.source_id not in {"E28", "DOC-1120-E28"} for item in quotes
     ):

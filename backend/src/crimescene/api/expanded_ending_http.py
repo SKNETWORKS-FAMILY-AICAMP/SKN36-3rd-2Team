@@ -10,6 +10,7 @@ from crimescene.api.django_content_client import ContentServiceError
 from crimescene.scenario.expanded_ending import (
     FINAL_FLAG,
     ExpandedCaseTruth,
+    acquired_ids,
     verify_reconstruction,
 )
 from crimescene.scenario.game_progress import (
@@ -158,6 +159,27 @@ def create_expanded_ending_router(
                 size_text = "~".join(map(str, sizes))
                 guidance.append(f"{label} {size_text}개")
 
+            review_labels = []
+            acquired = acquired_ids(state)
+            valid_feedback_input = (
+                set(body.selections).issubset(rules)
+                and all(
+                    len(ids) in (2, 3)
+                    and len(ids) == len(set(ids))
+                    and set(ids).issubset(acquired)
+                    for ids in body.selections.values()
+                )
+            )
+            if valid_feedback_input:
+                for axis, label in labels.items():
+                    rule = rules[axis]
+                    selected = frozenset(body.selections.get(axis, ()))
+                    if (
+                        selected not in {frozenset(option) for option in rule.evidence_options}
+                        or not set(rule.required_flags).issubset(state.flags)
+                    ):
+                        review_labels.append(label)
+
             review_meaning = (
                 "각 항목에 직접 관련된 핵심 증거만 선택해 주세요. "
                 "정답 조합에 불필요한 증거를 추가하면 "
@@ -165,6 +187,12 @@ def create_expanded_ending_router(
                 "항목별 제출 개수: "
                 + " / ".join(guidance)
             )
+            if review_labels:
+                review_meaning = (
+                    "다시 확인할 항목: " + ", ".join(review_labels) + ". "
+                    "선택한 증거 또는 선행 추론을 다시 확인해 주세요. "
+                    + review_meaning
+                )
 
         return ReconstructionResponse(
             accepted=accepted,

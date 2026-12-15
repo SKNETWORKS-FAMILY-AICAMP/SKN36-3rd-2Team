@@ -1436,3 +1436,46 @@ def test_issue305_legacy_unbound_consent_denied(runtime):
 
     assert response.status_code == 403, response.text
     assert repository.load_state(sid) == before
+
+
+# QA hotfix: feedback must not change the approved reconstruction verdict.
+# The existing fixture uses synthetic truth and evidence combinations.
+def test_four_axis_review_feedback_1215(runtime):
+    from crimescene.scenario.expanded_ending import ProofSource
+
+    app, _, repository, sid, _ = runtime
+    truth = app.state.case_truth
+    proof_sources = {
+        eid: ProofSource(holder=f"test-{eid}", acquisition_route="test", source_type="test")
+        for ids in SELECTIONS.values() for eid in ids
+    }
+    app.state.case_truth = ExpandedCaseTruth.model_validate({
+        **truth.model_dump(),
+        "proof_policy": "four_axes_v2",
+        "proof_sources": {eid: source.model_dump() for eid, source in proof_sources.items()},
+    })
+    prepare(runtime)
+    before = repository.load_state(sid)
+    wrong = {**SELECTIONS, "motive": SELECTIONS["access"], "timeline": SELECTIONS["coverup"]}
+    response = reconstruct(runtime, wrong)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["accepted"] is False and result["created"] is False
+    assert result["meaning"].startswith("다시 확인할 항목: 동기, 시간.")
+    assert not any(eid in result["meaning"] for ids in SELECTIONS.values() for eid in ids)
+    assert repository.load_state(sid) == before
+
+    # An early rejection must not expose axis hints when another selection
+    # contains unowned evidence or an otherwise invalid combination.
+    unowned = {**wrong, "coverup": ["E30", "E20"]}
+    denied = reconstruct(runtime, unowned)
+    if denied.status_code == 200:
+        assert "다시 확인할 항목:" not in denied.json()["meaning"]
+    else:
+        assert denied.status_code == 403
+    assert repository.load_state(sid) == before
+
+    correct = reconstruct(runtime)
+    assert correct.status_code == 200
+    assert correct.json()["accepted"] is True
+    assert FINAL_FLAG in repository.load_state(sid).flags

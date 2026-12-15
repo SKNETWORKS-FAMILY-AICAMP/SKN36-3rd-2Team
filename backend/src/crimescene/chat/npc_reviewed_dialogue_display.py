@@ -14,7 +14,65 @@ _REVIEWED = {
 }
 
 
+
+# Exact QA-observed public-record excerpts; never authorize an extra source.
+_C04_RECORD_DIGESTS = (
+    "fd162282d0997d631e6863d9bf4a5ecaa085cbf3cb1f13d0ed5fcf81afa985f4",
+    "d216e9d4699f0aff185c0282a4f30571d3d34390714f951001e36ee7b13216b1",
+    "e6d1ae0995a5be99e9768e500bc3324562da990926ae9f97be2c9c2f6eb5eaff",
+)
+
+
+def is_e01_meeting_confirmation(question):
+    from crimescene.chat.npc_input_security import history_question_allowed
+
+    if not isinstance(question, str) or not history_question_allowed(question):
+        return False
+    return bool(re.fullmatch(
+        r"(?:이\s*)?일정표에\s*(?:기록된|적힌)\s*면담(?:은|이)\s*"
+        r"(?:실제로\s*)?(?:진행됐나요|진행되었나요|있었나요|진행됐습니까)[?!.~]*",
+        " ".join(question.split()),
+    ))
+
+
+def _c04_record_projection(quotes):
+    if len(quotes) != 3:
+        return None
+    # Only the already verified public record sources may be rephrased.
+    if any(q.source_id not in allowed for q, allowed in zip(quotes, (
+        {"E04", "DOC-1120-E04"}, {"E04", "DOC-1120-E04"},
+        {"E05", "DOC-1120-E05"},
+    ))):
+        return None
+    if tuple(hashlib.sha256(q.quote.encode("utf-8")).hexdigest()
+             for q in quotes) != _C04_RECORD_DIGESTS:
+        return None
+    missing = re.fullmatch(r"기록상 (.+) 영상은 존재하지 않는다\.", quotes[0].quote)
+    camera = re.fullmatch(
+        r"(\d{2}:\d{2}): CCTV (\d+)대 전체 OFF\. 조작 계정 `([^`]+)`\.",
+        quotes[1].quote,
+    )
+    card = re.fullmatch(
+        r"(\d{2}:\d{2}) \*\*공용 카드 #(\d+) 입장\*\*, "
+        r"대여자 이름과 서명 \*\*가림\*\*, 출구 기록 없음\.",
+        quotes[2].quote,
+    )
+    if not (missing and camera and card):
+        return None
+    clock, count, account = camera.groups()
+    entry, number = card.groups()
+    return (
+        f"기록상 {missing[1]} 영상은 없습니다. "
+        f"{clock}에 CCTV {count}대가 모두 꺼졌고, 조작 계정은 {account}로 기록돼 있습니다. "
+        f"출입 기록에는 {entry}에 공용 카드 #{number}로 입장한 내역이 있는데, "
+        "대여자 이름과 서명은 가려져 있고 출구 기록은 없습니다."
+    )
+
+
 def reviewed_dialogue_display(message, source_ids, character_id):
+    if character_id == "C04":
+        quotes = parse_canonical_quotes(message, source_ids)
+        return _c04_record_projection(quotes) if quotes else None
     expected = _REVIEWED.get(character_id)
     if expected is None:
         return None

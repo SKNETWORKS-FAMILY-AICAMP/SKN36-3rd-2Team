@@ -806,11 +806,29 @@ def run_npc_chat(
                 permitted,
             )
 
+            from crimescene.chat.npc_reviewed_dialogue_display import (
+                is_e01_meeting_confirmation,
+            )
+
+            exact_schedule_ack = (
+                fixed_character == "C01"
+                and state.current_chapter == "CH01"
+                and evidence_dialogue.evidence_ids == ("E01",)
+                and is_e01_meeting_confirmation(query)
+            )
+
             selected_fixed = tuple(
                 response
                 for response in permitted
                 if response.intent == fixed_intent
-                and response.source_id in FIXED_EVIDENCE_SOURCE_IDS
+                and (
+                    response.source_id in FIXED_EVIDENCE_SOURCE_IDS
+                    or (
+                        exact_schedule_ack
+                        and response.source_id == "PUBLIC-TRG-1120-014-E01"
+                        and response.mandatory is True
+                    )
+                )
             )
 
             if selected_fixed:
@@ -860,6 +878,10 @@ def run_npc_chat(
 
                 if (
                     fixed_verified is None
+                    or (
+                        exact_schedule_ack
+                        and fixed_verified.display_text != selected_fixed[0].text
+                    )
                     or not validate_fixed_evidence_claims(
                         fixed_verified.display_text,
                         requirements,
@@ -1827,8 +1849,16 @@ def run_npc_chat(
                 and evidence_dialogue.comparison_only
             )
 
+            pair_natural_retry = (
+                natural_evidence_turn
+                and character_id == "C04"
+                and frozenset(evidence_dialogue.evidence_ids)
+                == frozenset({"E04", "E05"})
+            )
+
             targeted_retry = bool(
-                claim_requirements
+                pair_natural_retry
+                or claim_requirements
                 or requested_date
                 or relationship_question
                 or occupation_question
@@ -1846,6 +1876,14 @@ def run_npc_chat(
                     "바꿀 수 있습니다. "
                     "관련 없는 관계나 행적을 추가하지 마세요. "
                     "내부 진술 유형과 출처 ID는 대사에 넣지 마세요."
+                )
+            elif pair_natural_retry:
+                retry_guidance = (
+                    "CCTV 기록과 출입 기록의 확인된 사실을 각각 설명하세요. "
+                    "시각과 조작 계정, 출입카드, 출구 기록을 구분하세요. "
+                    "계정명만으로 실제 조작자를 단정하지 마세요. "
+                    "두 기록의 인과관계나 동일 행위자를 추정하지 마세요. "
+                    "각 대사는 실제로 뒷받침하는 출처와 연결하세요."
                 )
             elif occupation_question:
                 retry_guidance = (
@@ -1965,7 +2003,9 @@ def run_npc_chat(
                 raise RuntimeError("NPC state changed")
 
             if verified is None:
-                response_path = "REFUSAL"
+                response_path = (
+                    "LEGACY_FALLBACK" if natural_evidence_turn else "REFUSAL"
+                )
 
             logging.getLogger(__name__).warning(
                 "NPC_GENERATIVE_PATH path=%s initial_candidate=%s "

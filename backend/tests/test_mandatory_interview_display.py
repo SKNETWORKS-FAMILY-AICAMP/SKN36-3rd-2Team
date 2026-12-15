@@ -73,3 +73,40 @@ def test_reviewed_quote_digest_is_scoped():
 def test_title_inside_body_not_removed():
     source = "K-C05-05"
     assert interview_display_fallback(canonical(source, "문서 「상담 기록」을 확인했습니다."), (source,), "C05") is None
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_e28_exact_companion_speech_and_old_history(monkeypatch, reverse):
+    import hashlib
+    from crimescene.chat import npc_interview_display as module
+
+    primary = "18:00\ucbe4\uae4c\uc9c0 \ub85c\ube44\uc5d0\uc11c \ub3d9\ub8cc\uc640 \ud568\uaed8 \uc788\uc5c8\uace0, \uadf8 \ub4a4 \ub3d9\ub8cc\uac00 \uacc1\uc744 \ub5a0\ub0ac\ub2e4."
+    secondary = "21:12 \uc774\ud6c4 \ub85c\ube44\uc5d0 \uc788\uc5c8\ub2e4."
+    monkeypatch.setitem(module._REVIEWED_QUOTE_HASHES, ("C06", "K-C06-02"),
+                        hashlib.sha256(primary.encode("utf-8")).hexdigest())
+    pairs = [("K-C06-02", primary), ("K-C06-06", secondary)]
+    if reverse:
+        pairs.reverse()
+    sources = tuple(key for key, _ in pairs)
+    message = LEGACY_HEADER + "\n" + "\n".join(
+        f"\u201c{quote}\u201d (\uadfc\uac70: {key})" for key, quote in pairs
+    )
+    previous = module.interview_display_fallback(
+        message, sources, "C06", legacy_companions=True,
+    )
+    display = module.interview_display_fallback(message, sources, "C06")
+    assert "\ud568\uaed8 \ud655\uc778\ud55c \ub0b4\uc6a9:" in previous
+    assert "\ud568\uaed8 \ud655\uc778\ud55c \ub0b4\uc6a9:" not in display
+    assert "18:00" in display
+    assert display.endswith("21:12 \uc774\ud6c4\uc5d0\ub294 \ub85c\ube44\uc5d0 \uc788\uc5c8\uc5b4\uc694.")
+    assert is_valid_stored_display(message, sources, "C06", previous)
+    assert is_valid_stored_display(message, sources, "C06", display)
+    assert render_stored_npc_message(message, sources, character_id="C06", stored_display=previous) == display
+    assert render_stored_npc_message(message, sources, character_id="C06", stored_display=display) == display
+    assert not is_valid_stored_display(message, sources, "C06", display + " \ucd94\uac00 \uc0ac\uc2e4")
+    assert module.interview_display_fallback(message, sources, "C05") is None
+    changed = message.replace("21:12", "21:13")
+    unchanged_companion = module.interview_display_fallback(changed, sources, "C06")
+    assert "\ud568\uaed8 \ud655\uc778\ud55c \ub0b4\uc6a9:" in unchanged_companion
+    assert "21:13 \uc774\ud6c4 \ub85c\ube44\uc5d0 \uc788\uc5c8\ub2e4." in unchanged_companion
+    assert module.interview_display_fallback(message.replace(primary, primary + " changed"), sources, "C06") is None

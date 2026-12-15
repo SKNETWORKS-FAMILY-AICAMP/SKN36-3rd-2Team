@@ -68,7 +68,7 @@ def _reviewed_interview_line(character_id, item):
     return None
 
 
-def interview_display_fallback(message, source_ids, character_id):
+def interview_display_fallback(message, source_ids, character_id, *, legacy_companions=False):
     """Use reviewed, exact-source speech when available; preserve all other facts."""
     quotes = parse_canonical_quotes(message, source_ids)
     if not quotes:
@@ -76,6 +76,25 @@ def interview_display_fallback(message, source_ids, character_id):
     spoken = [_reviewed_interview_line(character_id, item) for item in quotes]
     if not any(line is not None for line in spoken):
         return legacy_interview_display_fallback(message, source_ids, character_id)
+
+    # Narrow E28 presentation fix: both the primary statement and the
+    # companion must match their reviewed source and exact quote digest.
+    # Retain the old rendering for validation of existing saved messages.
+    if (
+        not legacy_companions
+        and character_id == "C06"
+        and len(quotes) == 2
+        and {item.source_id for item in quotes} == {"K-C06-02", "K-C06-06"}
+    ):
+        primary = next(line for line in spoken if line is not None)
+        companion = next(item for item in quotes if item.source_id == "K-C06-06")
+        if hashlib.sha256(companion.quote.encode("utf-8")).hexdigest() == (
+            "a7edf7cc2d3dad3ffec8d2051c8293c6b6848b25552b7ae8d86709edc6229fdd"
+        ):
+            later = re.fullmatch(r"(.+) \uc774\ud6c4 (.+)\uc5d0 \uc788\uc5c8\ub2e4\.", companion.quote)
+            if later:
+                clock, place = later.groups()
+                return f"{primary} {clock} \uc774\ud6c4\uc5d0\ub294 {place}\uc5d0 \uc788\uc5c8\uc5b4\uc694."
 
     # The original reply and source list remain unchanged. Unreviewed companion
     # excerpts are preserved verbatim, never converted to first-person claims.

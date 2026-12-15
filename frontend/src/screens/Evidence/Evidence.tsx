@@ -13,6 +13,7 @@ import { MAX_DRAFT, useChatStore } from '../../store/chatStore'
 import styles from './Evidence.module.css'
 import { EvidenceBody, EvidenceChips, EvidenceCompare, EvidencePhotoFigure, routeLabel, useFoundChapter } from './EvidenceParts'
 import FundGapEntry from './FundGapPuzzle'
+import { fundGapErrorText, getFundGapPuzzle, type FundGapPuzzle } from '../../api/puzzleApi'
 import InferenceEntry from './InferenceEntry'
 import InferenceHistory from './InferenceHistory'
 import type { EmbedProps } from '../embed'
@@ -102,7 +103,17 @@ const ROUTE_FILTERS: { key: RouteFilter; label: string }[] = [
 const LOCKED_EVIDENCE_LABEL = '잠김 · 목표 또는 면담의 후속 행동 필요'
 
 // onClose: 통합 화면 팝업을 닫는 함수(「이 증거로 질문」 뒤에 부른다)
-export default function Evidence({ embedded = false, readOnly = false, onNpcSelect, onEvidenceSelect, onTimelineSelect, initialEvidenceId, onClose, archiveOnly = false }: EmbedProps & { onClose?: () => void; archiveOnly?: boolean } = {}) {
+export interface FundGapGoalRequest {
+  sessionId: string
+  revision: number
+}
+
+export default function Evidence({ embedded = false, readOnly = false, onNpcSelect, onEvidenceSelect, onTimelineSelect, initialEvidenceId, onClose, archiveOnly = false, fundGapRequest, onFundGapHandled }: EmbedProps & {
+  onClose?: () => void
+  archiveOnly?: boolean
+  fundGapRequest?: FundGapGoalRequest | null
+  onFundGapHandled?: (request: FundGapGoalRequest) => void
+} = {}) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const session = useGameStore((s) => s.session)
@@ -122,6 +133,62 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
   // 증거 비교: 최대 3개. NPC 제시와 퍼즐은 기존 2개 제한을 유지한다.
   const [compareMode, setCompareMode] = useState(false)
   const [picks, setPicks] = useState<string[]>([])
+  const [fundGapSeed, setFundGapSeed] = useState<{ sessionId: string; puzzle: FundGapPuzzle } | null>(null)
+  const [fundGapNotice, setFundGapNotice] = useState('')
+
+  // Never carry an automatic launch across a session or chapter transition.
+  useEffect(() => {
+    setFundGapSeed(null)
+    setFundGapNotice('')
+  }, [session?.sessionId, session?.currentChapter, session?.phase])
+
+  useEffect(() => {
+    if (!fundGapRequest) return
+    const launch = fundGapRequest
+    let active = true
+    setFundGapSeed(null)
+    setFundGapNotice('분석 자료를 확인하고 있습니다.')
+
+    const openApprovedPuzzle = async () => {
+      try {
+        const current = useGameStore.getState().session
+        if (readOnly || archiveOnly || !current || current.sessionId !== launch.sessionId ||
+            current.revision !== launch.revision || current.currentChapter !== 'CH02' ||
+            current.phase !== 'INVESTIGATION') {
+          throw new Error('수사 상태가 변경되었습니다. 목표를 다시 확인해 주세요.')
+        }
+        const puzzle = await getFundGapPuzzle(launch.sessionId)
+        if (!active) return
+        const latest = useGameStore.getState().session
+        if (!latest || latest.sessionId !== launch.sessionId || latest.revision !== puzzle.revision ||
+            latest.currentChapter !== 'CH02' || latest.phase !== 'INVESTIGATION') {
+          throw new Error('수사 상태가 변경되었습니다. 목표를 다시 확인해 주세요.')
+        }
+        // Select only the two acquired evidence IDs returned by the authorized API.
+        const ids = puzzle.requiredEvidenceIds
+        if (!Array.isArray(ids) || ids.length !== 2 || new Set(ids).size !== 2 ||
+            !ids.every(id => typeof id === 'string' && latest.foundEvidence.includes(id))) {
+          throw new Error('분석에 필요한 자료를 확인하지 못했습니다. 수사 목표를 다시 확인해 주세요.')
+        }
+        setCompareMode(true)
+        setPicks([...ids])
+        setFundGapSeed({ sessionId: launch.sessionId, puzzle })
+        setFundGapNotice('')
+      } catch (error) {
+        if (active) setFundGapNotice(fundGapErrorText(error))
+      } finally {
+        if (active) onFundGapHandled?.(launch)
+      }
+    }
+    void openApprovedPuzzle()
+    return () => { active = false }
+  }, [fundGapRequest, readOnly, archiveOnly, onFundGapHandled])
+
+  const clearFundGapLaunch = () => {
+    setFundGapSeed(null)
+    setFundGapNotice('')
+    if (fundGapRequest) onFundGapHandled?.(fundGapRequest)
+  }
   // 좁은 패널에서는 상세·비교 영역이 목록 아래에 있어서, 고르면 그쪽으로 스크롤한다(이미 보이면 그대로)
   const viewerRef = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -169,12 +236,14 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
   const canCompare = found.length >= 2
 
   const toggleCompare = () => {
+    clearFundGapLaunch()
     setCompareMode((on) => !on)
     // 비교를 시작할 때 이미 보고 있던 증거를 첫 번째로 넣어 준다
     setPicks(!compareMode && selected ? [selected] : [])
   }
 
   const pickItem = (id: string) => {
+    clearFundGapLaunch()
     markSeen(id)
     if (!compareMode) { setSelected(id); setDocIdx(0); return }
     setPicks((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length < 3 ? [...cur, id] : cur))
@@ -290,6 +359,7 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
         </section>
 
         {(!archiveOnly || selected) && <aside ref={viewerRef} className={styles.viewer} aria-label={compareMode ? '증거 비교' : '증거 상세'}>
+          {fundGapNotice && <p className={styles.empty} role="status">{fundGapNotice}</p>}
           {compareMode ? (
             picks.length === 0 ? (
               <p className={styles.empty}>왼쪽에서 비교할 증거를 3개까지 고르세요.</p>
@@ -298,7 +368,11 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
                 {/* 동작 버튼을 비교 내용 위에 둔다(스크롤 없이 바로 보이게) */}
                 <div className={styles.compareActions}>
                   {/* 퍼즐을 열지는 서버가 정한다(CH02 수사 중일 때만 조회) */}
-                  {!readOnly && <FundGapEntry picks={picks} enabled={picks.length === 2 && session?.currentChapter === 'CH02' && session.phase === 'INVESTIGATION'} />}
+                  {!readOnly && <FundGapEntry picks={picks} enabled={picks.length === 2 && session?.currentChapter === 'CH02' && session.phase === 'INVESTIGATION'}
+                    launchPuzzle={fundGapSeed && fundGapSeed.sessionId === session?.sessionId &&
+                      fundGapSeed.puzzle.requiredEvidenceIds?.length === picks.length &&
+                      fundGapSeed.puzzle.requiredEvidenceIds.every(id => picks.includes(id))
+                      ? fundGapSeed.puzzle : undefined} />}
                   {/* 수사 중에 증거 2~3개를 고르면 보인다. 맞는 조합인지는 서버가 정한다 */}
                   {!readOnly && <InferenceEntry picks={picks} />}
                   {!readOnly && picks.length === 2 && (

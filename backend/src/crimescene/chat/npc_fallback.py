@@ -244,12 +244,24 @@ def evidence_refusal(
     )
 
 
+# Uncertainty is not a new case fact, alibi, or denial of a meeting.
+LAST_SEEN_UNCERTAINTY = {
+    "C03": "신기범 씨를 마지막으로 본 시점은 정확히 기억나지 않습니다.",
+    "C04": "신기범 씨를 마지막으로 본 시각은 정확히 모르겠습니다.",
+    "C07": "기범 씨를 마지막으로 언제 봤는지는 확실히 기억나지 않네요.",
+    "C09": "신기범 씨를 마지막으로 언제 봤는지는 모르겠습니다.",
+}
+SCHEDULE_UNCERTAINTY = "그 일정을 누가 알고 있었는지까지는 정확히 말씀드리기 어렵습니다."
+
+
 def contextual_refusals(character_id: str) -> frozenset[str]:
     refusal = natural_refusal(character_id)
     return frozenset({
         refusal,
         *(f"{ack} {refusal}" for ack in CONTEXT_ACKNOWLEDGEMENTS),
         *REFUSAL_VARIANTS.get(character_id, ()),
+        *((LAST_SEEN_UNCERTAINTY[character_id],) if character_id in LAST_SEEN_UNCERTAINTY else ()),
+        *((SCHEDULE_UNCERTAINTY,) if character_id == "C01" else ()),
         *((CONTACT_ACKNOWLEDGEMENT,) if character_id == "C08" else ()),
         *((MATERIAL_FALLBACKS[character_id][1],) if character_id in MATERIAL_FALLBACKS else ()),
         *(guidance for _, guidance in MATERIAL_QUESTION_GUIDANCE.get(character_id, ())),

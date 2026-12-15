@@ -419,8 +419,13 @@ def approved_question_intent(question):
         return "FIELD_RECORD"
 
     from crimescene.chat.npc_question_normalization import (
-        initial_claim_intent,
+        initial_claim_intent, is_last_seen_question, is_schedule_knowledge_question,
     )
+
+    if is_last_seen_question(question):
+        return "LAST_SEEN"
+    if is_schedule_knowledge_question(question):
+        return "E01_ACK"
 
     return {
         ALIBI_ACTIVITY_QUESTION: "ALIBI",

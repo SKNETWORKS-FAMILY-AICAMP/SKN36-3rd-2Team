@@ -307,7 +307,7 @@ def run_npc_chat(
 
     # Approved public fact: independent of RAG ranking and
     # previous evidence conversation restoration.
-    if not evidence_turn and semantic_state_allowed(state):
+    if semantic_state_allowed(state):
         from crimescene.chat.npc_approved_responses import (
             FIELD_RECORD_PUBLIC_ID,
             is_field_record_question,
@@ -315,16 +315,66 @@ def run_npc_chat(
             bind_approved_responses,
             approved_response_fallback,
         )
-        from crimescene.chat.npc_question_normalization import is_night_location_alias
+        from crimescene.chat.npc_fallback import LAST_SEEN_UNCERTAINTY, SCHEDULE_UNCERTAINTY
+        from crimescene.chat.npc_question_normalization import (
+            ALIBI_QUESTION,
+            RELATION_QUESTION,
+            is_last_seen_question,
+            is_night_location_alias,
+            is_schedule_knowledge_question,
+            is_victim_relationship_question,
+        )
 
         public_npc = session_store.get_active_npc(state)
-        field_record = public_npc == "C05" and is_field_record_question(query)
-        initial_alibi = (
-            public_npc == "C02"
-            and state.current_chapter == "CH01"
-            and is_night_location_alias(query)
+        field_record = not evidence_turn and public_npc == "C05" and is_field_record_question(query)
+        last_seen = not evidence_turn and is_last_seen_question(query)
+        initial_sighting_alibi = (
+            last_seen
+            and state.npc_stages.get(public_npc, 1) == 1
+            and not {"E28", "E29"}.intersection(state.presented.get(public_npc, ()))
         )
-        if field_record or initial_alibi:
+        initial_alibi = (
+            not evidence_turn
+            and public_npc == "C02"
+            and state.current_chapter == "CH01"
+            and (is_night_location_alias(query) or initial_sighting_alibi)
+        )
+        relationship = (
+            not evidence_turn and public_npc == "C09"
+            and is_victim_relationship_question(query)
+        )
+        sighting_guard = (
+            last_seen and public_npc in LAST_SEEN_UNCERTAINTY
+            and public_npc in state.unlocked_characters
+            and state.current_chapter in state.unlocked_chapters
+        )
+        # Only a real, collected and previously presented E01 may authorize
+        # this narrow question. Read-only comparisons never create grants.
+        schedule_item = state.evidence.get("E01")
+        schedule_ack = (
+            public_npc == "C01" and state.current_chapter == "CH01"
+            and public_npc in state.unlocked_characters
+            and state.current_chapter in state.unlocked_chapters
+            and is_schedule_knowledge_question(query)
+            and schedule_item is not None
+            and schedule_item.stage in {"found", "resolved"}
+            and "E01" in state.presented.get("C01", ())
+            and (
+                not evidence_turn
+                or (evidence_dialogue is not None and evidence_dialogue.evidence_ids == ("E01",))
+            )
+        )
+        if field_record or initial_alibi or relationship or sighting_guard or schedule_ack:
+            fixed_question = (
+                ALIBI_QUESTION if initial_alibi
+                else RELATION_QUESTION if relationship
+                else query
+            )
+            fixed_intent = (
+                "FIELD_RECORD" if field_record else "ALIBI" if initial_alibi
+                else "RELATIONSHIP" if relationship else "E01_ACK" if schedule_ack
+                else "LAST_SEEN"
+            )
             permitted = authorized_responses(
                 getattr(resources, "approved_responses", ()),
                 state,
@@ -337,7 +387,15 @@ def run_npc_chat(
                 for response in permitted
                 if (
                     response.source_id == FIELD_RECORD_PUBLIC_ID
-                    if field_record else response.intent == "ALIBI"
+                    if field_record else (
+                        response.intent == fixed_intent
+                        and (
+                            not schedule_ack or (
+                                response.source_id == "PUBLIC-TRG-1120-014-E01"
+                                and response.mandatory is True
+                            )
+                        )
+                    )
                 )
             )
 
@@ -352,12 +410,12 @@ def run_npc_chat(
                         False, FALLBACK_REPLY, (), ()
                     ),
                     selected,
-                    question=query,
+                    question=fixed_question,
                     system_prompt="Approved NPC speech",
                 )
 
                 verified = approved_response_fallback(
-                    fixed_plan, selected, query
+                    fixed_plan, selected, fixed_question
                 )
 
                 if (
@@ -405,6 +463,30 @@ def run_npc_chat(
                     reply=reply,
                     exchange=exchange,
                     display_text=verified.display_text,
+                )
+
+            if sighting_guard or schedule_ack:
+                # No uniquely authorized claim: never promote a title or
+                # the speaker's own location into a factual witness claim.
+                if (
+                    state.revision != initial_revision
+                    or session_store.get_active_npc(state) != public_npc
+                ):
+                    raise RuntimeError("NPC state changed")
+                reply = NPCGroundedReply(
+                    text=FALLBACK_REPLY, source_ids=(), grounded=False,
+                )
+                display_text = (
+                    SCHEDULE_UNCERTAINTY if schedule_ack
+                    else LAST_SEEN_UNCERTAINTY[public_npc]
+                )
+                exchange = session_store.append_verified_exchange(
+                    state, public_npc, user_message=query,
+                    reply=reply, display_text=display_text,
+                )
+                return NPCChatTurn(
+                    character_id=public_npc, reply=reply,
+                    exchange=exchange, display_text=display_text,
                 )
 
     # Only enable the combination reaction on a release that

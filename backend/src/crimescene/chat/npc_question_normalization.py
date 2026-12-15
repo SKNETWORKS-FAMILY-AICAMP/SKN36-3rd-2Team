@@ -119,6 +119,66 @@ _ALIBI = re.compile(
 ALIBI_QUESTION = "그날 어디에 있었나요?"
 
 
+
+# Sighting and personal whereabouts are distinct claims. Full matches only.
+_LAST_SEEN_TARGET = r"(?:신기범(?:\s*(?:씨|님))?|기범(?:\s*(?:씨|님))?|피해자)(?:을|를)?"
+_LAST_SEEN = re.compile(
+    r"(?:(?:사건\s*당일(?:\s*밤)?|그날(?:\s*밤)?|당시)\s*)?"
+    + _LAST_SEEN_TARGET
+    + r"\s*마지막(?:으로)?\s*(?:"
+    r"(?:직접\s*)?(?:본|보신|목격한|목격하신)\s*"
+    r"(?:게|건|것이|것은|시각(?:이|은)?|시간(?:이|은)?|시점(?:이|은)?|때(?:가|는)?)?\s*"
+    r"(?:언제|몇\s*시|어디)(?:예요|에요|인가요|입니까|였나요|였어요|였습니까|였죠|죠|야|인가|였어)?"
+    r"|(?:언제|어디서|어디에서)\s*(?:직접\s*)?"
+    r"(?:봤나요|봤어요|봤어|보셨나요|보셨어요|보셨습니까|목격했나요|목격하셨나요)"
+    r"|목격\s*(?:시각|시간|시점)(?:이|은)?\s*"
+    r"(?:언제|몇\s*시)(?:예요|에요|인가요|입니까|였나요|였어요)?"
+    r")[?!.~]*"
+)
+_RELATIONSHIP_EXTRA = re.compile(
+    r"신기범(?:\s*(?:씨|님))?\s*(?:"
+    r"(?:을|를)\s*어떻게\s*(?:아세요|알아요|알게\s*됐어요|알게\s*되었나요)"
+    r"|(?:과의|와의)\s*관계(?:가|는)?\s*"
+    r"(?:어떻게\s*되나요|어떻게\s*되세요|뭔가요|무엇인가요)"
+    r")[?!.~]*"
+)
+_SCHEDULE_KNOWLEDGE = re.compile(
+    r"(?:(?:신기범(?:\s*씨)?(?:의)?|그날|당일|이)\s*)?"
+    r"일정(?:표)?(?:을|를|은|는)?\s*"
+    r"(?:너|네|당신|본인|이사장님|선생님)(?:만|혼자만)\s*"
+    r"알고\s*있었(?:나|나요|어요|어|습니까|죠)|"
+    r"(?:(?:이|그|신기범(?:\s*씨)?의)\s*)?일정(?:표)?(?:을|를|은|는)?\s*"
+    r"(?:누가|누구까지)\s*알고\s*있었(?:나|나요|어요|어|습니까|죠)"
+)
+
+
+def is_last_seen_question(question: str) -> bool:
+    return (
+        history_question_allowed(question)
+        and bool(_LAST_SEEN.fullmatch(_bounded_profile_question(question)))
+    )
+
+
+def is_victim_relationship_question(question: str) -> bool:
+    return (
+        history_question_allowed(question)
+        and bool(_bounded_profile_question(question))
+        and (
+            normalize_npc_question(question) == RELATION_QUESTION
+            or bool(_RELATIONSHIP_EXTRA.fullmatch(_bounded_profile_question(question)))
+        )
+    )
+
+
+def is_schedule_knowledge_question(question: str) -> bool:
+    return (
+        history_question_allowed(question)
+        and bool(_SCHEDULE_KNOWLEDGE.fullmatch(
+            _bounded_profile_question(question).rstrip("?!.~")
+        ))
+    )
+
+
 def is_night_location_alias(question: str) -> bool:
     """Narrow alias observed in the production playtest."""
     return (

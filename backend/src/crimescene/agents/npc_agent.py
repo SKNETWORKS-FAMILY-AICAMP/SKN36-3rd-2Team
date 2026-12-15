@@ -230,7 +230,46 @@ class NPCAgent:
             }
 
             try:
-                if authorized_pair:
+                from crimescene.chat.npc_approved_responses import (
+                    has_reviewed_security_interview,
+                    is_security_interview_pair,
+                )
+
+                # E22 is a real presentation; the unrelated companion is
+                # only selected for comparison. Never record it as presented.
+                # Both IDs have already passed collection/protection checks.
+                mixed_security_interview = (
+                    not authorized_pair
+                    and request.allow_unrelated_evidence
+                    and is_security_interview_pair(active_npc, pair_ids)
+                    and active_npc in recipients.get("E22", ())
+                    and has_reviewed_security_interview(
+                        getattr(self._resources, "approved_responses", ())
+                    )
+                    and any(
+                        rule.source_id == "TRG-1120-069"
+                        and rule.character_id == "C04"
+                        and rule.target_stage == 3
+                        and rule.evidence_ids == frozenset({"E22"})
+                        for rule in self._presentation_stage_rules
+                    )
+                )
+
+                if mixed_security_interview:
+                    question, evidence_id = resolve_evidence_reaction(
+                        question,
+                        "E22",
+                        active_npc=active_npc,
+                        rules=self._resources.evidence_rules,
+                        authorized_recipients=recipients,
+                        max_length=MAX_MESSAGE_LENGTH,
+                    )
+                    if evidence_id != "E22":
+                        raise PermissionError("Security interview denied")
+                    # The existing single-presentation atomic transaction
+                    # now applies the reviewed stage and returns E22 speech.
+                    # The companion does not create a trigger or new grant.
+                elif authorized_pair:
                     # Preserve the existing atomic presentation contract.
                     for eid in pair_ids:
                         question, verified_id = resolve_evidence_reaction(

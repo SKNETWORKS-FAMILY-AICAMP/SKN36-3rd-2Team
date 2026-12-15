@@ -291,6 +291,43 @@ def is_schedule_ack_context(evidence_dialogue):
     )
 
 
+# Only these reviewed combinations may prioritize the E22 interview.
+# This is not a general permission to present unrelated evidence.
+SECURITY_INTERVIEW_SOURCE_ID = "PUBLIC-TRG-1120-069-E22"
+SECURITY_INTERVIEW_PAIRS = frozenset({
+    frozenset({"E21", "E22"}),
+    frozenset({"E22", "E25"}),
+})
+
+
+def is_security_interview_pair(character_id, evidence_ids):
+    return (
+        character_id == "C04"
+        and isinstance(evidence_ids, tuple)
+        and len(evidence_ids) == 2
+        and frozenset(evidence_ids) in SECURITY_INTERVIEW_PAIRS
+    )
+
+
+def has_reviewed_security_interview(responses):
+    if not isinstance(responses, tuple):
+        return False
+    return sum(
+        isinstance(response, ApprovedResponse)
+        and response.source_id == SECURITY_INTERVIEW_SOURCE_ID
+        and response.card_id == "K-C04-02"
+        and response.character_id == "C04"
+        and response.intent == "E22_ACK"
+        and response.mandatory is True
+        and response.max_stage == 3
+        and response.policy.required_character == "C04"
+        and response.policy.required_npc_stage == 3
+        and response.policy.required_evidence == ["E22"]
+        and response.policy.required_presentations == ["C04:E22"]
+        for response in responses
+    ) == 1
+
+
 def evidence_response_intent(
     evidence_dialogue,
     responses=(),
@@ -311,6 +348,16 @@ def evidence_response_intent(
         for response in responses
         if response.character_id == evidence_dialogue.character_id
     }
+
+    # E22's approved speech remains mandatory when the player also shows
+    # E21 or E25. The caller has already applied presentation policy.
+    if (
+        is_security_interview_pair(
+            evidence_dialogue.character_id, evidence_dialogue.evidence_ids
+        )
+        and has_reviewed_security_interview(tuple(responses))
+    ):
+        return "E22_ACK"
 
     # A combined contract is selected only when the complete
     # evidence and stage policy has already been authorized.

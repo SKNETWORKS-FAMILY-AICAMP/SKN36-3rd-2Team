@@ -4,7 +4,7 @@
 .bar button:hover { border-color: var(--brass-500); }
 .ratio { min-width: 52px; text-align: center; font-size: 13px; color: var(--paper-300, #c9bb9c); }
 .close { margin-left: 12px; }
-.stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; touch-action: none; user-select: none; }
+.stage { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; touch-action: none; user-select: none; }
 .movable { cursor: grab; }
 .movable:active { cursor: grabbing; }
 .stage img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; }

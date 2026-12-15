@@ -736,33 +736,103 @@
 }
 
 
-/* PROLOGUE_SIDE_DIALOGUE_V1 */
-
-.root.cinematic.prologueSide .portraitWrap,
-.root.cinematic.prologueSide .portrait {
-  min-height: 0;
+/* PROLOGUE_SIDE_DIALOGUE_V2: match narration typography and controls. */
+.root.cinematic.endingLayout.speakerLayout.prologueSide {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 240px) minmax(0, 776px) minmax(0, 1fr);
+  column-gap: 24px;
+  padding-bottom: clamp(22px, 5dvh, 48px);
 }
 
-.root.cinematic.prologueSide .dialogue {
+.root.cinematic.endingLayout.speakerLayout.prologueSide .stage {
+  height: clamp(140px, 32dvh, 300px);
+}
+
+.root.cinematic.endingLayout.speakerLayout.prologueSide .portraitWrap,
+.root.cinematic.endingLayout.speakerLayout.prologueSide .portrait {
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+}
+
+.root.cinematic.endingLayout.speakerLayout.prologueSide .portrait {
+  max-width: 240px;
+  object-fit: contain;
+}
+
+.root.cinematic.endingLayout.speakerLayout.prologueSide .dialogue {
+  max-width: none;
+  max-height: 55dvh;
+  padding: 0;
   background: transparent;
   border: 0;
   box-shadow: none;
   backdrop-filter: none;
 }
 
-.root.cinematic.prologueSide .name {
+.root.cinematic.endingLayout.speakerLayout.prologueSide .name {
   color: #e2c48d;
   font-size: 14px;
   letter-spacing: .04em;
+  padding-left: 0;
+}
+
+.root.cinematic.endingLayout.speakerLayout.prologueSide .message {
+  min-height: 72px;
+  padding: 8px 0 16px;
+  font-size: clamp(17px, 2vw, 24px);
+  line-height: 1.8;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.root.cinematic.endingLayout.speakerLayout.prologueSide .controls {
+  gap: 12px;
+  margin-top: 0;
+  padding-top: 8px;
+}
+
+.root.cinematic.endingLayout.speakerLayout.prologueSide .next {
+  min-height: 40px;
+  padding: 10px 22px;
+  font-size: 14px;
+}
+
+@media (max-height: 550px) {
+  .root.cinematic.endingLayout.speakerLayout.prologueSide .stage {
+    height: min(210px, 36dvh);
+  }
+  .root.cinematic.endingLayout.speakerLayout.prologueSide .message {
+    min-height: 60px;
+  }
 }
 
 @media (max-width: 700px) {
-  .root.cinematic.prologueSide .name {
+  .root.cinematic.endingLayout.speakerLayout.prologueSide {
+    grid-template-columns: 90px minmax(0, 1fr);
+    column-gap: 10px;
+    padding: 14px 12px max(20px, env(safe-area-inset-bottom, 0px));
+  }
+  .root.cinematic.endingLayout.speakerLayout.prologueSide .stage {
+    height: clamp(90px, 18dvh, 140px);
+  }
+  .root.cinematic.endingLayout.speakerLayout.prologueSide .portrait {
+    max-width: 90px;
+  }
+  .root.cinematic.endingLayout.speakerLayout.prologueSide .dialogue {
+    max-height: 65dvh;
+  }
+  .root.cinematic.endingLayout.speakerLayout.prologueSide .name {
     font-size: 12px;
   }
-
-  .root.cinematic.prologueSide .portrait {
-    min-height: 0;
-    object-fit: contain;
+  .root.cinematic.endingLayout.speakerLayout.prologueSide .message {
+    min-height: 60px;
+    font-size: 16px;
+  }
+  .root.cinematic.endingLayout.speakerLayout.prologueSide .controls {
+    gap: 8px;
+  }
+  .root.cinematic.endingLayout.speakerLayout.prologueSide .next {
+    padding: 8px 12px;
   }
 }

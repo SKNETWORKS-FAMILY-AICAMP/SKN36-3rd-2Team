@@ -11,6 +11,8 @@ import { BOARD_POS, NPC_PUBLIC, npcName, type CharacterId } from '../../data/cha
 import { evidenceName, useGameStore } from '../../store/gameStore'
 import styles from './Relations.module.css'
 import type { EmbedProps } from '../embed'
+import PersonalRelationEditor from './PersonalRelationEditor'
+import { clampPosition, EMPTY_PERSONAL_BOARD, newPersonalRelation, personalRelationId, useRelationStore, type BoardPosition, type PersonalRelation } from '../../store/relationStore'
 
 const VICTIM_ID = 'V01' as const
 const VICTIM = { id: VICTIM_ID, name: '신기범', title: '사건 피해자' }
@@ -32,8 +34,15 @@ const hasBoardPosition = (id: string) => Object.prototype.hasOwnProperty.call(BO
 const statusLabel = (status?: PublicStatus) => status ? STATUS_LABEL[status] : '확인 상태 미상'
 const typeLabel = (type?: string) => (type && TYPE_LABEL[type]) || type || '공개 관계'
 
-export default function Relations({ embedded = false, onNpcSelect, onEvidenceSelect,
-  archiveView = false }: EmbedProps & { archiveView?: boolean } = {}) {
+type RelationsProps = EmbedProps & { archiveView?: boolean }
+
+export default function Relations(props: RelationsProps = {}) {
+  const sid = useGameStore((state) => state.session?.sessionId)
+  return <RelationsBoard key={sid ?? 'pending'} {...props} />
+}
+
+function RelationsBoard({ embedded = false, readOnly = false, onNpcSelect, onEvidenceSelect,
+  archiveView = false }: RelationsProps) {
   const navigate = useNavigate()
   const session = useGameStore((s) => s.session)
   const evidence = useGameStore((s) => s.evidence)
@@ -56,6 +65,24 @@ export default function Relations({ embedded = false, onNpcSelect, onEvidenceSel
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
 
   const sid = session?.sessionId
+  const personalEnabled = !archiveView && !readOnly && session?.phase === 'INVESTIGATION' && Boolean(sid)
+  const storedBoard = useRelationStore((state) => sid ? state.boards[sid] : undefined)
+  const storageWarning = useRelationStore((state) => sid ? state.warnings[sid] : false)
+  const personalBoard = personalEnabled ? storedBoard ?? EMPTY_PERSONAL_BOARD : EMPTY_PERSONAL_BOARD
+  const personalReady = personalEnabled && Boolean(storedBoard)
+  const [boardMode, setBoardMode] = useState<'view' | 'connect' | 'move'>('view')
+  const [connectStart, setConnectStart] = useState<string | null>(null)
+  const [personalDraft, setPersonalDraft] = useState<PersonalRelation | null>(null)
+  const [showPersonal, setShowPersonal] = useState(true)
+  const canvasRef = useRef<HTMLDivElement>(null)
+  const pinDrag = useRef<{ id: string; pointerId: number; startX: number; startY: number; width: number; height: number; origin: BoardPosition; last: BoardPosition } | null>(null)
+  const [moving, setMoving] = useState<{ id: string; pos: BoardPosition } | null>(null)
+
+  useEffect(() => {
+    if (personalEnabled && sid) useRelationStore.getState().hydrate(sid)
+    else { setBoardMode('view'); setConnectStart(null); setPersonalDraft(null); pinDrag.current = null; setMoving(null) }
+  }, [personalEnabled, sid])
+
   const revision = session?.revision ?? 0
   const stamp = [revision, session?.unlockedNpcs.join(',') ?? '', session?.foundEvidence.join(',') ?? '', session?.phase ?? '', session?.currentChapter ?? ''].join('|')
   const openEvidence = (evidenceId: string) => onEvidenceSelect ? onEvidenceSelect(evidenceId) : navigate(`/evidence?evidenceId=${encodeURIComponent(evidenceId)}`)
@@ -106,7 +133,95 @@ export default function Relations({ embedded = false, onNpcSelect, onEvidenceSel
     if (sel && !isOpen(sel)) setSel(null)
   }, [publicEdges, selectedEdgeId, sel])
 
-  const center = (id: string) => BOARD_POS[id as keyof typeof BOARD_POS] ?? { x: 50, y: 50, tilt: 0 }
+  const center = (id: string) => {
+    const original = BOARD_POS[id as keyof typeof BOARD_POS] ?? { x: 50, y: 50, tilt: 0 }
+    const position = personalEnabled ? (moving?.id === id ? moving.pos : personalBoard.positions[id]) : undefined
+    return position ? { ...original, ...position } : original
+  }
+  // A personal edge may reference only currently visible people and collected evidence.
+  const canUsePerson = (id: string) => isOpen(id) && hasBoardPosition(id) &&
+    (id === VICTIM_ID || Boolean(session?.unlockedNpcs.includes(id)))
+  const personalEdges = personalBoard.relations.filter((item) => canUsePerson(item.source) && canUsePerson(item.target))
+  const availableEvidence = (session?.foundEvidence ?? []).map((id) => ({ id, label: evidenceName(id, evidence, session) }))
+  const selectPerson = (id: SelectedId) => {
+    if (personalReady && boardMode === 'move') return
+    if (personalReady && boardMode === 'connect') {
+      if (!canUsePerson(id)) return
+      if (!connectStart || !canUsePerson(connectStart)) { setConnectStart(id); return }
+      if (connectStart === id) { setConnectStart(null); return }
+      const existing = personalEdges.find((item) => item.id === personalRelationId(connectStart, id))
+      setPersonalDraft(existing ?? newPersonalRelation(connectStart, id))
+      setConnectStart(null); setBoardMode('view'); setShowPersonal(true)
+      return
+    }
+    setShowAll(false); setSel(id); setSelectedEdgeId(null)
+  }
+  const changeMode = (mode: 'connect' | 'move') => {
+    setBoardMode((old) => old === mode ? 'view' : mode)
+    setConnectStart(null)
+    pinDrag.current = null; setMoving(null)
+  }
+  const openPersonal = (item: PersonalRelation) => {
+    setPersonalDraft(item); setConnectStart(null); setBoardMode('view'); setShowPersonal(true)
+  }
+  const savePersonal = (item: PersonalRelation) => {
+    if (!personalReady || !sid || !canUsePerson(item.source) || !canUsePerson(item.target)) return false
+    const ids = new Set(session?.foundEvidence ?? [])
+    const ok = useRelationStore.getState().save(sid, { ...item, evidenceIds: item.evidenceIds.filter((id) => ids.has(id)) })
+    if (ok) setPersonalDraft(null)
+    return ok
+  }
+  const personalGeometry = (item: PersonalRelation) => {
+    const a = center(item.source), b = center(item.target)
+    const dx = b.x - a.x, dy = b.y - a.y
+    const length = Math.max(1, Math.hypot(dx, dy))
+    // Curve the personal thread so it remains distinguishable from a server edge.
+    const direction = item.source < item.target ? 1 : -1
+    const cx = (a.x + b.x) / 2 - dy / length * 8 * direction
+    const cy = (a.y + b.y) / 2 + 4 + dx / length * 8 * direction
+    return { path: `M ${a.x} ${a.y + 4} Q ${cx} ${cy} ${b.x} ${b.y + 4}`, x: (a.x + 2 * cx + b.x) / 4, y: (a.y + b.y + 8 + 2 * cy) / 4 }
+  }
+  const pinHandlers = (id: SelectedId) => ({
+    onDragStart: (event: React.DragEvent<HTMLButtonElement>) => { if (boardMode === 'move') event.preventDefault() },
+    onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (!personalReady || boardMode !== 'move' || !canUsePerson(id) || event.button !== 0 || pinDrag.current) return
+      const rect = canvasRef.current?.getBoundingClientRect()
+      if (!rect || rect.width <= 0 || rect.height <= 0) return
+      event.stopPropagation()
+      const { x, y } = center(id)
+      pinDrag.current = { id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, width: rect.width, height: rect.height, origin: { x, y }, last: { x, y } }
+      event.currentTarget.setPointerCapture(event.pointerId)
+    },
+    onPointerMove: (event: React.PointerEvent<HTMLButtonElement>) => {
+      const active = pinDrag.current
+      if (!active || active.id !== id || active.pointerId !== event.pointerId) return
+      event.stopPropagation()
+      const pos = clampPosition({ x: active.origin.x + (event.clientX - active.startX) / active.width * 100, y: active.origin.y + (event.clientY - active.startY) / active.height * 100 })
+      active.last = pos; setMoving({ id, pos })
+    },
+    onPointerUp: (event: React.PointerEvent<HTMLButtonElement>) => {
+      const active = pinDrag.current
+      if (!active || active.id !== id || active.pointerId !== event.pointerId) return
+      event.stopPropagation()
+      pinDrag.current = null; setMoving(null)
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+      if (sid && personalReady && canUsePerson(id) && (active.last.x !== active.origin.x || active.last.y !== active.origin.y)) useRelationStore.getState().move(sid, id, active.last)
+    },
+    onPointerCancel: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (pinDrag.current?.pointerId === event.pointerId) { event.stopPropagation(); pinDrag.current = null; setMoving(null) }
+    },
+    onLostPointerCapture: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (pinDrag.current?.pointerId === event.pointerId) { pinDrag.current = null; setMoving(null) }
+    },
+    onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (!personalReady || boardMode !== 'move' || !sid || !canUsePerson(id)) return
+      const delta = ({ ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] } as Record<string, number[]>)[event.key]
+      if (!delta) return
+      event.preventDefault(); event.stopPropagation()
+      const pos = center(id)
+      useRelationStore.getState().move(sid, id, { x: pos.x + delta[0], y: pos.y + delta[1] })
+    },
+  })
   const focusPerson = (id: string) => { const pos = center(id); setPan({ x: 50 - pos.x, y: 50 - pos.y }); setSel(id as SelectedId) }
   const resetView = () => { setZoom(1); setPan({ x: 0, y: 0 }) }
   const changeZoom = (delta: number) => setZoom((value) => Math.min(1.8, Math.max(0.75, Number((value + delta).toFixed(2)))))
@@ -147,21 +262,49 @@ export default function Relations({ embedded = false, onNpcSelect, onEvidenceSel
           </p>
         )}
         <div className={styles.legend} aria-label="관계 상태 범례">{(Object.keys(STATUS_LABEL) as PublicStatus[]).map((status) => <span key={status} className={styles.legendItem}><i className={`${styles.legendLine} ${styles[`status_${status}`]}`} aria-hidden="true" />{statusLabel(status)}</span>)}</div>
+        {personalReady && <div className={styles.personalToolbar} aria-label="개인 수사 보드 도구">
+          <button type="button" className="btn" aria-pressed={boardMode === 'connect'} onClick={() => changeMode('connect')}>{boardMode === 'connect' ? '연결 취소' : '+ 내 가설 연결'}</button>
+          <button type="button" className="btn" aria-pressed={boardMode === 'move'} onClick={() => changeMode('move')}>{boardMode === 'move' ? '배치 완료' : '인물 배치 이동'}</button>
+          <label><input type="checkbox" checked={showPersonal} onChange={(event) => setShowPersonal(event.target.checked)} /> 내 가설 표시</label>
+          <button type="button" className="btn" onClick={() => {
+            if (sid && window.confirm('내 가설과 인물 배치를 모두 초기화할까요? 서버의 공개 관계는 유지됩니다.')) {
+              useRelationStore.getState().reset(sid); setPersonalDraft(null); setConnectStart(null); setBoardMode('view'); pinDrag.current = null; setMoving(null); resetView()
+            }
+          }}>내 기록 초기화</button>
+          <span className={styles.legendItem}><i className={`${styles.legendLine} ${styles.personalLegend}`} aria-hidden="true" />내 가설(미검증)</span>
+          <p role="status">{boardMode === 'connect' ? (connectStart ? `${npcName(connectStart)} 선택됨 · 연결할 다른 인물을 선택하세요.` : '첫 번째 인물을 선택하세요.') : boardMode === 'move' ? '인물 사진을 끌어 배치하세요. 키보드 방향키로도 이동할 수 있습니다.' : `내 가설 ${personalEdges.length}개 · 두 인물을 연결하고 확보한 증거와 메모를 남길 수 있습니다.`}</p>
+          {storageWarning && <p role="alert">브라우저 저장소를 읽거나 쓰지 못했습니다. 현재 화면의 변경은 새로고침 후 유지되지 않을 수 있습니다.</p>}
+        </div>}
         <div className={styles.boardTools} aria-label="관계도 화면 제어">
           <button type="button" onClick={() => changeZoom(0.1)} aria-label="확대"><Plus size={16} /></button><span aria-live="polite">{Math.round(zoom * 100)}%</span><button type="button" onClick={() => changeZoom(-0.1)} aria-label="축소"><Minus size={16} /></button>
           <button type="button" onClick={() => setPan((old) => ({ x: old.x - 8, y: old.y }))} aria-label="왼쪽으로 이동"><ChevronLeft size={16} /></button><button type="button" onClick={() => setPan((old) => ({ x: old.x + 8, y: old.y }))} aria-label="오른쪽으로 이동"><ChevronRight size={16} /></button><button type="button" onClick={() => setPan((old) => ({ x: old.x, y: old.y - 8 }))} aria-label="위로 이동"><ChevronUp size={16} /></button><button type="button" onClick={() => setPan((old) => ({ x: old.x, y: old.y + 8 }))} aria-label="아래로 이동"><ChevronDown size={16} /></button><button type="button" onClick={resetView} aria-label="화면 초기화"><RotateCcw size={16} /></button>
           {sel && <button type="button" onClick={() => focusPerson(sel)} aria-label="선택 인물 중심 보기">선택 인물 중심</button>}
         </div>
-        <div className={styles.board} onPointerDown={onBoardPointerDown} onPointerMove={onBoardPointerMove} onPointerUp={stopDragging} onPointerCancel={stopDragging} style={{ touchAction: 'none' }}>
-          <div className={styles.canvas} style={{ transform: `translate(${pan.x}%, ${pan.y}%) scale(${zoom})` }}>
+        <div className={`${styles.board} ${personalReady && boardMode === 'move' ? styles.moveMode : ''}`} onPointerDown={onBoardPointerDown} onPointerMove={onBoardPointerMove} onPointerUp={stopDragging} onPointerCancel={stopDragging} style={{ touchAction: 'none' }}>
+          <div ref={canvasRef} className={styles.canvas} style={{ transform: `translate(${pan.x}%, ${pan.y}%) scale(${zoom})` }}>
             <svg className={styles.strings} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{edges.map((edge) => { const a = center(edge.source); const b = center(edge.target); const mine = !sel || edge.source === sel || edge.target === sel; return <line key={edge.id} x1={a.x} y1={a.y + 4} x2={b.x} y2={b.y + 4} className={`${mine || hoverEdge === edge.id ? styles.hot : styles.dimLine} ${styles[`status_${edge.confirmationStatus ?? 'VERIFIED_FACT'}`]} ${selectedEdgeId === edge.id ? styles.selectedLine : ''}`} /> })}</svg>
             {edges.map((edge, index) => { const a = center(edge.source); const b = center(edge.target); const mine = !sel || edge.source === sel || edge.target === sel; const show = edges.length <= 4 || (sel ? mine : false) || hoverEdge === edge.id || selectedEdgeId === edge.id; const t = 0.42 + ((index * 3) % 5) * 0.04; const x = a.x + (b.x - a.x) * t; const y = a.y + (b.y - a.y) * t + 4; return <button key={edge.id} type="button" className={[styles.tag, show ? '' : styles.dot, mine ? '' : styles.dimTag, selectedEdgeId === edge.id ? styles.selectedTag : ''].join(' ')} style={{ left: `${x}%`, top: `${y}%` }} onClick={() => { setSelectedEdgeId(edge.id); setSel(null) }} onMouseEnter={() => setHoverEdge(edge.id)} onMouseLeave={() => setHoverEdge(null)} onFocus={() => setHoverEdge(edge.id)} onBlur={() => setHoverEdge(null)} aria-pressed={selectedEdgeId === edge.id} aria-label={`${npcName(edge.source)}와 ${npcName(edge.target)}: ${edge.label} · ${statusLabel(edge.confirmationStatus)}`}>{show ? edge.label : ''}</button> })}
-            {isOpen(VICTIM_ID) && <button type="button" className={[styles.pin, sel === VICTIM_ID ? styles.sel : ''].join(' ')} style={{ left: `${BOARD_POS.V01.x}%`, top: `${BOARD_POS.V01.y}%`, ['--tilt' as string]: '0deg' }} onClick={() => { setShowAll(false); setSel(VICTIM_ID); setSelectedEdgeId(null) }} aria-label="신기범"><i className={styles.nail} aria-hidden="true" /><span className={styles.photo}><CharacterPortrait id={VICTIM_ID} alt="신기범" /></span><span className={styles.name}>신기범</span></button>}
-            {NPC_PUBLIC.map((npc) => { const pos = center(npc.id); const unlocked = isOpen(npc.id); return <button key={npc.id} type="button" disabled={!unlocked} className={[styles.pin, unlocked ? '' : styles.locked, sel === npc.id ? styles.sel : ''].join(' ')} style={{ left: `${pos.x}%`, top: `${pos.y}%`, ['--tilt' as string]: `${pos.tilt}deg` }} onClick={() => { setShowAll(false); setSel(npc.id); setSelectedEdgeId(null) }} aria-label={unlocked ? npc.name : '아직 알 수 없는 인물'}><i className={styles.nail} aria-hidden="true" /><span className={styles.photo}>{unlocked ? <CharacterPortrait id={npc.id} alt="" /> : <Lock size={22} />}</span><span className={styles.name}>{unlocked ? npc.name : '???'}</span></button> })}
+            {personalReady && showPersonal && <svg className={`${styles.strings} ${styles.personalLines}`} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{personalEdges.map((item) => <path key={item.id} d={personalGeometry(item).path} />)}</svg>}
+            {personalReady && showPersonal && personalEdges.map((item) => {
+              const point = personalGeometry(item)
+              return <button key={`personal:${item.id}`} type="button" className={`${styles.tag} ${styles.personalTag}`} style={{ left: `${point.x}%`, top: `${point.y}%` }} onClick={() => openPersonal(item)} title={`${npcName(item.source)} ↔ ${npcName(item.target)} · ${item.type}`} aria-label={`내 가설: ${npcName(item.source)}와 ${npcName(item.target)}, ${item.type} 편집`}>{item.type}</button>
+            })}
+            {isOpen(VICTIM_ID) && <button type="button" className={[styles.pin, sel === VICTIM_ID ? styles.sel : '', personalReady && connectStart === VICTIM_ID ? styles.connectStart : ''].join(' ')} style={{ left: `${center(VICTIM_ID).x}%`, top: `${center(VICTIM_ID).y}%`, ['--tilt' as string]: '0deg' }} {...(personalReady ? pinHandlers(VICTIM_ID) : {})} onClick={() => selectPerson(VICTIM_ID)} aria-label="신기범"><i className={styles.nail} aria-hidden="true" /><span className={styles.photo}><CharacterPortrait id={VICTIM_ID} alt="신기범" /></span><span className={styles.name}>신기범</span></button>}
+            {NPC_PUBLIC.map((npc) => { const pos = center(npc.id); const unlocked = isOpen(npc.id); return <button key={npc.id} type="button" disabled={!unlocked} className={[styles.pin, unlocked ? '' : styles.locked, sel === npc.id ? styles.sel : '', personalReady && connectStart === npc.id ? styles.connectStart : ''].join(' ')} style={{ left: `${pos.x}%`, top: `${pos.y}%`, ['--tilt' as string]: `${pos.tilt}deg` }} {...(personalReady && unlocked ? pinHandlers(npc.id) : {})} onClick={() => selectPerson(npc.id)} aria-label={unlocked ? npc.name : '아직 알 수 없는 인물'}><i className={styles.nail} aria-hidden="true" /><span className={styles.photo}>{unlocked ? <CharacterPortrait id={npc.id} alt="" /> : <Lock size={22} />}</span><span className={styles.name}>{unlocked ? npc.name : '???'}</span></button> })}
           </div>
         </div>
       </section>
-      <aside className={styles.side} aria-label="관계 상세">{selectedEdge ? <RelationDetail edge={selectedEdge} evidence={evidence} session={session} openEvidence={openEvidence} openNpc={openNpc} navigate={navigate} /> : (showAll || (archiveView && !picked)) ? <section className={styles.allRelations}><h2>확인된 전체 관계</h2><p className={styles.contextMuted}>{edges.length}개의 공개 관계 · 필터를 적용해 원하는 기록만 볼 수 있습니다.</p>{edges.length ? <ul>{edges.map((edge) => <li key={edge.id}><button type="button" className={styles.relLink} onClick={() => setSelectedEdgeId(edge.id)}>{npcName(edge.source)} · {npcName(edge.target)}</button><span> — {edge.label}</span></li>)}</ul> : <p>조건에 맞는 공개 관계가 없습니다.</p>}</section> : !picked ? <p className={styles.empty}>인물 또는 관계선을 선택하면 공개 근거와 연결된 기록이 표시됩니다.</p> : <PersonDetail picked={picked} edges={edges} session={session} evidence={evidence} setSel={setSel} setSelectedEdgeId={setSelectedEdgeId} openEvidence={openEvidence} openNpc={openNpc} />}</aside>
+      <aside className={`${styles.side} ${personalReady ? styles.personalSide : ''}`} aria-label="관계 상세">
+        {personalReady && <section className={styles.personalList} aria-label="내 가설 목록">
+          <h2>내 가설 · {personalEdges.length}개</h2>
+          {personalEdges.length ? <ul>{personalEdges.map((item) => <li key={item.id}><button type="button" onClick={() => openPersonal(item)}>{npcName(item.source)} ↔ {npcName(item.target)} · {item.type}<small>근거 {item.evidenceIds.filter((id) => session?.foundEvidence.includes(id)).length}개{item.memo ? ' · 메모 있음' : ''}</small></button></li>)}</ul> : <p className={styles.contextMuted}>아직 직접 연결한 관계가 없습니다.</p>}
+        </section>}
+        {personalReady && personalDraft && canUsePerson(personalDraft.source) && canUsePerson(personalDraft.target) && <PersonalRelationEditor
+          key={personalDraft.id} initial={personalDraft} existing={personalEdges.some((item) => item.id === personalDraft.id)} availableEvidence={availableEvidence}
+          onSave={savePersonal} onCancel={() => setPersonalDraft(null)}
+          onDelete={() => { if (sid) useRelationStore.getState().remove(sid, personalDraft.id); setPersonalDraft(null) }}
+          onOpenEvidence={openEvidence} />}
+        {selectedEdge ? <RelationDetail edge={selectedEdge} evidence={evidence} session={session} openEvidence={openEvidence} openNpc={openNpc} navigate={navigate} /> : (showAll || (archiveView && !picked)) ? <section className={styles.allRelations}><h2>확인된 전체 관계</h2><p className={styles.contextMuted}>{edges.length}개의 공개 관계 · 필터를 적용해 원하는 기록만 볼 수 있습니다.</p>{edges.length ? <ul>{edges.map((edge) => <li key={edge.id}><button type="button" className={styles.relLink} onClick={() => setSelectedEdgeId(edge.id)}>{npcName(edge.source)} · {npcName(edge.target)}</button><span> — {edge.label}</span></li>)}</ul> : <p>조건에 맞는 공개 관계가 없습니다.</p>}</section> : !picked ? <p className={styles.empty}>인물 또는 관계선을 선택하면 공개 근거와 연결된 기록이 표시됩니다.</p> : <PersonDetail picked={picked} edges={edges} session={session} evidence={evidence} setSel={setSel} setSelectedEdgeId={setSelectedEdgeId} openEvidence={openEvidence} openNpc={openNpc} />}</aside>
     </main>
   </div>
 }

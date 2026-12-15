@@ -23,6 +23,32 @@ _C04_RECORD_DIGESTS = (
 )
 
 
+# QA-observed E28 record-only variant. Do not treat a record of testimony
+# as the NPC's independently verified first-person observation.
+_C06_E28_RECORD_DIGESTS = (
+    "841fcf96c7b0c3561fd3a616a4a1a56f2a2fe3f230519130b1483588f46d0ee2",
+    "9eae946bba854f55ff39f8dccda2fa77abdc9457bdef8d0082746454012e9cac",
+    "abe80d28a23beb2e9907c9670a41f4e16e02564469f8241a6de86667c57632ca",
+)
+
+
+def _c06_e28_record_projection(quotes):
+    if len(quotes) != 3 or any(
+        item.source_id not in {"E28", "DOC-1120-E28"} for item in quotes
+    ):
+        return None
+    if tuple(hashlib.sha256(item.quote.encode("utf-8")).hexdigest()
+             for item in quotes) != _C06_E28_RECORD_DIGESTS:
+        return None
+    subject = re.fullmatch(r"(.+)가 계속 곁에 있었던 것은 아니라는 진술\.", quotes[0].quote)
+    if subject is None:
+        return None
+    return (
+        f"기록에는 {subject[1]} 씨가 계속 곁에 있었던 건 아니라는 진술이 있습니다. "
+        "기존 알리바이 진술과는 일치하지 않지만, 언제 어디로 이동했는지는 아직 확정되지 않았습니다."
+    )
+
+
 def is_e01_meeting_confirmation(question):
     from crimescene.chat.npc_input_security import history_question_allowed
 
@@ -79,6 +105,10 @@ def reviewed_dialogue_display(message, source_ids, character_id):
     quotes = parse_canonical_quotes(message, source_ids)
     if not quotes:
         return None
+    if character_id == "C06":
+        record_display = _c06_e28_record_projection(quotes)
+        if record_display is not None:
+            return record_display
     observed = tuple((item.source_id, hashlib.sha256(item.quote.encode("utf-8")).hexdigest())
                      for item in quotes)
     if observed != expected:

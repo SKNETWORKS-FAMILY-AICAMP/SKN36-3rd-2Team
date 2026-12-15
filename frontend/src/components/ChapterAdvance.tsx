@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { ApiHttpError } from '../api/httpApi'
 import { getPendingStoryEvents, isInterludeEvent } from '../api/storyEventApi'
@@ -64,7 +64,11 @@ function errorText(error: unknown): string {
 }
 
 /** 수사 화면 상단 「다음 챕터」 버튼. 선택지를 보여 주고 서버에 전환을 요청한다 */
-export default function ChapterAdvance() {
+export interface ChapterAdvanceHandle {
+  goToScholarship: () => void
+}
+
+const ChapterAdvance = forwardRef<ChapterAdvanceHandle>(function ChapterAdvance(_props, ref) {
   const session = useGameStore((s) => s.session)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -151,9 +155,8 @@ export default function ChapterAdvance() {
       ]
     : baseOptions
   const newlyOpen = advanceable ? advanceable.filter((c) => !unlocked.includes(c)) : []
-  if (!session || session.phase !== 'INVESTIGATION' || !isExpandedSession(session) || !options.length) return <>{introView}{openedNote}</>
   const go = async (target: string) => {
-    if (busy || session.revision === undefined) return
+    if (!session || busy || session.revision === undefined) return
     setBusy(true)
     setMessage(null)
     const { refresh, handleEvents } = useGameStore.getState()
@@ -179,6 +182,18 @@ export default function ChapterAdvance() {
     }
   }
 
+  // The recovery CTA reuses the existing chapter transition, refresh, event,
+  // intro and error-handling code. No parallel mutation route is introduced.
+  useImperativeHandle(ref, () => ({
+    goToScholarship() {
+      if (busy || session?.currentChapter !== 'CH03' || session.phase !== 'INVESTIGATION' ||
+          !isExpandedSession(session) || !advanceable?.includes('CH02')) return
+      setOpen(true)
+      void go('CH02')
+    },
+  }))
+
+  if (!session || session.phase !== 'INVESTIGATION' || !isExpandedSession(session) || !options.length) return <>{introView}{openedNote}</>
   return (
     <div ref={wrapRef} className={styles.wrap}>
       <button type="button" aria-expanded={open} className={newlyOpen.length ? styles.ready : undefined} onClick={() => { setMessage(null); setOpen((o) => !o) }}>
@@ -213,4 +228,6 @@ export default function ChapterAdvance() {
       {openedNote}
     </div>
   )
-}
+})
+
+export default ChapterAdvance

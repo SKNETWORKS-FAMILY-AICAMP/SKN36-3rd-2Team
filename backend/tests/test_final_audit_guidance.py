@@ -138,3 +138,34 @@ def test_missing_scholarship_has_actionable_revisit_guidance(runtime):
         for item in items
     )
     assert any(item["objectiveId"] == FOLLOWUP for item in items)
+
+@pytest.mark.parametrize("already_visited", [False, True])
+def test_scholarship_recovery_before_audit(runtime, already_visited):
+    state = prepare(runtime, collected=set(), flags=())
+    _, _, repo, sid = runtime
+    if not already_visited:
+        state = repo.commit_state(
+            expected_state=state,
+            updated_state=GameState.model_validate({
+                **state.model_dump(),
+                "unlocked_chapters": ["CH00", "CH01", "CH03"],
+                "revision": state.revision + 1,
+            }),
+        )
+    items = goals(runtime)
+    recovery = [item for item in items
+                if item["objectiveId"] == "GUIDANCE_CH03_SCHOLARSHIP_REVISIT"]
+    assert len(recovery) == 1
+    assert recovery[0]["status"] == "ACTIVE"
+    assert "CH02" in recovery[0]["description"]
+    assert "E17" not in recovery[0]["description"]
+    assert not any(item["objectiveId"] in {GUIDE, FOLLOWUP} for item in items)
+    assert repo.load_state(sid) == state
+
+
+def test_early_scholarship_recovery_requires_approved_action(runtime):
+    app, _, _, _ = runtime
+    prepare(runtime, collected=set(), flags=())
+    app.state.approved_investigation_actions = frozenset()
+    assert not any(item["objectiveId"] == "GUIDANCE_CH03_SCHOLARSHIP_REVISIT"
+                   for item in goals(runtime))

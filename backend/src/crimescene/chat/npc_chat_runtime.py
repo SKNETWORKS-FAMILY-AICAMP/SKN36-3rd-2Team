@@ -932,6 +932,23 @@ def run_npc_chat(
         and evidence_dialogue.evidence_ids == ("E01",)
     )
 
+    natural_evidence_routes = {
+        "C04": {frozenset({"E01"}), frozenset({"E04", "E05"})},
+        "C06": {frozenset({"E02"})},
+        "C08": {frozenset({"E04"}), frozenset({"E16"})},
+    }
+
+    natural_evidence_turn = (
+        semantic_state_allowed(state)
+        and state.current_chapter in {"CH01", "CH02"}
+        and evidence_dialogue is not None
+        and not evidence_dialogue.comparison_only
+        and frozenset(evidence_dialogue.evidence_ids)
+        in natural_evidence_routes.get(
+            evidence_dialogue.character_id, set()
+        )
+    )
+
     generative_active = (
         generative_enabled(state.session_id)
         and semantic_state_allowed(state)
@@ -939,6 +956,7 @@ def run_npc_chat(
             not evidence_turn
             or comparison_turn
             or schedule_presentation_turn
+            or natural_evidence_turn
         )
         and not name_requested(query)
     )
@@ -1298,6 +1316,17 @@ def run_npc_chat(
                 )
             )
 
+        if natural_evidence_turn:
+            evidence_suffix += (
+                "\n\n[NPC PERSONAL KNOWLEDGE FIRST]\n"
+                "\uc9c8\ubb38\uc5d0 \uad00\ub828\ub41c NPC \ubcf8\uc778\uc758 "
+                "\uc2b9\uc778\ub41c \uc9c4\uc220\uc744 \uc6b0\uc120\ud55c\ub2e4.\n"
+                "\ubb38\uc11c\ub97c \uadf8\ub300\ub85c \ub0ad\ub3c5\ud558\uc9c0 \uc54a\ub294\ub2e4.\n"
+                "\ubb38\uc11c\uc758 \uae30\ub85d\uacfc \ubcf8\uc778\uc758 "
+                "\uacbd\ud5d8\uc744 \uad6c\ubd84\ud55c\ub2e4.\n"
+                "Never invent personal knowledge or new facts."
+            )
+
         contextual_plan = replace(
             contextual_plan,
             messages=(
@@ -1590,7 +1619,7 @@ def run_npc_chat(
                         approved_fallback is not None,
                     )
 
-                    if approved_fallback is None:
+                    if approved_fallback is None and not natural_evidence_turn:
                         raise
 
                     return None, None
@@ -1955,61 +1984,67 @@ def run_npc_chat(
                 verified is not None,
             )
 
-            if verified is not None:
-                reply = verified.canonical_reply
-                display_text = verified.display_text
-
-                stored_display = pack_verified_display(
-                    verified,
-                    character_id=character_id,
-                    binding=(
-                        state.session_id,
-                        state.revision,
-                        query.strip(),
-                    ),
-                )
-
-                exchange = session_store.append_verified_exchange(
-                    state,
+            if verified is None and natural_evidence_turn:
+                logging.getLogger(__name__).warning(
+                    "NPC_NATURAL_EVIDENCE_FALLBACK npc=%s",
                     character_id,
-                    user_message=query,
-                    reply=reply,
-                    display_text=stored_display,
                 )
-
             else:
-                fallback_reason = FallbackReason.GROUNDING_REJECTED
-                report_fallback(
-                    character_id,
-                    FallbackReason.GROUNDING_REJECTED,
-                )
+                if verified is not None:
+                    reply = verified.canonical_reply
+                    display_text = verified.display_text
 
-                reply = NPCGroundedReply(
-                    text=FALLBACK_REPLY,
-                    source_ids=(),
-                    grounded=False,
-                )
+                    stored_display = pack_verified_display(
+                        verified,
+                        character_id=character_id,
+                        binding=(
+                            state.session_id,
+                            state.revision,
+                            query.strip(),
+                        ),
+                    )
 
-                display_text = render_contextual_fallback(
-                    character_id,
-                    enabled=True,
-                    question=query,
-                )
+                    exchange = session_store.append_verified_exchange(
+                        state,
+                        character_id,
+                        user_message=query,
+                        reply=reply,
+                        display_text=stored_display,
+                    )
 
-                exchange = session_store.append_verified_exchange(
-                    state,
-                    character_id,
-                    user_message=query,
+                else:
+                    fallback_reason = FallbackReason.GROUNDING_REJECTED
+                    report_fallback(
+                        character_id,
+                        FallbackReason.GROUNDING_REJECTED,
+                    )
+
+                    reply = NPCGroundedReply(
+                        text=FALLBACK_REPLY,
+                        source_ids=(),
+                        grounded=False,
+                    )
+
+                    display_text = render_contextual_fallback(
+                        character_id,
+                        enabled=True,
+                        question=query,
+                    )
+
+                    exchange = session_store.append_verified_exchange(
+                        state,
+                        character_id,
+                        user_message=query,
+                        reply=reply,
+                        display_text=display_text,
+                    )
+
+                return NPCChatTurn(
+                    character_id=character_id,
                     reply=reply,
+                    exchange=exchange,
                     display_text=display_text,
                 )
-
-            return NPCChatTurn(
-                character_id=character_id,
-                reply=reply,
-                exchange=exchange,
-                display_text=display_text,
-            )
 
         # Reuse only a currently authorized, exact matching reply.
         if (

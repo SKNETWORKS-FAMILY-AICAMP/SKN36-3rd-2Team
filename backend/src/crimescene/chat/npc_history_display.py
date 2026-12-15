@@ -135,6 +135,11 @@ def is_valid_stored_display(
         cleaned = project(message, source_ids, character_id)
         if cleaned is not None and display_text == cleaned:
             return True
+    previous = interview_display_fallback(
+        message, source_ids, character_id, legacy_companions=True,
+    )
+    if previous is not None and display_text == previous:
+        return True
 
     # Accept only exact source-bound reviewed projections; retain all prior formats.
     from crimescene.chat.npc_reviewed_dialogue_display import reviewed_dialogue_display

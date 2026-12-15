@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   FolderOpen,
@@ -30,7 +30,7 @@ import { backgroundUrl, fieldPlaces, fieldSubviews, floorMaps, zoomUrl, type Hot
 import { NPC_PUBLIC } from '../../data/characters'
 import { useChatStore } from '../../store/chatStore'
 import Chat from '../Chat/Chat'
-import Evidence from '../Evidence/Evidence'
+import Evidence, { type FundGapGoalRequest } from '../Evidence/Evidence'
 import Relations from '../Relations/Relations'
 import Timeline from '../Timeline/Timeline'
 import { onPlayOpen } from '../embed'
@@ -197,6 +197,10 @@ export default function Play() {
   const [modal, setModal] = useState<Modal | null>(null)
   const [dockTool, setDockTool] = useState<DockTool | null>(null)
   const [evidenceFocusId, setEvidenceFocusId] = useState<string | null>(null)
+  const [fundGapRequest, setFundGapRequest] = useState<FundGapGoalRequest | null>(null)
+  const handleFundGapRequest = useCallback((handled: FundGapGoalRequest) => {
+    setFundGapRequest(current => current === handled ? null : current)
+  }, [])
   const [expandedTool, setExpandedTool] = useState(false)
   const [splitRatio, setSplitRatio] = useState(55)
   const workspaceRef = useRef<HTMLDivElement>(null)
@@ -210,7 +214,10 @@ export default function Play() {
     if (!keepExpanded) setExpandedTool(false)
     setDockTool((old) => old === kind ? null : kind)
   }
-  const closeTool = () => { setExpandedTool(false); setDockTool(null) }
+  const closeTool = () => { setFundGapRequest(null); setExpandedTool(false); setDockTool(null) }
+  useEffect(() => {
+    if (dockTool !== 'evidence') setFundGapRequest(null)
+  }, [dockTool])
   const openEvidence = (evidenceId?: string) => {
     setEvidenceFocusId(evidenceId ?? null)
     setDockTool('evidence')
@@ -891,6 +898,19 @@ export default function Play() {
   const navigateToDetectiveGuide = (target: DetectiveNavigationTarget) => {
     if (fieldLock.current || phase !== 'INVESTIGATION') return
 
+    // The current public guidance DTO exposes a label, not an action ID.
+    // Route only this CH02 goal; the puzzle endpoint still authorizes access.
+    const current = useGameStore.getState().session
+    if (current?.currentChapter === 'CH02' && current.phase === 'INVESTIGATION' &&
+        current.revision !== undefined && target.actionLabel === '회계 자료 조사') {
+      setModal(null)
+      setEvidenceFocusId(null)
+      setExpandedTool(false)
+      setFundGapRequest({ sessionId: current.sessionId, revision: current.revision })
+      setDockTool('evidence')
+      return
+    }
+
     if (target.characterId) {
       selectNpc(target.characterId)
       return
@@ -1559,7 +1579,7 @@ export default function Play() {
               </div>
             </div>
             <div className={`${styles.embeddedPanel} ${styles.dockBody} ${dockTool === 'evidence' || dockTool === 'relations' ? styles.wideContent : ''}`} data-tutorial={dockTool === 'statements' ? 'interview-statements-panel' : undefined}>
-              {dockTool === 'evidence' && <Evidence embedded initialEvidenceId={evidenceFocusId} onNpcSelect={selectNpc} onTimelineSelect={() => setDockTool('timeline')} onClose={() => { closeTool(); if (canInterview) selectPlace('interview') }} />}
+              {dockTool === 'evidence' && <Evidence embedded initialEvidenceId={evidenceFocusId} fundGapRequest={fundGapRequest} onFundGapHandled={handleFundGapRequest} onNpcSelect={selectNpc} onTimelineSelect={() => setDockTool('timeline')} onClose={() => { closeTool(); if (canInterview) selectPlace('interview') }} />}
               {dockTool === 'relations' && <Relations embedded onNpcSelect={selectNpc} onEvidenceSelect={openEvidence} />}
               {dockTool === 'statements' && <Notebook compact mode="statements" />}
               {dockTool === 'timeline' && <Timeline embedded />}

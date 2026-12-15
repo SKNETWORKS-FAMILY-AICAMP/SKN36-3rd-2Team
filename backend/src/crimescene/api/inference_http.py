@@ -408,6 +408,10 @@ def create_inference_router(
             can_access_e26_section_for_state,
         )
         from crimescene.api.investigation_http import ACTION_CANDIDATES
+        from crimescene.scenario.chapter_progress import (
+            CH03_SCHOLARSHIP_REVISIT_GUIDANCE,
+            can_revisit_investigation_chapter,
+        )
 
         acquired = collected_evidence(state)
         approved_actions = getattr(
@@ -450,6 +454,19 @@ def create_inference_router(
                         f"확보한 {with_particle(evidence_group(('E20', 'E26')), '을/를')} 증거 비교 화면에서 함께 선택하고 "
                         "추론을 제출하세요."
                     ),
+                ))
+            elif (
+                followup.evidence_id not in acquired
+                and followup.required_evidence - acquired == {"E17"}
+                and followup.required_flags.issubset(state.flags)
+                and can_revisit_investigation_chapter(state, "CH02")
+            ):
+                items.insert(0, ObjectiveItem(
+                    objectiveId="GUIDANCE_CH03_SCHOLARSHIP_REVISIT",
+                    status="ACTIVE",
+                    chapter="CH03",
+                    title='장학금 기록 추가 조사',
+                    description=CH03_SCHOLARSHIP_REVISIT_GUIDANCE,
                 ))
             elif (
                 followup.evidence_id not in acquired

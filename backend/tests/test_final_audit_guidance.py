@@ -84,3 +84,57 @@ def test_records_guidance_does_not_skip_e17(runtime):
 def test_records_guidance_stops_after_acquisition(runtime):
     prepare(runtime, collected=PAIR | {"E17", "E27"}, flags=(AUDIT, FLAG, "ACT_ACCOUNTING_VERSIONS_COMPARED"))
     assert not any(item["objectiveId"] in {GUIDE, FOLLOWUP} for item in goals(runtime))
+
+
+def test_missing_scholarship_has_actionable_revisit_guidance(runtime):
+    from crimescene.api.expanded_chapter_runtime import (
+        build_expanded_chapter_rules,
+    )
+    from crimescene.scenario.chapter_progress import (
+        CH03_SCHOLARSHIP_REVISIT_GUIDANCE,
+        chapter_blocked_detail,
+        advanceable_chapters,
+    )
+
+    collected = PAIR | {"E11", "E19"}
+    state = prepare(
+        runtime,
+        collected=collected,
+        flags=(AUDIT, FLAG),
+    )
+
+    rules = build_expanded_chapter_rules()
+
+    assert "CH02" in advanceable_chapters(state, rules=rules)
+    assert "CH04" not in advanceable_chapters(state, rules=rules)
+
+    assert chapter_blocked_detail(state, rules["CH04"]) == (
+        CH03_SCHOLARSHIP_REVISIT_GUIDANCE
+    )
+
+    items = goals(runtime)
+    recovery = [
+        item for item in items
+        if item["objectiveId"] == "GUIDANCE_CH03_SCHOLARSHIP_REVISIT"
+    ]
+
+    assert len(recovery) == 1
+    assert recovery[0]["status"] == "ACTIVE"
+    assert recovery[0]["chapter"] == "CH03"
+    assert recovery[0]["description"] == CH03_SCHOLARSHIP_REVISIT_GUIDANCE
+    assert "E17" not in recovery[0]["description"]
+    assert not any(item["objectiveId"] == FOLLOWUP for item in items)
+
+    prepare(
+        runtime,
+        collected=collected | {"E17"},
+        flags=(AUDIT, FLAG),
+    )
+
+    items = goals(runtime)
+
+    assert not any(
+        item["objectiveId"] == "GUIDANCE_CH03_SCHOLARSHIP_REVISIT"
+        for item in items
+    )
+    assert any(item["objectiveId"] == FOLLOWUP for item in items)

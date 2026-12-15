@@ -156,6 +156,9 @@ def can_revisit_investigation_chapter(
     )
 
 
+CH03_SCHOLARSHIP_REVISIT_GUIDANCE = '2016년 기록 조사(CH02)로 돌아가 남은 장학금 기록 대조 퍼즐을 먼저 완료하세요. 완료 후 CH03으로 돌아오세요.'
+
+
 def chapter_blocked_detail(
     state: GameState,
     rule: ChapterUnlockRule,
@@ -197,6 +200,11 @@ def chapter_blocked_detail(
             and "E27" not in collected
             and "INF_POST_EVENT_DELETE" in state.flags
         ):
+            if (
+                "E17" in missing
+                and can_revisit_investigation_chapter(state, "CH02")
+            ):
+                return CH03_SCHOLARSHIP_REVISIT_GUIDANCE
             return "2층 기록실의 보관 문서를 대조하세요."
 
     if missing:

@@ -108,7 +108,11 @@ const matches = (required: string[] | undefined, picks: string[]) =>
   !required || (required.length === picks.length && required.every((id) => picks.includes(id)))
 
 /** 증거 비교 화면의 「자금 공백 분석」 버튼. 서버가 퍼즐을 열어 주고 관련 증거를 비교 중일 때만 보인다 */
-export default function FundGapEntry({ enabled, picks }: { enabled: boolean; picks: string[] }) {
+export default function FundGapEntry({ enabled, picks, launchPuzzle }: {
+  enabled: boolean
+  picks: string[]
+  launchPuzzle?: FundGapPuzzle
+}) {
   const sessionId = useGameStore((s) => s.session?.sessionId)
   const [puzzle, setPuzzle] = useState<FundGapPuzzle | null>(null)
   const [preparing, setPreparing] = useState(false)
@@ -116,15 +120,23 @@ export default function FundGapEntry({ enabled, picks }: { enabled: boolean; pic
   const btnRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    setPuzzle(null); setPreparing(false)
+    setPuzzle(null); setPreparing(false); setOpen(false)
     if (!enabled || !sessionId) return
+    // Reuse the already authorized GET response from the goal navigation.
+    // Manual comparison still follows the original GET path below.
+    if (launchPuzzle) {
+      setPuzzle(launchPuzzle)
+      setOpen(true)
+      return
+    }
     let alive = true
     getFundGapPuzzle(sessionId)
       .then((p) => { if (alive) setPuzzle(p) })
       .catch((e) => { if (alive) setPreparing(e instanceof ApiHttpError && e.status === 503) })
     return () => { alive = false }
-  }, [enabled, sessionId])
+  }, [enabled, sessionId, launchPuzzle])
 
+  if (!enabled || !sessionId) return null
   if (preparing) return <button type="button" className={`btn ${styles.entry}`} disabled title={fundGapErrorText(new ApiHttpError('', 503))}>자금 공백 분석 · 준비 중</button>
   if (!puzzle || !sessionId || !matches(puzzle.requiredEvidenceIds, picks)) return null
   return (

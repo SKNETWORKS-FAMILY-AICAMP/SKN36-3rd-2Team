@@ -200,7 +200,6 @@ export default function Play() {
   const [expandedTool, setExpandedTool] = useState(false)
   const [splitRatio, setSplitRatio] = useState(55)
   const workspaceRef = useRef<HTMLDivElement>(null)
-  const hintAnchorRef = useRef<HTMLDivElement>(null)
   const dockOpen = dockTool !== null
   const bothPanels = dockOpen && notePanelOpen
   const requestedTool = searchParams.get('tool')
@@ -224,21 +223,6 @@ export default function Play() {
     setSplitRatio(Math.max(min, Math.min(100 - min, next)))
   }
   useEffect(() => {
-    if (modal?.kind !== 'hint') return
-    const outside = (e: PointerEvent) => {
-      if (e.target instanceof Node && !hintAnchorRef.current?.contains(e.target)) setModal(null)
-    }
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setModal(null)
-    }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [modal?.kind])
-  useEffect(() => {
     if (!expandedTool) return
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) setExpandedTool(false)
@@ -251,12 +235,6 @@ export default function Play() {
     sessionId: string
     items: string[]
   } | null>(null)
-  const [hintResult, setHintResult] = useState<{
-    key: string
-    text: string
-  } | null>(null)
-  const [hintBusy, setHintBusy] = useState(false)
-  const hintLock = useRef(false)
   const [fieldBusy, setFieldBusy] = useState(false)
   const [fieldStatus, setFieldStatus] = useState('')
   const fieldLock = useRef(false)
@@ -439,20 +417,6 @@ export default function Play() {
   const revision = session?.revision
   const chapter = session?.currentChapter
 
-  const hintKey = JSON.stringify([
-    sessionId,
-    chapter,
-    revision,
-    session?.foundEvidence.length ?? 0,
-  ])
-
-  const hint = hintResult?.key === hintKey
-    ? hintResult.text
-    : ''
-
-  useEffect(() => {
-    setHintResult(null)
-  }, [hintKey])
   const [objectiveState, setObjectiveState] = useState<{
     sessionId: string
     chapter: string | undefined
@@ -1224,56 +1188,6 @@ export default function Play() {
     setModal({ kind: 'room', room })
   }
 
-  const requestHint = async () => {
-    const current = useGameStore.getState().session
-
-    if (
-      !current ||
-      current.phase !== 'INVESTIGATION' ||
-      hintLock.current
-    ) return
-
-    const requestKey = JSON.stringify([
-      current.sessionId,
-      current.currentChapter,
-      current.revision,
-      current.foundEvidence.length,
-    ])
-
-    const isCurrent = () => {
-      const latest = useGameStore.getState().session
-
-      return latest && requestKey === JSON.stringify([
-        latest.sessionId,
-        latest.currentChapter,
-        latest.revision,
-        latest.foundEvidence.length,
-      ])
-    }
-
-    hintLock.current = true
-    setHintBusy(true)
-    setHintResult(null)
-
-    try {
-      const text = await api.getHint(current.sessionId)
-
-      if (isCurrent()) {
-        setHintResult({ key: requestKey, text })
-      }
-    } catch {
-      if (isCurrent()) {
-        setHintResult({
-          key: requestKey,
-          text: '힌트를 불러오지 못했습니다. 다시 확인해 주세요.',
-        })
-      }
-    } finally {
-      hintLock.current = false
-      setHintBusy(false)
-    }
-  }
-
   // 서버 세션과 화면 위치가 준비되기 전에는 조사 화면을 표시하지 않습니다.
   // 세션이 없는 개발용 화면 탐색은 기존처럼 허용합니다.
   let hasSavedSession = false
@@ -1334,14 +1248,6 @@ export default function Play() {
         <div><small>CASE 001 · SERIN ARCHIVE</small><h1>마지막 기록: 졸업하지 못한 밤</h1></div>
         <span>{session?.currentChapter ?? ''}</span>
         <div className={styles.actions}>
-          <div className={styles.hintAnchor} ref={hintAnchorRef}>
-            <button type="button" data-tutorial="interview-hint" aria-expanded={modal?.kind === 'hint'} aria-controls={modal?.kind === 'hint' ? 'play-hint' : undefined} onClick={() => setModal((old) => old?.kind === 'hint' ? null : { kind: 'hint' })}>힌트</button>
-            {modal?.kind === 'hint' && <section id="play-hint" className={styles.hintPopover} aria-label="힌트">
-              <div className={styles.dockHead}><strong>힌트</strong><button type="button" onClick={closePanel} aria-label="힌트 닫기">닫기 ×</button></div>
-              <p data-tutorial="interview-hint-text" role="status">{hint || '수사 진행이 어렵다면 힌트를 확인하세요.'}</p>
-              <button type="button" disabled={!session || session.phase !== 'INVESTIGATION' || hintBusy} onClick={() => void requestHint()}>{hintBusy ? '불러오는 중…' : '힌트 확인'}</button>
-            </section>}
-          </div>
           {sessionId && phase === 'INVESTIGATION' && !final && (
             <>
               <button

@@ -110,3 +110,37 @@ def test_e28_exact_companion_speech_and_old_history(monkeypatch, reverse):
     assert "\ud568\uaed8 \ud655\uc778\ud55c \ub0b4\uc6a9:" in unchanged_companion
     assert "21:13 \uc774\ud6c4 \ub85c\ube44\uc5d0 \uc788\uc5c8\ub2e4." in unchanged_companion
     assert module.interview_display_fallback(message.replace(primary, primary + " changed"), sources, "C06") is None
+
+def test_e28_record_only_projection_is_exact_and_source_bound(monkeypatch):
+    import hashlib
+    from crimescene.chat import npc_reviewed_dialogue_display as module
+    from crimescene.chat.npc_natural_reply import NEW_EVIDENCE_OPENERS
+
+    quotes = (
+        "테스트가 계속 곁에 있었던 것은 아니라는 진술.",
+        "기존 알리바이 진술과 일치하지 않는다.",
+        "이동 시각과 행선지는 확정되지 않는다.",
+    )
+    monkeypatch.setattr(module, "_C06_E28_RECORD_DIGESTS", tuple(
+        hashlib.sha256(quote.encode("utf-8")).hexdigest() for quote in quotes
+    ))
+    source = "DOC-1120-E28"
+    sources = (source,)
+    message = LEGACY_HEADER + "\n" + "\n".join(
+        f"“{quote}” (근거: {source})" for quote in quotes
+    )
+    display = module.reviewed_dialogue_display(message, sources, "C06")
+    assert display is not None
+    assert "테스트 씨" in display
+    assert "진술이 있습니다" in display
+    assert "확정되지 않았습니다" in display
+    assert "“" not in display
+    assert is_valid_stored_display(message, sources, "C06", display)
+    legacy = NEW_EVIDENCE_OPENERS["C06"] + "\n" + "\n".join(f"“{q}”" for q in quotes)
+    assert is_valid_stored_display(message, sources, "C06", legacy)
+    assert render_stored_npc_message(message, sources, character_id="C06", stored_display=legacy) == display
+    assert module.reviewed_dialogue_display(message, sources, "C05") is None
+    other = "DOC-TEST"
+    assert module.reviewed_dialogue_display(message.replace(source, other), (other,), "C06") is None
+    assert module.reviewed_dialogue_display(message.replace("확정되지 않는다", "확정된다"), sources, "C06") is None
+    assert not is_valid_stored_display(message, sources, "C06", display + " 추가 사실")

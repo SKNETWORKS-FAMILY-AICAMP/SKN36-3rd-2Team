@@ -17,11 +17,13 @@ import styles from './InvestigationGoal.module.css'
 interface Props {
   sessionId: string
   onNavigate?: (target: DetectiveNavigationTarget) => void
+  scholarshipRecovery?: { description: string; onNavigate?: () => void }
 }
 
 export default function InvestigationGoal({
   sessionId,
   onNavigate,
+  scholarshipRecovery,
 }: Props) {
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLElement>(null)
@@ -242,6 +244,18 @@ export default function InvestigationGoal({
 
         {open && (
           <div className={styles.body} aria-live="polite">
+            {scholarshipRecovery && (
+              <article className={styles.goalCard}>
+                <small>2016년 기록 추가 조사</small>
+                <p>{scholarshipRecovery.description}</p>
+                {scholarshipRecovery.onNavigate && (
+                  <button type="button" className="btn btn--primary" onClick={() => {
+                    close()
+                    scholarshipRecovery.onNavigate?.()
+                  }}>CH02로 이동</button>
+                )}
+              </article>
+            )}
             {error ? (
               <>
                 <p role="alert">{error}</p>

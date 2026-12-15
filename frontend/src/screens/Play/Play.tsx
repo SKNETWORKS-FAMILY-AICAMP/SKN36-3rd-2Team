@@ -34,7 +34,7 @@ import Evidence, { type FundGapGoalRequest } from '../Evidence/Evidence'
 import Relations from '../Relations/Relations'
 import Timeline from '../Timeline/Timeline'
 import { onPlayOpen } from '../embed'
-import ChapterAdvance from '../../components/ChapterAdvance'
+import ChapterAdvance, { type ChapterAdvanceHandle } from '../../components/ChapterAdvance'
 import { withParticle } from '../../lib/korean'
 import styles from './Play.module.css'
 
@@ -197,6 +197,7 @@ export default function Play() {
   const [modal, setModal] = useState<Modal | null>(null)
   const [dockTool, setDockTool] = useState<DockTool | null>(null)
   const [evidenceFocusId, setEvidenceFocusId] = useState<string | null>(null)
+  const chapterAdvanceRef = useRef<ChapterAdvanceHandle>(null)
   const [fundGapRequest, setFundGapRequest] = useState<FundGapGoalRequest | null>(null)
   const handleFundGapRequest = useCallback((handled: FundGapGoalRequest) => {
     setFundGapRequest(current => current === handled ? null : current)
@@ -459,6 +460,11 @@ export default function Play() {
   const objectiveItems = (currentObjectives?.items ?? []).filter(
     (item) => !item.chapter?.trim() || item.chapter.trim() === chapter,
   )
+
+  const scholarshipObjective = chapter === 'CH03'
+    ? objectiveItems.find(item => item.objectiveId === 'GUIDANCE_CH03_SCHOLARSHIP_REVISIT' &&
+        item.status === 'ACTIVE' && Boolean(item.description?.trim()))
+    : undefined
 
   // 목표 창: 진행 중/완료를 나눠 진행 중은 몇 개만 바로 보여 준다
   // #269: 실제 게임에서는 서버의 장소 및 조사 권한만 사용합니다.
@@ -1296,9 +1302,14 @@ export default function Play() {
               key={sessionId}
               sessionId={sessionId}
               onNavigate={navigateToDetectiveGuide}
+              scholarshipRecovery={scholarshipObjective?.description ? {
+                description: scholarshipObjective.description,
+                onNavigate: session?.advanceableChapters?.includes('CH02')
+                  ? () => chapterAdvanceRef.current?.goToScholarship() : undefined,
+              } : undefined}
             />
           )}
-          <ChapterAdvance />
+          <ChapterAdvance ref={chapterAdvanceRef} />
           <details className={styles.actionMenu}>
             <summary>
               메뉴

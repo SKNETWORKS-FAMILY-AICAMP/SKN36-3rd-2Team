@@ -114,38 +114,86 @@ export default function FundGapEntry({ enabled, picks, launchPuzzle }: {
   launchPuzzle?: FundGapPuzzle
 }) {
   const sessionId = useGameStore((s) => s.session?.sessionId)
+  const revision = useGameStore((s) => s.session?.revision)
+  const picksKey = [...picks].sort().join(',')
   const [puzzle, setPuzzle] = useState<FundGapPuzzle | null>(null)
   const [preparing, setPreparing] = useState(false)
   const [open, setOpen] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
+  const autoOpened = useRef(new Set<string>())
+  const lastLaunch = useRef<FundGapPuzzle | undefined>(undefined)
+  const pendingLaunch = useRef<FundGapPuzzle | null>(null)
 
+  // Reset comparison state, but never dismiss a live puzzle solely because
+  // submitting an answer or collecting its reward increments the revision.
   useEffect(() => {
     setPuzzle(null); setPreparing(false); setOpen(false)
-    if (!enabled || !sessionId) return
-    // Reuse the already authorized GET response from the goal navigation.
-    // Manual comparison still follows the original GET path below.
-    if (launchPuzzle) {
-      setPuzzle(launchPuzzle)
-      setOpen(true)
-      return
-    }
+    pendingLaunch.current = null
+    lastLaunch.current = undefined
+  }, [enabled, sessionId, picksKey])
+
+  useEffect(() => {
+    if (!enabled || !sessionId || open) return
     let alive = true
+    setPreparing(false)
+    // Reuse an explicitly requested, current server-authorized puzzle once.
+    if (launchPuzzle) {
+      if (lastLaunch.current !== launchPuzzle && launchPuzzle.revision === revision &&
+          matches(launchPuzzle.requiredEvidenceIds, picks)) {
+        lastLaunch.current = launchPuzzle
+        pendingLaunch.current = launchPuzzle
+        setPuzzle(launchPuzzle)
+        return
+      }
+    }
+    // A previous 403 is not permanent: retry after an inference changes the
+    // revision, or after the selected pair changes while enabled stays true.
     getFundGapPuzzle(sessionId)
-      .then((p) => { if (alive) setPuzzle(p) })
-      .catch((e) => { if (alive) setPreparing(e instanceof ApiHttpError && e.status === 503) })
+      .then((p) => {
+        const latest = useGameStore.getState().session
+        if (!alive || latest?.sessionId !== sessionId ||
+            latest.currentChapter !== 'CH02' || latest.phase !== 'INVESTIGATION' ||
+            (latest.revision !== undefined && latest.revision !== p.revision)) return
+        setPuzzle(p)
+      })
+      .catch((e) => {
+        if (!alive) return
+        setPuzzle(null)
+        setPreparing(e instanceof ApiHttpError && e.status === 503)
+      })
     return () => { alive = false }
-  }, [enabled, sessionId, launchPuzzle])
+  }, [enabled, sessionId, revision, picksKey, launchPuzzle, open])
+
+  // Wait until the entry button is mounted so the portal uses the correct
+  // enclosing dialog. Closing the modal does not trigger another automatic open.
+  useEffect(() => {
+    if (!enabled || !sessionId || open || !puzzle || !btnRef.current ||
+        (revision !== undefined && puzzle.revision !== revision)) return
+    const ids = puzzle.requiredEvidenceIds
+    const explicit = pendingLaunch.current === puzzle
+    const current = useGameStore.getState().session
+    const approvedPair = Array.isArray(ids) && ids.length === 2 &&
+      new Set(ids).size === 2 && matches(ids, picks) &&
+      ids.every(id => current?.foundEvidence.includes(id))
+    if (!explicit && (!approvedPair || puzzle.completed)) return
+    const key = `${sessionId}:${puzzle.puzzleId}`
+    if (!explicit && autoOpened.current.has(key)) return
+    pendingLaunch.current = null
+    autoOpened.current.add(key)
+    setOpen(true)
+  }, [enabled, sessionId, revision, picksKey, puzzle, open])
 
   if (!enabled || !sessionId) return null
   if (preparing) return <button type="button" className={`btn ${styles.entry}`} disabled title={fundGapErrorText(new ApiHttpError('', 503))}>자금 공백 분석 · 준비 중</button>
-  if (!puzzle || !sessionId || !matches(puzzle.requiredEvidenceIds, picks)) return null
+  if (!puzzle || !sessionId || !matches(puzzle.requiredEvidenceIds, picks) ||
+      (!open && revision !== undefined && puzzle.revision !== revision)) return null
   return (
     <>
       <button ref={btnRef} type="button" className={`btn ${styles.entry}`} onClick={() => setOpen(true)}>
         자금 공백 분석{puzzle.completed ? ' · 완료' : ''}
       </button>
       {/* 통합 화면에서는 증거함이 <dialog>(최상위층) 안에 있으므로 그 안에 띄워야 위에 보인다 */}
-      {open && <PuzzleModal sessionId={sessionId} initial={puzzle} host={btnRef.current?.closest('dialog') ?? document.body} onClose={() => { setOpen(false); void getFundGapPuzzle(sessionId).then(setPuzzle).catch(() => {}) }} />}
+      {open && <PuzzleModal sessionId={sessionId} initial={puzzle} host={btnRef.current?.closest('dialog') ?? document.body} onClose={() => setOpen(false)} />}
     </>
   )
 }

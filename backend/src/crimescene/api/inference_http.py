@@ -411,6 +411,7 @@ def create_inference_router(
         from crimescene.scenario.chapter_progress import (
             CH03_SCHOLARSHIP_REVISIT_GUIDANCE,
             can_revisit_investigation_chapter,
+            next_chapter_choices,
         )
 
         acquired = collected_evidence(state)
@@ -508,6 +509,42 @@ def create_inference_router(
                 description=(
                     "2층 신기범 사무실의 컴퓨터 화면에서 파일 기록을 조회하세요. "
                     "확보한 기록은 다음 감사 기록 교차 검토에 사용됩니다."
+                ),
+            ))
+
+        # Supplemental early CH02 recovery: do not wait until the CH03 audit
+        # inference finishes. Keep the original objective ordering and late
+        # guidance, and never create a second copy of the same objective.
+        if (
+            state.case_id == "CASE-001"
+            and state.content_version == "case001_1120"
+            and state.phase == GamePhase.INVESTIGATION
+            and state.outcome in (None, "ONGOING")
+            and state.current_chapter == "CH03"
+            and "CH03" in state.unlocked_chapters
+            and "CH04" not in state.unlocked_chapters
+            and "E17" not in acquired
+            and isinstance(approved_actions, frozenset)
+            and "inspect-e27-a" in approved_actions
+            and "E17" in ACTION_CANDIDATES["inspect-e27-a"].required_evidence
+            and (
+                "CH02" in next_chapter_choices(state)
+                or can_revisit_investigation_chapter(state, "CH02")
+            )
+            and not any(
+                item.objectiveId == "GUIDANCE_CH03_SCHOLARSHIP_REVISIT"
+                for item in items
+            )
+        ):
+            items.append(ObjectiveItem(
+                objectiveId="GUIDANCE_CH03_SCHOLARSHIP_REVISIT",
+                status="ACTIVE",
+                chapter="CH03",
+                title="장학금 기록 추가 조사",
+                description=(
+                    CH03_SCHOLARSHIP_REVISIT_GUIDANCE
+                    if "CH02" in state.unlocked_chapters else
+                    "2016년 기록 조사(CH02)로 이동해 장학금 기록 대조를 진행하세요. 완료 후 CH03으로 돌아오세요."
                 ),
             ))
 

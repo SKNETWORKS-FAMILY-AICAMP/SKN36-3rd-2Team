@@ -206,3 +206,39 @@
     max-height: none;
   }
 }
+
+/* PERSONAL_RELATION_BOARD_V1 — investigation-only personal annotations */
+.personalToolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 8px 0; border-block: 1px solid var(--ink-600); }
+.personalToolbar button { min-height: 32px; font-size: 12px; padding: 5px 9px; }
+.personalToolbar button[aria-pressed="true"] { color: #b5d7ff; border-color: #78a9e6; background: #22334a; }
+.personalToolbar label { display: inline-flex; align-items: center; gap: 5px; color: var(--paper-300); font-size: 12px; }
+.personalToolbar p { flex: 1 1 100%; margin: 0; color: #b5d7ff; font-size: 12px; line-height: 1.6; word-break: keep-all; }
+.legendLine.personalLegend { border-top: 2px dashed #78b9ff; }
+.personalLines { pointer-events: none; }
+.personalLines path { fill: none; stroke: #78b9ff; stroke-width: 2.5px; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; filter: drop-shadow(0 1px 2px #000); }
+.personalTag { z-index: 3; background: #172b42; color: #d2e7ff; border: 1px solid #78b9ff; border-radius: 3px; font-size: 11px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.personalTag:focus-visible, .personalTag:hover { outline: 2px solid #b5d7ff; outline-offset: 2px; }
+.pin.connectStart { outline: 3px solid #78b9ff; outline-offset: 3px; }
+.board.moveMode .pin:not(:disabled) { cursor: move; touch-action: none; user-select: none; }
+.board.moveMode .pin img { pointer-events: none; user-select: none; }
+.board.moveMode .pin:hover:not(:disabled) { transform: translate(-50%, -4px) rotate(var(--tilt)); }
+.board.moveMode .canvas { transition: none; }
+.personalSide { flex-direction: column; align-items: stretch; gap: 16px; min-width: 0; }
+.personalList, .personalEditor { width: 100%; min-width: 0; padding: 12px; border: 1px solid #3f5875; background: #131c28; box-sizing: border-box; }
+.personalList h2, .personalEditor h2 { font-size: 15px; color: #b5d7ff; margin: 0 0 8px; }
+.personalList ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.personalList li button { display: block; width: 100%; text-align: left; color: #d2e7ff; background: transparent; border: 1px solid #3f5875; padding: 7px; cursor: pointer; overflow-wrap: anywhere; }
+.personalList li button:hover { border-color: #78b9ff; }
+.personalList small { display: block; margin-top: 3px; color: var(--paper-300); }
+.personalPair { color: #d2e7ff; font-weight: 700; margin: 0 0 8px; overflow-wrap: anywhere; }
+.personalEditor form { display: grid; gap: 12px; margin-top: 12px; }
+.personalEditor form > label { display: grid; gap: 5px; color: var(--paper-200); font-size: 13px; }
+.personalEditor select, .personalEditor textarea { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px; border: 1px solid #3f5875; background: var(--ink-900); color: var(--paper-100); font: inherit; }
+.personalEditor textarea { resize: vertical; min-height: 80px; }
+.personalEvidence { min-width: 0; margin: 0; padding: 8px; border: 1px solid #3f5875; max-height: 210px; overflow-y: auto; }
+.personalEvidence legend { padding: 0 4px; font-size: 12px; color: #b5d7ff; }
+.personalEvidenceRow { display: flex; align-items: flex-start; gap: 7px; padding: 6px 0; }
+.personalEvidenceRow label { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--paper-200); overflow-wrap: anywhere; }
+.personalEvidenceRow input { flex-shrink: 0; }
+.personalEvidenceRow button { flex-shrink: 0; font-size: 12px; }
+.personalActions { display: flex; flex-wrap: wrap; gap: 6px; }

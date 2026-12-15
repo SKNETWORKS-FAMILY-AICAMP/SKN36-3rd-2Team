@@ -11,13 +11,12 @@ import { SHOW_COLLECTION_PERCENT } from '../../config'
 import { evidenceName, useGameStore } from '../../store/gameStore'
 import { MAX_DRAFT, useChatStore } from '../../store/chatStore'
 import styles from './Evidence.module.css'
-import { EvidenceBody, EvidenceChips, EvidenceCompare, EvidencePhotoFigure, routeLabel, useFoundChapter } from './EvidenceParts'
+import { EvidenceBody, EvidenceChips, EvidenceCompare, EvidencePhotoFigure, routeLabel } from './EvidenceParts'
 import FundGapEntry from './FundGapPuzzle'
 import { fundGapErrorText, getFundGapPuzzle, type FundGapPuzzle } from '../../api/puzzleApi'
 import InferenceEntry from './InferenceEntry'
 import InferenceHistory from './InferenceHistory'
 import type { EmbedProps } from '../embed'
-import type { EvidenceDetail } from '../../api/types'
 
 /** 목록 칸 썸네일. 사진을 못 불러오면(서버에 사진 없음 등) 문서 아이콘으로 바꾼다 */
 function EvidenceThumb({ src }: { src: string }) {
@@ -26,72 +25,6 @@ function EvidenceThumb({ src }: { src: string }) {
   return <img className={styles.thumb} src={src} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
 }
 
-function EvidenceContext({
-  detail,
-  readOnly = false,
-  onNpcSelect,
-  onEvidenceSelect,
-  onTimelineSelect,
-}: {
-  detail: EvidenceDetail | undefined
-  readOnly?: boolean
-  onNpcSelect?: (npcId: string) => void
-  onEvidenceSelect?: (evidenceId: string) => void
-  onTimelineSelect?: () => void
-}) {
-  const session = useGameStore((s) => s.session)
-  const chapter = useFoundChapter(detail?.id ?? '')
-  if (!detail) {
-    return <aside className={styles.context} aria-label="증거 맥락"><p className={styles.contextEmpty}>증거를 선택하면 획득 정보와 공개된 연결을 확인할 수 있습니다.</p></aside>
-  }
-
-  const history = (session?.inferenceHistory ?? []).filter((item) => item.evidenceIds.includes(detail.id))
-  const relatedEvidence = [...new Set(history.flatMap((item) => item.evidenceIds).filter((id) => id !== detail.id))]
-  const holderUnlocked = session?.unlockedNpcs.includes(detail.holderId) ?? false
-  const openNpc = () => {
-    if (holderUnlocked) onNpcSelect?.(detail.holderId)
-  }
-
-  return (
-    <aside className={styles.context} aria-label="증거 맥락">
-      <section className={styles.contextSection}>
-        <h2>자료의 의미</h2>
-        <dl className={styles.contextList}>
-          <div><dt>기록 내용</dt><dd>아래 공개 원문과 문서 탭에 표시된 기록만 사실 자료로 확인합니다.</dd></div>
-          <div><dt>직접 확인 가능한 사실</dt><dd>{detail.body ? '서버가 공개한 원문에서 직접 확인할 수 있습니다.' : '공개된 직접 사실이 별도로 제공되지 않습니다.'}</dd></div>
-          <div><dt>NPC의 주장</dt><dd>이 자료만으로 인물의 진술을 객관적 사실로 확정하지 않습니다.</dd></div>
-          <div><dt>검증된 추론</dt><dd>{history.length ? `${history.length}건의 서버 검증 기록에 포함되어 있습니다.` : '이 자료가 포함된 검증 추론 기록이 없습니다.'}</dd></div>
-          <div><dt>확정할 수 없는 사항</dt><dd>확보한 자료만으로 범인이나 사건의 전모를 단정하지 않습니다.</dd></div>
-        </dl>
-      </section>
-
-      <section className={styles.contextSection}>
-        <h2>획득 정보</h2>
-        <dl className={styles.contextList}>
-          <div><dt>실제 기록</dt><dd>{routeLabel(detail)}</dd></div>
-          <div><dt>확보 챕터</dt><dd>{chapter ?? '서버에 확보 챕터 기록이 없습니다.'}</dd></div>
-          <div><dt>확보 장소·시각</dt><dd>저장된 provenance가 없어 표시하지 않습니다.</dd></div>
-          <div><dt>보유 인물</dt><dd><button type="button" className={styles.contextLink} disabled={!holderUnlocked} onClick={openNpc}>{npcName(detail.holderId)}{holderUnlocked ? ' 면담 열기' : ' · 아직 면담 불가'}</button></dd></div>
-        </dl>
-      </section>
-
-      <section className={styles.contextSection}>
-        <h2>공개된 관련 링크</h2>
-        <div className={styles.contextLinks}>
-          {relatedEvidence.length > 0 && <div><strong>관련 확보 증거</strong>{relatedEvidence.map((id) => <button key={id} type="button" className={styles.contextLink} onClick={() => onEvidenceSelect?.(id)}>{id} · 다른 검증 기록 자료</button>)}</div>}
-          {detail.confirmedRelations.length > 0 && <div><strong>관련 인물 관계</strong>{detail.confirmedRelations.map((relation) => <button key={`${relation.id}:${relation.label}`} type="button" className={styles.contextLink} disabled={!session?.unlockedNpcs.includes(relation.id)} onClick={() => onNpcSelect?.(relation.id)}>{npcName(relation.id)} · {relation.label}</button>)}</div>}
-          <button type="button" className={styles.contextLink} onClick={() => onTimelineSelect?.()}>관련 타임라인 열기</button>
-          {!relatedEvidence.length && !detail.confirmedRelations.length && <p className={styles.contextMuted}>현재 공개된 관련 자료 연결이 없습니다.</p>}
-        </div>
-      </section>
-
-      {!readOnly && <section className={styles.contextSection}>
-        <h2>추가 조사 방향</h2>
-        <p className={styles.contextMuted}>{holderUnlocked ? '관련 인물에게 자료를 제시하거나 원문에 적힌 사실을 후속 질문으로 확인하세요.' : '관련 인물이 아직 해금되지 않아 면담을 권장할 수 없습니다.'}</p>
-      </section>}
-    </aside>
-  )
-}
 type RouteFilter = 'all' | 'initial' | 'question' | 'present' | 'consent'
 const ROUTE_FILTERS: { key: RouteFilter; label: string }[] = [
   { key: 'all', label: '전체' },
@@ -108,7 +41,7 @@ export interface FundGapGoalRequest {
   revision: number
 }
 
-export default function Evidence({ embedded = false, readOnly = false, onNpcSelect, onEvidenceSelect, onTimelineSelect, initialEvidenceId, onClose, archiveOnly = false, fundGapRequest, onFundGapHandled }: EmbedProps & {
+export default function Evidence({ embedded = false, readOnly = false, onNpcSelect, initialEvidenceId, onClose, archiveOnly = false, fundGapRequest, onFundGapHandled }: EmbedProps & {
   onClose?: () => void
   archiveOnly?: boolean
   fundGapRequest?: FundGapGoalRequest | null
@@ -474,13 +407,6 @@ export default function Evidence({ embedded = false, readOnly = false, onNpcSele
             </article>
           )}
         </aside>}
-        {!archiveOnly && <EvidenceContext
-          detail={detail}
-          readOnly={readOnly}
-          onNpcSelect={onNpcSelect}
-          onEvidenceSelect={onEvidenceSelect ?? ((id) => navigate(`/evidence?evidenceId=${encodeURIComponent(id)}`))}
-          onTimelineSelect={onTimelineSelect ?? (() => navigate('/play'))}
-        />}
       </main>
     </div>
   )

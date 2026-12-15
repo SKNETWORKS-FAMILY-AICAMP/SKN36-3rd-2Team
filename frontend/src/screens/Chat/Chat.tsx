@@ -968,8 +968,9 @@ export default function Chat({
               </button>
             )}
             {!readOnly && (showNpcAction || (legacy?.ids.length ?? 0) > 0) && (
-              <p role="status" className={styles.hint}>
-                질문 답변과 별도로 현재 확인 가능한 자료가 있습니다. 관련 자료 확인 또는 자료 확보 버튼을 이용하세요.
+              <p role="status" className={`${styles.hint} ${styles.actionHint}`}>
+                <span>질문 답변과 별도로 현재 확인 가능한 자료가 있습니다.</span>
+                <span>관련 자료 확인 또는 자료 확보 버튼을 이용하세요.</span>
               </p>
             )}
             {showNpcAction && (

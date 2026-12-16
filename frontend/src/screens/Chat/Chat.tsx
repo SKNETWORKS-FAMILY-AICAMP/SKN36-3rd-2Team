@@ -950,16 +950,38 @@ export default function Chat({
                 <span>{overServer ? '두 증거 함께 제시는 서버 준비 중입니다. 하나를 빼 주세요.' : '질문을 함께 적거나 그대로 보내세요.'}</span>
               </div>
             )}
-            <button
-              type="button"
-              className="btn"
-              onClick={() => setPickOpen(true)}
-              disabled={readOnly || busy}
-              data-tutorial="interview-present"
-            >
-              <FileSearch size={16} />
-              증거 제시
-            </button>
+            <div className={styles.actionRow}>
+              <div className={styles.actionButtons}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setPickOpen(true)}
+                  disabled={readOnly || busy}
+                  data-tutorial="interview-present"
+                >
+                  <FileSearch size={16} />
+                  증거 제시
+                </button>
+                {showNpcAction && (
+                  <button type="button" className="btn" onClick={() => void checkNpcAction()} disabled={readOnly || busy || actionBusy}>
+                    <FolderSearch size={16} />
+                    {actionBusy ? '확인 중…' : '관련 자료 확인'}
+                  </button>
+                )}
+                {legacy?.ids.map((id) => (
+                  <button key={id} type="button" className="btn" onClick={() => void takeLegacy(id)} disabled={readOnly || busy || legacyBusy}>
+                    <FolderSearch size={16} />
+                    {legacyBusy ? '확인 중…' : `자료 확보${evidence[id]?.title ?? session?.evidenceNames?.[id] ? ` · ${label(id)}` : ''}`}
+                  </button>
+                ))}
+              </div>
+              {!readOnly && (showNpcAction || (legacy?.ids.length ?? 0) > 0) && (
+                <p role="status" className={`${styles.hint} ${styles.actionHint}`}>
+                  <span>질문 답변과 별도로 현재 확인 가능한 자료가 있습니다.</span>
+                  <span>관련 자료 확인 또는 자료 확보 버튼을 이용하세요.</span>
+                </p>
+              )}
+            </div>
             {officialInterview && (
               <button type="button" className="btn btn--primary"
                 disabled={readOnly || busy || officialInterview.busy}
@@ -967,24 +989,6 @@ export default function Chat({
                 {officialInterview.busy ? '면담 확인 중…' : officialInterview.completed ? '공식 면담 기록 다시 확인' : '학적 변경 경위 공식 면담 (진행 필수)'}
               </button>
             )}
-            {!readOnly && (showNpcAction || (legacy?.ids.length ?? 0) > 0) && (
-              <p role="status" className={`${styles.hint} ${styles.actionHint}`}>
-                <span>질문 답변과 별도로 현재 확인 가능한 자료가 있습니다.</span>
-                <span>관련 자료 확인 또는 자료 확보 버튼을 이용하세요.</span>
-              </p>
-            )}
-            {showNpcAction && (
-              <button type="button" className="btn" onClick={() => void checkNpcAction()} disabled={readOnly || busy || actionBusy}>
-                <FolderSearch size={16} />
-                {actionBusy ? '확인 중…' : '관련 자료 확인'}
-              </button>
-            )}
-            {legacy?.ids.map((id) => (
-              <button key={id} type="button" className="btn" onClick={() => void takeLegacy(id)} disabled={readOnly || busy || legacyBusy}>
-                <FolderSearch size={16} />
-                {legacyBusy ? '확인 중…' : `자료 확보${evidence[id]?.title ?? session?.evidenceNames?.[id] ? ` · ${label(id)}` : ''}`}
-              </button>
-            ))}
             {actionMsg && <p className={styles.actionMsg} role="status">{actionMsg}</p>}
 
             {/* 통합 화면에서는 노트·힌트를 A의 상단·오른쪽 칸에서 연다 */}

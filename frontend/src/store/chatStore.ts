@@ -61,7 +61,39 @@ type Pending = {
 
 let last: Pending | null = null
 
+/** 실패 뒤 서버 기록이 화면보다 늦게 저장될 때 다시 불러오는 시점(ms) */
+const LATE_SYNC_DELAYS = [4_000, 10_000]
+
 export const useChatStore = create<ChatStore>((set, get) => {
+  /**
+   * 응답 실패 직후 서버 기록에 이번 질문이 아직 없으면 화면을 덮어쓰지 않고,
+   * 잠시 뒤 서버 기록을 다시 불러와 늦게 저장된 질문·답을 채운다.
+   */
+  const scheduleLateSync = (npcId: string, sid: string, session: number) => {
+    for (const delay of LATE_SYNC_DELAYS) {
+      window.setTimeout(async () => {
+        const same = () =>
+          session === sessionEpoch &&
+          useGameStore.getState().session?.sessionId === sid
+        if (!same() || get().typing === npcId) return
+        try {
+          const history = await api.getMessages(sid, npcId)
+          if (!same() || get().typing === npcId) return
+          const shown = get().messages[npcId] ?? []
+          if (history.length < shown.length) return
+          ++messageEpoch
+          set({
+            messages: { ...get().messages, [npcId]: history },
+            error: null,
+          })
+          await useGameStore.getState().refresh().catch(() => undefined)
+        } catch {
+          // 다음 시점에 다시 시도한다.
+        }
+      }, delay)
+    }
+  }
+
   const run = async (
     npcId: string,
     playerText: string,
@@ -166,12 +198,16 @@ export const useChatStore = create<ChatStore>((set, get) => {
 
           if (!isCurrent()) return
 
+          // 서버가 아직 이번 질문을 저장하지 않았으면 화면에 보낸 질문을 남긴다
+          const shown = get().messages[npcId] ?? []
+          const caughtUp = history.length >= shown.length
+
           ++messageEpoch
 
           set({
             messages: {
               ...get().messages,
-              [npcId]: history,
+              [npcId]: caughtUp ? history : shown,
             },
             loaded: {
               ...get().loaded,
@@ -183,7 +219,8 @@ export const useChatStore = create<ChatStore>((set, get) => {
             },
           })
 
-          recovered = true
+          recovered = caughtUp
+          if (!caughtUp) scheduleLateSync(npcId, sid, currentSession)
         } catch {
           // 네트워크 단절 시 기존 화면 상태를 유지합니다.
         }
